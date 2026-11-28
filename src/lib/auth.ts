@@ -22,6 +22,17 @@ const key = () => {
   return new TextEncoder().encode(s);
 };
 
+export function shouldUseSecureCookie(
+  env: NodeJS.ProcessEnv = process.env,
+  preview = isPreviewMode(),
+): boolean {
+  if (preview) return true;
+  const override = env.COOKIE_SECURE?.trim().toLowerCase();
+  if (override === 'false') return false;
+  if (override === 'true') return true;
+  return env.NODE_ENV === 'production';
+}
+
 export async function setSession(id: string) {
   const preview = isPreviewMode();
   if (preview) previewSetActiveUser(id);
@@ -32,7 +43,7 @@ export async function setSession(id: string) {
   (await cookies()).set('vetra_session', token, {
     httpOnly: true,
     sameSite: preview ? 'none' : 'lax',
-    secure: preview ? true : process.env.NODE_ENV === 'production',
+    secure: shouldUseSecureCookie(process.env, preview),
     path: '/',
     maxAge: 43200,
   });

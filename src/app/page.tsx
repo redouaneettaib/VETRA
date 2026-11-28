@@ -61,31 +61,13 @@ import RubricIcon from './RubricIcon';
 import RegionalMap from './RegionalMap';
 import ReportNotifications from './ReportNotifications';
 import PeriodRibbon from './PeriodRibbon';
+import BrandHeader from './BrandHeader';
 import {
   effectiveRubrics,
   reportCompletionPercent,
   rubricIds,
 } from '@/lib/forms';
 import { months } from '@/lib/analytics';
-
-function Brand() {
-  return (
-    <div className="brand">
-      <span className="vetra-onssa-brand">
-        <img
-          src="/onssa-transparent.png"
-          alt="ONSSA"
-          referrerPolicy="no-referrer"
-        />
-      </span>
-      <img
-        src="/VETRA_officiel.jpg?v=2"
-        alt="VETRA"
-        referrerPolicy="no-referrer"
-      />
-    </div>
-  );
-}
 
 type Any = Record<string, any>;
 type Tab = 'dashboard' | 'saisie' | 'rapports' | 'reporting' | 'veille' | 'admin';
@@ -468,7 +450,9 @@ export default function Home() {
       '_blank',
     );
   if (!me)
-    return <LoginScreen brand={<Brand />} submit={api} onLogin={reload} />;
+    return (
+      <LoginScreen brand={<BrandHeader />} submit={api} onLogin={reload} />
+    );
   const names: Any = {
     dashboard: 'Tableau de bord',
     saisie: 'Saisie mensuelle',
@@ -492,11 +476,11 @@ export default function Home() {
   return (
     <div className="min-h-screen md:flex">
       <aside className="bg-navy text-white md:w-64 md:min-h-screen p-4 shrink-0">
-        <Brand />
+        <BrandHeader compact />
         <p className="text-sm text-slate-300 mt-4 mb-7">
-          ONSSA – DPA
+          <strong className="text-white font-semibold">e-Reporting</strong>
           <br />
-          Veille, Traçabilité et Reporting
+          Reporting DPA · ONSSA
         </p>
         <nav className="flex md:block overflow-x-auto gap-2">
           {nav.map(([key, icon]) => (

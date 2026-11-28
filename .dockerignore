@@ -1,0 +1,16 @@
+node_modules
+.next
+.next-dev
+.git
+.gitignore
+.aistudio
+.env
+.env.*
+!.env.example
+*.log
+npm-debug.log*
+tests
+coverage
+tmp
+.DS_Store
+Thumbs.db

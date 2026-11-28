@@ -46,6 +46,134 @@ function monthNameFr(year: number, month: number) {
   }).format(new Date(Date.UTC(year, month - 1, 1)));
 }
 
+export function shiftFormulaRows(
+  formula: string,
+  fromRow: number,
+  delta: number,
+): string {
+  if (delta === 0) return formula;
+  return formula.replace(
+    /(\$?[A-Z]+)(\$?)(\d+)/g,
+    (match, col: string, absRow: string, rowDigits: string) => {
+      const rowNum = Number(rowDigits);
+      if (rowNum < fromRow) return match;
+      return `${col}${absRow}${rowNum + delta}`;
+    },
+  );
+}
+
+function insertStyledRowsInSheet(
+  sheet: ExcelJS.Worksheet,
+  insertAt: number,
+  count: number,
+  templateRowNumber: number,
+  styleColumnCount: number,
+) {
+  if (count <= 0) return;
+
+  // 1. Capture and unmerge any merged ranges at or below insertAt
+  const existingMerges = [...(sheet.model.merges ?? [])];
+  const shiftedMerges: string[] = [];
+  for (const ref of existingMerges) {
+    const match = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(ref);
+    if (!match) continue;
+    const [, col1, topStr, col2, bottomStr] = match;
+    const top = Number(topStr);
+    const bottom = Number(bottomStr);
+    if (bottom < insertAt) continue;
+    sheet.unMergeCells(ref);
+    const newTop = top >= insertAt ? top + count : top;
+    const newBottom = bottom >= insertAt ? bottom + count : bottom;
+    shiftedMerges.push(`${col1}${newTop}:${col2}${newBottom}`);
+  }
+
+  // 2. Capture template row styles & heights for rows at/below insertAt
+  const templateRow = sheet.getRow(templateRowNumber);
+  const templateHeight = templateRow.height;
+  const templateStyles: Partial<ExcelJS.Style>[] = [];
+  for (let col = 1; col <= styleColumnCount; col++) {
+    templateStyles.push(structuredClone(templateRow.getCell(col).style));
+  }
+  const shiftedHeights = new Map<number, number>();
+  sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (rowNumber >= insertAt && row.height !== undefined) {
+      shiftedHeights.set(rowNumber + count, row.height);
+    }
+  });
+
+  // 3. Splice blank rows into the worksheet
+  sheet.spliceRows(
+    insertAt,
+    0,
+    ...Array.from({ length: count }, () => []),
+  );
+
+  // 4. Apply template height and borders/fonts/styles to each newly inserted row
+  for (let offset = 0; offset < count; offset++) {
+    const row = sheet.getRow(insertAt + offset);
+    if (templateHeight !== undefined) row.height = templateHeight;
+    for (let col = 1; col <= styleColumnCount; col++) {
+      row.getCell(col).style = structuredClone(templateStyles[col - 1]);
+    }
+  }
+  for (const [rowNum, height] of shiftedHeights) {
+    sheet.getRow(rowNum).height = height;
+  }
+
+  // 5. Re-apply shifted merged ranges
+  for (const ref of shiftedMerges) {
+    sheet.mergeCells(ref);
+  }
+
+  // 6. Shift row references inside all formulas
+  sheet.eachRow({ includeEmpty: false }, (row) => {
+    row.eachCell({ includeEmpty: false }, (cell) => {
+      const val = cell.value;
+      if (
+        val &&
+        typeof val === 'object' &&
+        'formula' in val &&
+        typeof val.formula === 'string'
+      ) {
+        cell.value = {
+          ...val,
+          formula: shiftFormulaRows(val.formula, insertAt, count),
+        };
+      }
+    });
+  });
+
+  // 7. Shift printArea if defined on the template
+  if (sheet.pageSetup?.printArea) {
+    sheet.pageSetup.printArea = shiftFormulaRows(
+      sheet.pageSetup.printArea,
+      insertAt,
+      count,
+    );
+  }
+}
+
+function writeDynamicRowValues(
+  row: ExcelJS.Row,
+  fields: { label: string; kind: 'number' | 'text' | 'date' }[],
+  values: unknown[],
+) {
+  fields.forEach((field, j) => {
+    const value = values[j];
+    const cell = row.getCell(j + 1);
+    if (field.kind === 'number') cell.value = readNumber(value) ?? null;
+    else if (
+      field.kind === 'date' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(String(value))
+    ) {
+      cell.value = new Date(String(value) + 'T00:00:00Z');
+      cell.style = { ...cell.style, numFmt: 'dd/mm/yyyy' };
+    } else {
+      cell.value = value === undefined || value === '' ? null : String(value);
+    }
+  });
+}
+
 async function buildExcelWorkbook(
   year: number,
   monthName: string,
@@ -84,51 +212,62 @@ async function buildExcelWorkbook(
     };
   }
   workbook.calcProperties.fullCalcOnLoad = true;
-  for (const [rubric, fields] of Object.entries(dynamicFields)) {
-    const rows = details.filter(
-      (item) => item?.rubric === rubric && Array.isArray(item.values),
+
+  // I.D (TIAC) : toutes les lignes sont insérées directement dans le tableau de la feuille CASA
+  const tiacFields = dynamicFields['I.D'] ?? [];
+  const tiacRows = details.filter(
+    (item) => item?.rubric === 'I.D' && Array.isArray(item.values),
+  );
+  const tiacExtraRows = Math.max(0, tiacRows.length - 1);
+  if (tiacExtraRows > 0) {
+    insertStyledRowsInSheet(
+      sheet,
+      121,
+      tiacExtraRows,
+      120,
+      tiacFields.length || 4,
     );
-    const staticRows = rubric === 'I.D' ? [120] : [167, 168];
-    rows.slice(0, staticRows.length).forEach((item, index) => {
-      fields.forEach((field, j) => {
-        const value = item.values![j];
-        const cell = sheet.getRow(staticRows[index]).getCell(j + 1);
-        if (field.kind === 'number') cell.value = readNumber(value) ?? null;
-        else if (
-          field.kind === 'date' &&
-          /^\d{4}-\d{2}-\d{2}$/.test(String(value))
-        ) {
-          cell.value = new Date(String(value) + 'T00:00:00Z');
-          cell.style = { ...cell.style, numFmt: 'dd/mm/yyyy' };
-        } else
-          cell.value =
-            value === undefined || value === '' ? null : String(value);
-      });
-    });
-    if (rubric === 'II.C' && rows.length) {
-      for (const col of [0, 2, 7, 8, 9]) {
-        const values = rows
-          .map((item) => readNumber(item.values![col]))
-          .filter((value) => value !== undefined);
-        sheet.getRow(169).getCell(col + 1).value = values.length
-          ? values.reduce((a, b) => a + b, 0)
-          : null;
-      }
+  }
+  tiacRows.forEach((item, index) => {
+    writeDynamicRowValues(sheet.getRow(120 + index), tiacFields, item.values!);
+  });
+
+  // II.C (Retraits / Rappels) : coordonnées ajustées si des lignes TIAC ont été insérées au-dessus
+  const retraitFields = dynamicFields['II.C'] ?? [];
+  const retraitRows = details.filter(
+    (item) => item?.rubric === 'II.C' && Array.isArray(item.values),
+  );
+  const retraitStaticRows = [167 + tiacExtraRows, 168 + tiacExtraRows];
+  retraitRows.slice(0, retraitStaticRows.length).forEach((item, index) => {
+    writeDynamicRowValues(
+      sheet.getRow(retraitStaticRows[index]),
+      retraitFields,
+      item.values!,
+    );
+  });
+  if (retraitRows.length) {
+    const totalRowNumber = 169 + tiacExtraRows;
+    for (const col of [0, 2, 7, 8, 9]) {
+      const values = retraitRows
+        .map((item) => readNumber(item.values![col]))
+        .filter((value) => value !== undefined);
+      sheet.getRow(totalRowNumber).getCell(col + 1).value = values.length
+        ? values.reduce((a, b) => a + b, 0)
+        : null;
     }
-    if (rows.length <= staticRows.length) continue;
-    const extra = workbook.addWorksheet(
-      rubric === 'I.D' ? 'TIAC complémentaires' : 'Retraits complémentaires',
-    );
-    extra.columns = fields.map((field) => ({
+  }
+  if (retraitRows.length > retraitStaticRows.length) {
+    const extra = workbook.addWorksheet('Retraits complémentaires');
+    extra.columns = retraitFields.map((field) => ({
       header: field.label,
       width: 30,
     }));
     extra.getRow(1).font = { bold: true };
     extra.getRow(1).alignment = { wrapText: true };
     extra.views = [{ state: 'frozen', ySplit: 1 }];
-    for (const item of rows.slice(staticRows.length))
+    for (const item of retraitRows.slice(retraitStaticRows.length))
       extra.addRow(
-        fields.map((field, index) =>
+        retraitFields.map((field, index) =>
           field.kind === 'number'
             ? (readNumber(item.values![index]) ?? null)
             : String(item.values![index] ?? ''),
@@ -263,7 +402,7 @@ export async function exportReport(report: Report, type: 'pdf' | 'xlsx') {
   const details = Array.isArray(data.__tables) ? data.__tables : [];
   const month = monthNameFr(report.year, report.month);
   const title = `Rapport mensuel · ${month} ${report.year}`;
-  const filename = `VETRA_${report.year}_${String(report.month).padStart(2, '0')}.${type}`;
+  const filename = `e-Reporting_${report.year}_${String(report.month).padStart(2, '0')}.${type}`;
   const bytes =
     type === 'xlsx'
       ? await buildExcelWorkbook(report.year, month, data, details)
@@ -293,7 +432,7 @@ export async function exportConsolidatedReport(
   const month = monthNameFr(input.year, input.month);
   const title = `Rapport mensuel consolidé · ${month} ${input.year}`;
   const safeSlug = input.filenameSlug.replace(/[^A-Za-z0-9_]/g, '') || 'TOTAL';
-  const filename = `VETRA_${safeSlug}_${input.year}_${String(input.month).padStart(2, '0')}.${type}`;
+  const filename = `e-Reporting_${safeSlug}_${input.year}_${String(input.month).padStart(2, '0')}.${type}`;
   const bytes =
     type === 'xlsx'
       ? await buildExcelWorkbook(input.year, month, data, details, {

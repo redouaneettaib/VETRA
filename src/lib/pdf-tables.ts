@@ -13,7 +13,7 @@ export async function pdfTables(title: string, subtitle: string) {
       doc.embedFont(bytes, { subset: true }),
     ),
     asset('onssa-transparent.png').then((bytes) => doc.embedPng(bytes)),
-    asset('VETRA_officiel.jpg').then((bytes) => doc.embedJpg(bytes)),
+    asset('e-reporting-officiel.jpg').then((bytes) => doc.embedJpg(bytes)),
   ]);
   const ink = rgb(0.06, 0.17, 0.27),
     teal = rgb(0.03, 0.32, 0.33),
@@ -64,7 +64,7 @@ export async function pdfTables(title: string, subtitle: string) {
     wrap(subtitle, inner, 9).forEach((line, i) =>
       draw(line, margin, 500 - i * 12, 9),
     );
-    draw('VETRA · ONSSA / DPA', margin, 22, 8);
+    draw('e-Reporting · Reporting DPA — ONSSA', margin, 22, 8);
     draw(String(doc.getPageCount()), width - margin - 18, 22, 8);
     y = 480 - 12 * (wrap(subtitle, inner, 9).length - 1);
   }

@@ -259,9 +259,10 @@ export default function AdminPasswordReset({
       {mode === 'code' ? (
         <div className="space-y-4">
           <p className="text-sm text-slate-600">
-            En un clic, VETRA génère un code à usage unique (valable 24 heures),
-            l’envoie automatiquement par e-mail à{' '}
-            <strong>{user.email}</strong> et l’affiche ici pour l’administrateur.
+            En un clic, e-Reporting génère un code à usage unique (valable 24
+            heures), l’envoie automatiquement par e-mail à{' '}
+            <strong>{user.email}</strong> et l’affiche ici pour
+            l’administrateur.
           </p>
 
           {!generatedCode ? (
@@ -317,9 +318,10 @@ export default function AdminPasswordReset({
       ) : (
         <form className="space-y-4" onSubmit={submitReset}>
           <p className="text-sm text-slate-600">
-            Laissez le champ vide pour que VETRA génère automatiquement un mot
-            de passe robuste de 16 caractères (ou saisissez-en un manuellement),
-            l’envoie par e-mail à <strong>{user.email}</strong> et l’affiche ici.
+            Laissez le champ vide pour que e-Reporting génère automatiquement un
+            mot de passe robuste de 16 caractères (ou saisissez-en un
+            manuellement), l’envoie par e-mail à <strong>{user.email}</strong>{' '}
+            et l’affiche ici.
           </p>
 
           {issuedPassword ? (

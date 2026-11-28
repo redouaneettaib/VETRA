@@ -6,7 +6,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
   const { filters, period, results, indicators, periods, metric } = analysis;
   const active = indicators.find((item) => item.id === metric);
   const title = `Reporting ${filters.mode === 'year' ? 'annuel' : 'mensuel'} · ${period}`;
-  const filename = `VETRA_Reporting_${filters.year}${filters.mode === 'month' ? '-' + String(filters.month).padStart(2, '0') : ''}.${type}`;
+  const filename = `e-Reporting_DPA_${filters.year}${filters.mode === 'month' ? '-' + String(filters.month).padStart(2, '0') : ''}.${type}`;
   const selected =
     filters.rubrics.map((id) => rubricLabels[id]).join(' · ') ||
     'Toutes les rubriques';
@@ -104,7 +104,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
     return attachment(new Uint8Array(await pdf.save()), filename, type);
   }
   const book = new ExcelJS.Workbook();
-  book.creator = 'ONSSA – DPA / VETRA';
+  book.creator = 'ONSSA – Reporting DPA / e-Reporting';
   function sheet(name: string, columns: string[], rows: ExcelJS.CellValue[][]) {
     const ws = book.addWorksheet(name);
     ws.columns = columns.map((header, index) => ({

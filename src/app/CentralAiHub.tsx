@@ -670,7 +670,7 @@ export default function CentralAiHub({
                   className="text-teal"
                   aria-hidden="true"
                 />
-                Assistant analytique VETRA
+                Assistant analytique e-Reporting
               </h2>
               <p className="text-sm text-slate-600 mt-0.5">
                 Interrogez directement les données nationales consolidées en
@@ -758,7 +758,7 @@ export default function CentralAiHub({
               value={qaInput}
               disabled={qaBusy}
               maxLength={800}
-              aria-label="Poser une question sur les données VETRA"
+              aria-label="Poser une question sur les données Reporting DPA"
               placeholder="Posez votre question (ex. Quelles régions enregistrent le plus d’inspections ce trimestre ?)"
               className="flex-1 min-w-[240px]"
               onChange={(e) => setQaInput(e.target.value)}

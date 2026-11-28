@@ -208,8 +208,25 @@ describe('Consolidation multi-services (Total des rapports)', () => {
       statusLabel: 'Tous les rapports introduits',
       totalServiceCount: 2,
       reports: [
-        { data: { B9: 10, C9: 4, B152: 2 } },
-        { data: { B9: 6, C9: 5, B152: 3 } },
+        {
+          data: {
+            B9: 10,
+            C9: 4,
+            B152: 2,
+            __tables: [
+              { rubric: 'I.D', values: [1, 6, 1, 'Casablanca'] },
+              { rubric: 'I.D', values: [1, 4, 0, 'El Jadida'] },
+            ],
+          },
+        },
+        {
+          data: {
+            B9: 6,
+            C9: 5,
+            B152: 3,
+            __tables: [{ rubric: 'I.D', values: [2, 11, 1, 'Mohammedia'] }],
+          },
+        },
       ],
       services: [
         {
@@ -233,7 +250,7 @@ describe('Consolidation multi-services (Total des rapports)', () => {
 
     const xlsxResponse = await exportConsolidatedReport(input, 'xlsx');
     expect(xlsxResponse.headers.get('Content-Disposition')).toContain(
-      'VETRA_TOTAL_DR_CASABLANCA_SETTAT_2026_11.xlsx',
+      'e-Reporting_TOTAL_DR_CASABLANCA_SETTAT_2026_11.xlsx',
     );
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(await xlsxResponse.arrayBuffer());
@@ -246,6 +263,13 @@ describe('Consolidation multi-services (Total des rapports)', () => {
       formula: 'SUM(B9:G9)',
       result: 25,
     });
+    // Toutes les 3 TIAC consolidées dans la même feuille CASA (lignes 120..122), sans feuille séparée
+    expect(casa.getCell('D120').value).toBe('Casablanca');
+    expect(casa.getCell('D121').value).toBe('El Jadida');
+    expect(casa.getCell('D122').value).toBe('Mohammedia');
+    expect(casa.getCell('B122').value).toBe(11);
+    expect(casa.getCell('B155').result).toBe(5);
+    expect(wb.getWorksheet('TIAC complémentaires')).toBeUndefined();
     const summarySheet = wb.getWorksheet('Périmètre consolidé');
     expect(summarySheet).toBeDefined();
     expect(summarySheet!.rowCount).toBeGreaterThanOrEqual(5);
@@ -253,7 +277,7 @@ describe('Consolidation multi-services (Total des rapports)', () => {
     const pdfResponse = await exportConsolidatedReport(input, 'pdf');
     expect(pdfResponse.headers.get('Content-Type')).toBe('application/pdf');
     expect(pdfResponse.headers.get('Content-Disposition')).toContain(
-      'VETRA_TOTAL_DR_CASABLANCA_SETTAT_2026_11.pdf',
+      'e-Reporting_TOTAL_DR_CASABLANCA_SETTAT_2026_11.pdf',
     );
     const pdfBytes = new Uint8Array(await pdfResponse.arrayBuffer());
     expect(Buffer.from(pdfBytes.subarray(0, 5)).toString('ascii')).toBe(

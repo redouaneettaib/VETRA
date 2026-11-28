@@ -155,7 +155,7 @@ export default function LoginScreen({
     }
   }
   const heading = {
-    login: 'Connexion à VETRA',
+    login: 'Connexion à e-Reporting',
     otp: 'Vérification de votre identité',
     request: 'Mot de passe oublié',
     reset: 'Nouveau mot de passe',
@@ -173,7 +173,7 @@ export default function LoginScreen({
       <div className="vetra-cover-photo" aria-hidden="true">
         <div className="vetra-cover-mirror">
           <img
-            src="/inspection-onssa-etiquetage.webp"
+            src="/inspection-onssa-ereporting.webp"
             width="1600"
             height="900"
             alt=""
@@ -182,7 +182,7 @@ export default function LoginScreen({
         </div>
         <div className="vetra-cover-frame">
           <img
-            src="/inspection-onssa-etiquetage.webp"
+            src="/inspection-onssa-ereporting.webp"
             width="1600"
             height="900"
             fetchPriority="high"
@@ -201,7 +201,7 @@ export default function LoginScreen({
             {heading}
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Plateforme de reporting des services vétérinaires
+            Reporting DPA — Services vétérinaires (ONSSA)
           </p>
           {phaseHint && (
             <p className="text-xs text-slate-500 mt-2 leading-relaxed">

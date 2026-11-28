@@ -56,7 +56,7 @@ async function sendPreviewReportEmail(
 ) {
   const filename =
     pdf.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ??
-    'VETRA.pdf';
+    'e-Reporting.pdf';
   const content = Buffer.from(await pdf.arrayBuffer());
   if (!pdf.ok || content.subarray(0, 5).toString('ascii') !== '%PDF-') {
     return fail('Le PDF n’a pas pu être généré.', 500);
@@ -64,8 +64,8 @@ async function sendPreviewReportEmail(
   try {
     await email(
       recipient,
-      'VETRA — ' + title,
-      'Bonjour,\n\nVous trouverez en pièce jointe le rapport PDF généré depuis VETRA.\n\nONSSA / DPA — VETRA',
+      'e-Reporting — ' + title,
+      'Bonjour,\n\nVous trouverez en pièce jointe le rapport PDF généré depuis e-Reporting (Reporting DPA).\n\nONSSA / Reporting DPA — e-Reporting',
       { filename, content },
     );
     return Response.json({ sent: true });
@@ -139,7 +139,7 @@ export async function handlePreviewRoute(
         try {
           await email(
             user.email,
-            'VETRA — Réinitialisation du mot de passe',
+            'e-Reporting — Réinitialisation du mot de passe',
             `Code à usage unique : ${code}. Expiration : 10 minutes.`,
             undefined,
             buildOtpEmailHtml('RESET', code, '10 minutes'),
@@ -414,8 +414,8 @@ export async function handlePreviewRoute(
         try {
           await email(
             target.email,
-            'VETRA — Code de réinitialisation de votre mot de passe',
-            `Votre code de réinitialisation VETRA est : ${code}\nValable 24 heures (usage unique, 5 tentatives maximum).\n\nSur l’écran de connexion, cliquez sur « Mot de passe oublié ? » puis « J’ai reçu un code à 6 chiffres » pour choisir votre nouveau mot de passe.\n\nONSSA / DPA — VETRA`,
+            'e-Reporting — Code de réinitialisation de votre mot de passe',
+            `Votre code de réinitialisation e-Reporting est : ${code}\nValable 24 heures (usage unique, 5 tentatives maximum).\n\nSur l’écran de connexion, cliquez sur « Mot de passe oublié ? » puis « J’ai reçu un code à 6 chiffres » pour choisir votre nouveau mot de passe.\n\nONSSA / Reporting DPA — e-Reporting`,
             undefined,
             buildOtpEmailHtml('RESET', code, '24 heures'),
           );
@@ -486,8 +486,8 @@ export async function handlePreviewRoute(
         try {
           await email(
             target.email,
-            'VETRA — Votre nouveau mot de passe temporaire',
-            `Bonjour ${fullName},\n\nL’administrateur national a réinitialisé l’accès à votre compte VETRA.\nVotre mot de passe temporaire est : ${password}\n\nModifiez-le dès votre connexion depuis le menu « Modifier mon mot de passe ».\n\nONSSA / DPA — VETRA`,
+            'e-Reporting — Votre nouveau mot de passe temporaire',
+            `Bonjour ${fullName},\n\nL’administrateur national a réinitialisé l’accès à votre compte e-Reporting.\nVotre mot de passe temporaire est : ${password}\n\nModifiez-le dès votre connexion depuis le menu « Modifier mon mot de passe ».\n\nONSSA / Reporting DPA — e-Reporting`,
             undefined,
             buildAdminResetPasswordEmailHtml(password, fullName),
           );
@@ -527,8 +527,8 @@ export async function handlePreviewRoute(
       try {
         const sent = await email(
           recipient,
-          'VETRA — Test de messagerie',
-          'Ceci est un e-mail de test envoyé depuis le module Administration → Messagerie de VETRA.',
+          'e-Reporting — Test de messagerie',
+          'Ceci est un e-mail de test envoyé depuis le module Administration → Messagerie de e-Reporting (Reporting DPA).',
         );
         return Response.json({
           ok: true,
@@ -981,7 +981,7 @@ export async function handlePreviewRoute(
       if (recipient) {
         if (!mailConfigured()) {
           return fail(
-            'Le service d’envoi d’e-mails de VETRA n’est pas configuré.',
+            'Le service d’envoi d’e-mails de e-Reporting n’est pas configuré.',
             503,
           );
         }
@@ -1005,7 +1005,7 @@ export async function handlePreviewRoute(
     if (recipient) {
       if (!mailConfigured()) {
         return fail(
-          'Le service d’envoi d’e-mails de VETRA n’est pas configuré.',
+          'Le service d’envoi d’e-mails de e-Reporting n’est pas configuré.',
           503,
         );
       }

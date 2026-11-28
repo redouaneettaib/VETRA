@@ -123,8 +123,8 @@ export function buildOtpEmailHtml(
       : 'Code de vérification de connexion';
   const intro =
     purpose === 'RESET'
-      ? 'Un code à usage unique a été généré pour réinitialiser le mot de passe de votre compte VETRA. Cliquez sur « Mot de passe oublié ? → J’ai reçu un code à 6 chiffres » puis saisissez le code ci-dessous :'
-      : 'Pour confirmer votre connexion à la plateforme VETRA, saisissez le code à usage unique ci-dessous :';
+      ? 'Un code à usage unique a été généré pour réinitialiser le mot de passe de votre compte e-Reporting. Cliquez sur « Mot de passe oublié ? → J’ai reçu un code à 6 chiffres » puis saisissez le code ci-dessous :'
+      : 'Pour confirmer votre connexion à la plateforme e-Reporting, saisissez le code à usage unique ci-dessous :';
 
   return `<!DOCTYPE html>
 <html lang="fr">
@@ -132,8 +132,8 @@ export function buildOtpEmailHtml(
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #dce5ed;border-radius:14px;overflow:hidden;">
       <tr>
         <td style="background:#123451;padding:20px 24px;color:#ffffff;">
-          <div style="font-size:18px;font-weight:700;letter-spacing:0.04em;">VETRA</div>
-          <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">ONSSA – DPA · Plateforme de reporting des services vétérinaires</div>
+          <div style="font-size:18px;font-weight:700;letter-spacing:0.04em;">e-Reporting</div>
+          <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">Reporting DPA · ONSSA</div>
         </td>
       </tr>
       <tr>
@@ -167,15 +167,15 @@ export function buildAdminResetPasswordEmailHtml(
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #dce5ed;border-radius:14px;overflow:hidden;">
       <tr>
         <td style="background:#123451;padding:20px 24px;color:#ffffff;">
-          <div style="font-size:18px;font-weight:700;letter-spacing:0.04em;">VETRA</div>
-          <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">ONSSA – DPA · Plateforme de reporting des services vétérinaires</div>
+          <div style="font-size:18px;font-weight:700;letter-spacing:0.04em;">e-Reporting</div>
+          <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">Reporting DPA · ONSSA</div>
         </td>
       </tr>
       <tr>
         <td style="padding:24px;">
           <h1 style="margin:0 0 12px;font-size:18px;color:#123451;">Votre nouveau mot de passe temporaire</h1>
           <p style="margin:0 0 14px;font-size:14px;line-height:1.55;color:#334155;">${greeting}</p>
-          <p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#334155;">L’administrateur national a réinitialisé l’accès à votre compte VETRA. Vous pouvez vous connecter immédiatement avec le mot de passe temporaire ci-dessous :</p>
+          <p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#334155;">L’administrateur national a réinitialisé l’accès à votre compte e-Reporting. Vous pouvez vous connecter immédiatement avec le mot de passe temporaire ci-dessous :</p>
           <div style="text-align:center;margin:20px 0;padding:16px;background:#f0f9f7;border:1px solid #b7e1d8;border-radius:10px;">
             <span style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:0.06em;color:#11816d;word-break:break-all;">${safePassword}</span>
           </div>
@@ -195,14 +195,14 @@ export function buildAdminResetNoticeHtml() {
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #dce5ed;border-radius:14px;overflow:hidden;">
       <tr>
         <td style="background:#123451;padding:20px 24px;color:#ffffff;">
-          <div style="font-size:18px;font-weight:700;letter-spacing:0.04em;">VETRA</div>
-          <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">ONSSA – DPA · Plateforme de reporting des services vétérinaires</div>
+          <div style="font-size:18px;font-weight:700;letter-spacing:0.04em;">e-Reporting</div>
+          <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">Reporting DPA · ONSSA</div>
         </td>
       </tr>
       <tr>
         <td style="padding:24px;">
           <h1 style="margin:0 0 12px;font-size:18px;color:#123451;">Mot de passe réinitialisé par l’administrateur</h1>
-          <p style="margin:0 0 14px;font-size:14px;line-height:1.55;color:#334155;">L’administrateur national a réinitialisé le mot de passe de votre compte VETRA. Par mesure de sécurité, le nouveau mot de passe temporaire n’est pas transmis par e-mail.</p>
+          <p style="margin:0 0 14px;font-size:14px;line-height:1.55;color:#334155;">L’administrateur national a réinitialisé le mot de passe de votre compte e-Reporting. Par mesure de sécurité, le nouveau mot de passe temporaire n’est pas transmis par e-mail.</p>
           <p style="margin:0;font-size:13px;line-height:1.55;color:#475569;">Rapprochez-vous de votre administrateur national pour le récupérer, puis modifiez-le dès votre connexion depuis le menu <strong>Modifier mon mot de passe</strong>.</p>
         </td>
       </tr>

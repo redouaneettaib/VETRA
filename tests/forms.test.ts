@@ -10,7 +10,7 @@ import {
 import { RUBRICS } from '../src/lib/canevas';
 import ExcelJS from 'exceljs';
 import { PDFDocument } from 'pdf-lib';
-import { exportReport } from '../src/lib/exports';
+import { exportReport, shiftFormulaRows } from '../src/lib/exports';
 
 describe('Canevas et exports VETRA', () => {
   it('couvre les 20 rubriques et conserve les cellules à saisir même vides', () => {
@@ -89,7 +89,10 @@ describe('Canevas et exports VETRA', () => {
       ],
     },
   };
-  it('préserve les fusions et les formules, en effaçant les chiffres d’exemple', async () => {
+  it('préserve les fusions et les formules, et insère toutes les TIAC dans la feuille principale CASA', async () => {
+    expect(shiftFormulaRows('SUM(B297:B305)', 121, 2)).toBe('SUM(B299:B307)');
+    expect(shiftFormulaRows('SUM(B9:G9)', 121, 2)).toBe('SUM(B9:G9)');
+
     const response = await exportReport(report, 'xlsx');
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(await response.arrayBuffer());
@@ -100,16 +103,31 @@ describe('Canevas et exports VETRA', () => {
       formula: 'SUM(B9:G9)',
       result: 5,
     });
-    expect(sheet.getCell('B153').result).toBe(4);
-    expect(sheet.getCell('K297').value).toBe(32);
-    expect(sheet.getCell('B10').value).toBeNull();
-    expect(sheet.getCell('K306').value).toBeNull();
+    // 2 TIAC déclarées => 1 ligne insérée après 120 (shift = +1 pour toutes les lignes >= 121)
+    expect(sheet.getCell('A120').value).toBe(1);
+    expect(sheet.getCell('B120').value).toBe(7);
+    expect(sheet.getCell('C120').value).toBe(1);
     expect(sheet.getCell('D120').value).toBe('Casablanca');
-    expect(sheet.getCell('N167').value).toBe('Action');
-    expect(sheet.getCell('L165').master.address).toBe('K165');
-    expect(wb.getWorksheet('TIAC complémentaires')!.getCell('D2').value).toBe(
-      'Médiouna',
-    );
+    expect(sheet.getCell('A121').value).toBe(2);
+    expect(sheet.getCell('B121').value).toBe(9);
+    expect(sheet.getCell('C121').value).toBe(1);
+    expect(sheet.getCell('D121').value).toBe('Médiouna');
+    // Style/bordure copié sur la ligne TIAC insérée
+    expect(sheet.getCell('D121').border).toBeTruthy();
+    // Note de bas de tableau TIAC décalée proprement en ligne 122 avec fusion préservée
+    expect(String(sheet.getCell('A122').value)).toContain('Un foyer de TIAC');
+    expect(sheet.getCell('C122').master.address).toBe('A122');
+    // Formules et cellules situées sous 120 décalées de +1
+    expect(sheet.getCell('B154').result).toBe(4);
+    expect(sheet.getCell('B154').formula).toContain('B153');
+    expect(sheet.getCell('K298').value).toBe(32);
+    expect(sheet.getCell('B10').value).toBeNull();
+    expect(sheet.getCell('K307').value).toBeNull();
+    // Retraits/Rappels II.C et fusions décalés de +1
+    expect(sheet.getCell('N168').value).toBe('Action');
+    expect(sheet.getCell('L166').master.address).toBe('K166');
+    // Aucune feuille supplémentaire "TIAC complémentaires"
+    expect(wb.getWorksheet('TIAC complémentaires')).toBeUndefined();
   });
   it('génère un PDF avec les deux logos et les caractères accentués', async () => {
     const response = await exportReport(report, 'pdf');

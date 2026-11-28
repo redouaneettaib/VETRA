@@ -21,7 +21,7 @@ export default function ReportShare({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const message = `VETRA · ONSSA / DPA\n${title}`;
+  const message = `e-Reporting · Reporting DPA (ONSSA)\n${title}`;
   const currentFile = cached?.url === url ? cached.file : null;
 
   function openFallback(errMsg = '') {
@@ -43,7 +43,7 @@ export default function ReportShare({
       const filename =
         response.headers
           .get('Content-Disposition')
-          ?.match(/filename="([^"]+)"/)?.[1] ?? 'VETRA.pdf';
+          ?.match(/filename="([^"]+)"/)?.[1] ?? 'e-Reporting.pdf';
       const document = new File([await response.blob()], filename, {
         type: 'application/pdf',
       });

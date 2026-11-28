@@ -378,7 +378,8 @@ export default function RegionalMap({
         </div>
       </div>
       <p className="text-xs text-slate-500">
-        Découpage administratif du reporting VETRA. Données cartographiques{' '}
+        Découpage administratif — Reporting DPA (e-Reporting). Données
+        cartographiques{' '}
         <a
           className="underline"
           href="https://github.com/yousfiSaad/morocco-map"

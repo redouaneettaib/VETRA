@@ -81,15 +81,15 @@ async function sendReportEmail(
 ) {
   const filename =
     pdf.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ??
-    'VETRA.pdf';
+    'e-Reporting.pdf';
   const content = Buffer.from(await pdf.arrayBuffer());
   if (!pdf.ok || content.subarray(0, 5).toString('ascii') !== '%PDF-')
     return fail('Le PDF n’a pas pu être généré.', 500);
   try {
     await email(
       recipient,
-      'VETRA — ' + title,
-      'Bonjour,\n\nVous trouverez en pièce jointe le rapport PDF généré depuis VETRA.\n\nONSSA / DPA — VETRA',
+      'e-Reporting — ' + title,
+      'Bonjour,\n\nVous trouverez en pièce jointe le rapport PDF généré depuis e-Reporting (Reporting DPA).\n\nONSSA / Reporting DPA — e-Reporting',
       { filename, content },
     );
     return Response.json({ sent: true });
@@ -122,8 +122,8 @@ async function otp(userId: string, purpose: string, to: string) {
   });
   const subject =
     purpose === 'RESET'
-      ? 'VETRA — Réinitialisation du mot de passe'
-      : 'VETRA — Code de vérification';
+      ? 'e-Reporting — Réinitialisation du mot de passe'
+      : 'e-Reporting — Code de vérification';
   const html = buildOtpEmailHtml(purpose === 'RESET' ? 'RESET' : 'LOGIN', code);
   try {
     await email(
@@ -699,8 +699,8 @@ async function handle(
         try {
           await email(
             target.email,
-            'VETRA — Votre nouveau mot de passe temporaire',
-            `Bonjour ${fullName},\n\nL’administrateur national a réinitialisé l’accès à votre compte VETRA.\nVotre mot de passe temporaire est : ${password}\n\nModifiez-le dès votre connexion depuis le menu « Modifier mon mot de passe ».\n\nONSSA / DPA — VETRA`,
+            'e-Reporting — Votre nouveau mot de passe temporaire',
+            `Bonjour ${fullName},\n\nL’administrateur national a réinitialisé l’accès à votre compte e-Reporting.\nVotre mot de passe temporaire est : ${password}\n\nModifiez-le dès votre connexion depuis le menu « Modifier mon mot de passe ».\n\nONSSA / Reporting DPA — e-Reporting`,
             undefined,
             buildAdminResetPasswordEmailHtml(password, fullName),
           );
@@ -772,8 +772,8 @@ async function handle(
         try {
           await email(
             target.email,
-            'VETRA — Code de réinitialisation de votre mot de passe',
-            `Votre code de réinitialisation VETRA est : ${code}\nValable 24 heures (usage unique, 5 tentatives maximum).\n\nSur l’écran de connexion, cliquez sur « Mot de passe oublié ? » puis « J’ai reçu un code à 6 chiffres » pour choisir votre nouveau mot de passe.\n\nONSSA / DPA — VETRA`,
+            'e-Reporting — Code de réinitialisation de votre mot de passe',
+            `Votre code de réinitialisation e-Reporting est : ${code}\nValable 24 heures (usage unique, 5 tentatives maximum).\n\nSur l’écran de connexion, cliquez sur « Mot de passe oublié ? » puis « J’ai reçu un code à 6 chiffres » pour choisir votre nouveau mot de passe.\n\nONSSA / Reporting DPA — e-Reporting`,
             undefined,
             buildOtpEmailHtml('RESET', code, '24 heures'),
           );
@@ -826,12 +826,12 @@ async function handle(
       try {
         const sent = await email(
           checked.data,
-          'VETRA — Test de la messagerie',
-          `Bonjour,\n\nCeci est un e-mail de test envoyé depuis l’administration VETRA via ${status.provider.toUpperCase()} (${status.from}).\n\nONSSA / DPA — VETRA`,
+          'e-Reporting — Test de la messagerie',
+          `Bonjour,\n\nCeci est un e-mail de test envoyé depuis l’administration e-Reporting (Reporting DPA) via ${status.provider.toUpperCase()} (${status.from}).\n\nONSSA / Reporting DPA — e-Reporting`,
           undefined,
           buildOtpEmailHtml('LOGIN', '000000').replace(
-            'Pour confirmer votre connexion à la plateforme VETRA, saisissez le code à usage unique ci-dessous :',
-            'Ceci est un e-mail de vérification envoyé depuis le module de diagnostic messagerie VETRA. Votre configuration d’envoi fonctionne correctement.',
+            'Pour confirmer votre connexion à la plateforme e-Reporting, saisissez le code à usage unique ci-dessous :',
+            'Ceci est un e-mail de vérification envoyé depuis le module de diagnostic messagerie e-Reporting. Votre configuration d’envoi fonctionne correctement.',
           ).replace('000000', 'OK'),
         );
         return Response.json({
@@ -1210,7 +1210,7 @@ async function handle(
       return fail('Périmètre non autorisé', 403);
     if (recipient && !mailConfigured())
       return fail(
-        'Le service d’envoi d’e-mails de VETRA n’est pas configuré.',
+        'Le service d’envoi d’e-mails de e-Reporting n’est pas configuré.',
         503,
       );
     const reports = await db.report.findMany({
@@ -1421,7 +1421,7 @@ async function handle(
       if (recipient) {
         if (!mailConfigured())
           return fail(
-            'Le service d’envoi d’e-mails de VETRA n’est pas configuré.',
+            'Le service d’envoi d’e-mails de e-Reporting n’est pas configuré.',
             503,
           );
         return sendReportEmail(
@@ -1448,7 +1448,7 @@ async function handle(
     if (recipient) {
       if (!mailConfigured())
         return fail(
-          'Le service d’envoi d’e-mails de VETRA n’est pas configuré.',
+          'Le service d’envoi d’e-mails de e-Reporting n’est pas configuré.',
           503,
         );
       return sendReportEmail(

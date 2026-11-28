@@ -211,7 +211,7 @@ export async function POST(req: NextRequest) {
           'strictement fondée sur les chiffres JSON fournis. Ne jamais inventer de chiffre, de région ou de pourcentage. ' +
           'Si peu ou pas de rapports sont validés pour la période, indique-le clairement comme point de vigilance prioritaire.',
         prompt:
-          `Produis la synthèse exécutive pour la Direction centrale à partir de ces données consolidées VETRA :\n` +
+          `Produis la synthèse exécutive pour la Direction centrale à partir de ces données consolidées e-Reporting (Reporting DPA) :\n` +
           JSON.stringify(compactSnapshot),
         schema: {
           type: Type.OBJECT,
@@ -301,7 +301,7 @@ export async function POST(req: NextRequest) {
         cacheKey: `anomalies:${payload.year}:${payload.month}:${topCandidates.map((c) => c.id).join('|')}`,
         systemInstruction:
           'Tu es auditeur qualité des données vétérinaires à la Direction Centrale de l’ONSSA – DPA (Maroc). ' +
-          'On te fournit des anomalies statistiques pré-détectées sur des rapports mensuels VETRA. ' +
+          'On te fournit des anomalies statistiques pré-détectées sur des rapports mensuels e-Reporting (Reporting DPA). ' +
           'Pour chaque anomalie (en conservant exactement son `id`), précise sa priorité (HAUTE, MOYENNE ou INFO), ' +
           'un diagnostic métier concis (erreur de saisie probable vs événement sanitaire/activité terrain), ' +
           'et un court motif administratif prêt à être utilisé en cas de demande de vérification ou de révocation. ' +
@@ -483,18 +483,18 @@ export async function POST(req: NextRequest) {
     };
     const historyBlock = payload.history.length
       ? `\nHistorique récent de la conversation :\n${payload.history
-          .map((turn) => `${turn.role === 'user' ? 'Direction centrale' : 'Assistant VETRA'} : ${turn.text}`)
+          .map((turn) => `${turn.role === 'user' ? 'Direction centrale' : 'Assistant e-Reporting'} : ${turn.text}`)
           .join('\n')}\n`
       : '';
 
     const answer = await generateGroundedText({
       systemInstruction:
-        'Tu es l’assistant analytique officiel de la Direction Centrale de l’ONSSA – DPA sur la plateforme VETRA. ' +
+        'Tu es l’assistant analytique officiel de la Direction Centrale de l’ONSSA – DPA sur la plateforme e-Reporting (Reporting DPA). ' +
         'Réponds dans la langue de la question (français ou arabe) de façon claire, structurée en Markdown (listes à puces, chiffres mis en valeur) et concise. ' +
         'RÈGLE ABSOLUE : n’utilise STRICTEMENT que les chiffres présents dans le jeu de données JSON fourni. ' +
         'N’invente jamais un chiffre, une région ou un indicateur. Si une donnée demandée n’est pas disponible ou pas encore validée dans le périmètre chargé, dis-le explicitement.',
       prompt:
-        `Données nationales VETRA consolidées (période de référence : ${context.referencePeriod}) :\n` +
+        `Données nationales Reporting DPA (e-Reporting) consolidées (période de référence : ${context.referencePeriod}) :\n` +
         JSON.stringify(compactQa) +
         historyBlock +
         `\nQuestion de la Direction centrale : ${payload.question}`,
