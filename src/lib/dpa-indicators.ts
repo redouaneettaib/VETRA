@@ -55,17 +55,16 @@ type EstablishmentSpec =
 
 const ESTABLISHMENT_SPECS: EstablishmentSpec[] = [
   { heading: 'Viandes et produits à base de viandes' },
-  { label: 'Abattoirs de viandes rouges agréés', rowsA: [127], rowsB: [332] },
-  { label: 'Ateliers de découpe', rowsA: [128, 129], rowsB: [333] },
-  { label: 'Ateliers de préparation de viande hachée', rowsA: [130], rowsB: [] },
+  { label: 'Abattoir de viandes rouges agréé', rowsA: [127], rowsB: [332] },
+  { label: 'Atelier de découpe', rowsA: [128], rowsB: [333] },
+  { label: 'Atelier de préparation de viande hachée', rowsA: [130], rowsB: [] },
   {
-    label: 'Ateliers de préparation de viandes séparées mécaniquement',
+    label: 'Atelier de préparation de viandes séparées mécaniquement',
     rowsA: [131],
     rowsB: [],
   },
   { label: 'Ateliers de boucheries', rowsA: [322], rowsB: [334] },
   { label: 'Unités de produits à base de viande', rowsA: [132], rowsB: [335] },
-  { label: 'Plats cuisinés', rowsA: [133], rowsB: [] },
   { label: 'Boyauderies', rowsA: [135], rowsB: [336] },
   { label: 'Graisses animales', rowsA: [134], rowsB: [337] },
   { heading: 'Produits avicoles et cunicoles' },
@@ -142,8 +141,8 @@ export function computeDpaIndicators(
   const mlTotalSaisiesT =
     mlVrSaisiesT + mlVbSaisiesT + mlAutresPaoaSaisiesT + mlAlaSaisiesT;
 
-  const sortiesSv = val(data, 'B68');
-  const sortiesCm = val(data, 'A68');
+  const sortiesSv = val(data, 'B46');
+  const sortiesCm = val(data, 'C68');
   const sortiesTotal = sortiesSv + sortiesCm;
   const etabControlesTotal =
     val(data, 'B46') + val(data, 'B110') + val(data, 'B153') + val(data, 'C153');

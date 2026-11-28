@@ -1,6 +1,5 @@
 import ExcelJS from 'exceljs';
-import path from 'node:path';
-import { CANEVAS, RUBRICS } from './canevas';
+import { RUBRICS } from './canevas';
 import {
   calculate,
   columnLabel,
@@ -13,6 +12,12 @@ import {
   readNumber,
 } from './forms';
 import { computeDpaIndicators } from './dpa-indicators';
+import { attachment, pdfTables } from './pdf-tables';
+import { format } from './analytics';
+import {
+  aggregateReportsData,
+  type ConsolidatedServiceItem,
+} from './consolidated-export';
 
 type Report = {
   year: number;
@@ -21,12 +26,6 @@ type Report = {
   data: unknown;
   service: { name: string; kind: string };
 };
-import { attachment, pdfTables } from './pdf-tables';
-import { format } from './analytics';
-import {
-  aggregateReportsData,
-  type ConsolidatedServiceItem,
-} from './consolidated-export';
 
 type ConsolidatedReportInput = {
   year: number;
@@ -47,10 +46,6 @@ function monthNameFr(year: number, month: number) {
   }).format(new Date(Date.UTC(year, month - 1, 1)));
 }
 
-function rowNumberOf(address: string): number {
-  return Number(/\d+$/.exec(address)?.[0] ?? 0);
-}
-
 export function shiftFormulaRows(
   formula: string,
   fromRow: number,
@@ -67,118 +62,592 @@ export function shiftFormulaRows(
   );
 }
 
-function insertStyledRowsInSheet(
-  sheet: ExcelJS.Worksheet,
-  insertAt: number,
-  count: number,
-  templateRowNumber: number,
-  styleColumnCount: number,
-) {
-  if (count <= 0) return;
+const THIN_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: 'FF1E293B' } },
+  bottom: { style: 'thin', color: { argb: 'FF1E293B' } },
+  left: { style: 'thin', color: { argb: 'FF1E293B' } },
+  right: { style: 'thin', color: { argb: 'FF1E293B' } },
+};
 
-  // 1. Capture and unmerge any merged ranges at or below insertAt
-  const existingMerges = [...(sheet.model.merges ?? [])];
-  const shiftedMerges: string[] = [];
-  for (const ref of existingMerges) {
-    const match = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(ref);
-    if (!match) continue;
-    const [, col1, topStr, col2, bottomStr] = match;
-    const top = Number(topStr);
-    const bottom = Number(bottomStr);
-    if (bottom < insertAt) continue;
-    sheet.unMergeCells(ref);
-    const newTop = top >= insertAt ? top + count : top;
-    const newBottom = bottom >= insertAt ? bottom + count : bottom;
-    shiftedMerges.push(`${col1}${newTop}:${col2}${newBottom}`);
+const LIGHT_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+  bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+  left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+  right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+};
+
+const FILL = {
+  blueHead: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFD9E1F2' },
+  } as ExcelJS.Fill,
+  goldHead: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFFFF2CC' },
+  } as ExcelJS.Fill,
+  amberHead: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFFFE699' },
+  } as ExcelJS.Fill,
+  greyHead: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFD9E1F2' },
+  } as ExcelJS.Fill,
+  greenBanner: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF92D050' },
+  } as ExcelJS.Fill,
+  subHeading: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFE2E8F0' },
+  } as ExcelJS.Fill,
+  totalRow: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFF8FAFC' },
+  } as ExcelJS.Fill,
+  tealHead: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF075456' },
+  } as ExcelJS.Fill,
+  tealSub: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFE6F2F2' },
+  } as ExcelJS.Fill,
+};
+
+function colLetter(colIdx1Based: number): string {
+  let n = colIdx1Based;
+  let out = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
   }
-
-  // 2. Capture template row styles & heights for rows at/below insertAt
-  const templateRow = sheet.getRow(templateRowNumber);
-  const templateHeight = templateRow.height;
-  const templateStyles: Partial<ExcelJS.Style>[] = [];
-  for (let col = 1; col <= styleColumnCount; col++) {
-    templateStyles.push(structuredClone(templateRow.getCell(col).style));
-  }
-  const shiftedHeights = new Map<number, number>();
-  sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-    if (rowNumber >= insertAt && row.height !== undefined) {
-      shiftedHeights.set(rowNumber + count, row.height);
-    }
-  });
-
-  // 3. Splice blank rows into the worksheet
-  sheet.spliceRows(
-    insertAt,
-    0,
-    ...Array.from({ length: count }, () => []),
-  );
-
-  // 4. Apply template height and borders/fonts/styles to each newly inserted row
-  for (let offset = 0; offset < count; offset++) {
-    const row = sheet.getRow(insertAt + offset);
-    if (templateHeight !== undefined) row.height = templateHeight;
-    for (let col = 1; col <= styleColumnCount; col++) {
-      row.getCell(col).style = structuredClone(templateStyles[col - 1]);
-    }
-  }
-  for (const [rowNum, height] of shiftedHeights) {
-    sheet.getRow(rowNum).height = height;
-  }
-
-  // 5. Re-apply shifted merged ranges
-  for (const ref of shiftedMerges) {
-    sheet.mergeCells(ref);
-  }
-
-  // 6. Shift row references inside all formulas
-  sheet.eachRow({ includeEmpty: false }, (row) => {
-    row.eachCell({ includeEmpty: false }, (cell) => {
-      const val = cell.value;
-      if (
-        val &&
-        typeof val === 'object' &&
-        'formula' in val &&
-        typeof val.formula === 'string'
-      ) {
-        cell.value = {
-          ...val,
-          formula: shiftFormulaRows(val.formula, insertAt, count),
-        };
-      }
-    });
-  });
-
-  // 7. Shift printArea if defined on the template
-  if (sheet.pageSetup?.printArea) {
-    sheet.pageSetup.printArea = shiftFormulaRows(
-      sheet.pageSetup.printArea,
-      insertAt,
-      count,
-    );
-  }
+  return out;
 }
 
-function writeDynamicRowValues(
-  row: ExcelJS.Row,
-  fields: { label: string; kind: 'number' | 'text' | 'date' }[],
-  values: unknown[],
+function intOrNull(val: unknown): number | null {
+  const num = readNumber(val);
+  return num === undefined ? null : Math.round(num);
+}
+
+function buildMainCanevasSheet(
+  workbook: ExcelJS.Workbook,
+  year: number,
+  monthName: string,
+  data: Record<string, unknown>,
+  details: { rubric?: string; values?: unknown[] }[],
+  scopeName?: string,
 ) {
-  fields.forEach((field, j) => {
-    const value = values[j];
-    const cell = row.getCell(j + 1);
-    if (field.kind === 'number') {
-      const num = readNumber(value);
-      cell.value = num === undefined ? null : Math.round(num);
-    } else if (
-      field.kind === 'date' &&
-      /^\d{4}-\d{2}-\d{2}$/.test(String(value))
-    ) {
-      cell.value = new Date(String(value) + 'T00:00:00Z');
-      cell.style = { ...cell.style, numFmt: 'dd/mm/yyyy' };
-    } else {
-      cell.value = value === undefined || value === '' ? null : String(value);
+  const sheet = workbook.addWorksheet('Rapport DPA nouveau canevas');
+  sheet.columns = [
+    { width: 38 },
+    { width: 24 },
+    { width: 20 },
+    { width: 20 },
+    { width: 20 },
+    { width: 20 },
+    { width: 18 },
+    { width: 18 },
+    { width: 16 },
+    { width: 16 },
+    { width: 16 },
+    { width: 16 },
+    { width: 16 },
+    { width: 24 },
+  ];
+
+  // En-tête du rapport
+  sheet.getCell('A1').value = labelAt('A1');
+  sheet.getCell('A1').font = { bold: true, size: 13 };
+  sheet.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.mergeCells('A1:J1');
+  sheet.getRow(1).height = 24;
+
+  sheet.getCell('A2').value = scopeName
+    ? `${labelAt('A2')} ${scopeName}`
+    : labelAt('A2');
+  sheet.getCell('A2').font = { bold: true, size: 10 };
+  sheet.mergeCells('A2:F2');
+  sheet.getCell('G2').value = 'Mois';
+  sheet.getCell('G2').font = { bold: true };
+  sheet.getCell('G2').alignment = { horizontal: 'center' };
+  sheet.getCell('H2').value = monthName.toLocaleUpperCase('fr-MA');
+  sheet.getCell('H2').font = { bold: true };
+
+  sheet.getCell('G3').value = 'Année';
+  sheet.getCell('G3').font = { bold: true };
+  sheet.getCell('G3').alignment = { horizontal: 'center' };
+  sheet.getCell('H3').value = year;
+  sheet.getCell('H3').font = { bold: true };
+
+  let r = 5;
+
+  const addSectionTitle = (text: string, opts?: { green?: boolean; span?: number }) => {
+    const row = sheet.getRow(r);
+    row.getCell(1).value = text;
+    row.getCell(1).font = { bold: true, size: opts?.green ? 10 : 11 };
+    if (opts?.green) {
+      const span = opts.span ?? 6;
+      sheet.mergeCells(r, 1, r, span);
+      for (let c = 1; c <= span; c++) {
+        row.getCell(c).fill = FILL.greenBanner;
+        row.getCell(c).border = THIN_BORDER;
+      }
+      row.height = 22;
     }
+    r += 1;
+  };
+
+  const addNote = (text: string) => {
+    const row = sheet.getRow(r);
+    row.getCell(1).value = text;
+    row.getCell(1).font = { italic: true, size: 9, color: { argb: 'FF334155' } };
+    r += 1;
+  };
+
+  const renderMatrixTable = (
+    rubric: string,
+    groupIdx: number,
+    headFill: ExcelJS.Fill,
+    opts?: { multiCat?: boolean },
+  ) => {
+    const group = tables[rubric]?.[groupIdx];
+    if (!group) return;
+    const cols = Array.from(group.columns);
+    const editableSet = new Set(Array.from(group.editableColumns));
+
+    // En-tête de colonnes
+    const headerRow = sheet.getRow(r);
+    headerRow.height = 30;
+    cols.forEach((col, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = columnLabel(group, col);
+      cell.font = { bold: true, size: 10 };
+      cell.alignment = {
+        horizontal: 'center',
+        vertical: 'middle',
+        wrapText: true,
+      };
+      cell.border = THIN_BORDER;
+      if (i > 0 || cols.length === 1) cell.fill = headFill;
+    });
+    r += 1;
+
+    // Mapper numéros de ligne source -> ligne courante sur la feuille
+    const sourceToSheetRow = new Map<number, number>();
+    const startDataRow = r;
+
+    for (const srcRow of group.rows) {
+      const excelRow = sheet.getRow(r);
+      sourceToSheetRow.set(srcRow, r);
+
+      if (rowHeading(srcRow)) {
+        excelRow.getCell(1).value = labelAt('A' + srcRow);
+        excelRow.getCell(1).font = { bold: true, underline: true, size: 10 };
+        sheet.mergeCells(r, 1, r, cols.length);
+        for (let c = 1; c <= cols.length; c++) {
+          excelRow.getCell(c).fill = FILL.subHeading;
+          excelRow.getCell(c).border = THIN_BORDER;
+        }
+        r += 1;
+        continue;
+      }
+
+      const isTotal =
+        Array.from(group.editableColumns).length > 0 &&
+        Array.from(group.editableColumns).every((c) =>
+          Boolean(formulas[c + srcRow]),
+        );
+
+      cols.forEach((col, i) => {
+        const srcAddr = col + srcRow;
+        const cell = excelRow.getCell(i + 1);
+        cell.border = THIN_BORDER;
+        cell.alignment = {
+          vertical: 'middle',
+          wrapText: true,
+          horizontal: editableSet.has(col) ? 'right' : 'left',
+        };
+        if (isTotal) {
+          cell.font = { bold: true };
+          cell.fill = FILL.totalRow;
+        }
+
+        if (formulas[srcAddr]) {
+          // Construire une formule Excel exacte référençant les coordonnées réelles sur la feuille
+          const srcFormula = formulas[srcAddr];
+          const sumMatch = /^SUM\(([A-Z])(\d+):([A-Z])(\d+)\)$/.exec(srcFormula);
+          let excelFormula: string;
+          if (sumMatch) {
+            const c1 = cols.indexOf(sumMatch[1]) + 1;
+            const c2 = cols.indexOf(sumMatch[3]) + 1;
+            const r1 = sourceToSheetRow.get(Number(sumMatch[2])) ?? startDataRow;
+            const r2 = sourceToSheetRow.get(Number(sumMatch[4])) ?? r - 1;
+            excelFormula = `SUM(${colLetter(c1)}${r1}:${colLetter(c2)}${r2})`;
+          } else {
+            const terms = srcFormula
+              .split('+')
+              .map((ref) => {
+                const m = /^([A-Z]+)(\d+)$/.exec(ref.trim());
+                if (!m) return null;
+                const colIdx = cols.indexOf(m[1]) + 1;
+                const mappedRow = sourceToSheetRow.get(Number(m[2]));
+                if (colIdx <= 0 || !mappedRow) return null;
+                return `${colLetter(colIdx)}${mappedRow}`;
+              })
+              .filter(Boolean);
+            excelFormula = terms.length ? terms.join('+') : '0';
+          }
+          const result = Math.round(calculate(srcAddr, data) ?? 0);
+          cell.value = { formula: excelFormula, result };
+          cell.numFmt = '#,##0';
+        } else if (numericCells.has(srcAddr)) {
+          cell.value = intOrNull(data[srcAddr]);
+          cell.numFmt = '#,##0';
+        } else {
+          cell.value = labelAt(srcAddr);
+          if (!opts?.multiCat && i === 0) {
+            cell.font = { bold: isTotal || !labelAt(srcAddr).startsWith('−') };
+          }
+        }
+      });
+      r += 1;
+    }
+
+    // Fusionner les catégories répétées verticalement pour IV et V (colonne A)
+    if (opts?.multiCat) {
+      let mergeStart = startDataRow;
+      for (let rr = startDataRow + 1; rr <= r; rr++) {
+        const hasLabel =
+          rr < r && Boolean(sheet.getRow(rr).getCell(1).value);
+        if (hasLabel || rr === r) {
+          if (rr - 1 > mergeStart) {
+            sheet.mergeCells(mergeStart, 1, rr - 1, 1);
+            sheet.getRow(mergeStart).getCell(1).alignment = {
+              horizontal: 'center',
+              vertical: 'middle',
+              wrapText: true,
+            };
+            sheet.getRow(mergeStart).getCell(1).font = { bold: true };
+          }
+          mergeStart = rr;
+        }
+      }
+    }
+  };
+
+  // === SECTION I ===
+  addSectionTitle(labelAt('A5'));
+  addSectionTitle(labelAt('A6'));
+
+  // I.A.1 .. I.A.4
+  addSectionTitle(labelAt('A7'));
+  renderMatrixTable('I.A.1', 0, FILL.blueHead);
+  r += 1;
+
+  addSectionTitle(labelAt('A15'));
+  renderMatrixTable('I.A.2', 0, FILL.blueHead);
+  r += 1;
+
+  addSectionTitle(labelAt('A22'));
+  renderMatrixTable('I.A.3', 0, FILL.blueHead);
+  r += 1;
+
+  addSectionTitle(labelAt('A32'));
+  renderMatrixTable('I.A.4', 0, FILL.blueHead);
+  r += 1;
+
+  // I.A.5 .. I.A.7
+  addSectionTitle(labelAt('A36'));
+  renderMatrixTable('I.A.5', 0, FILL.goldHead);
+  r += 1;
+
+  addSectionTitle(labelAt('A48'));
+  renderMatrixTable('I.A.6', 0, FILL.amberHead);
+  r += 1;
+
+  addSectionTitle(labelAt('A58'));
+  renderMatrixTable('I.A.7', 0, FILL.totalRow);
+  r += 1;
+
+  // === I.B : Points de vente (TABLEAU MODIFIÉ EN ROUGE) ===
+  addSectionTitle(labelAt('A64'));
+  addSectionTitle(labelAt('A65'));
+  const redFont: Partial<ExcelJS.Font> = {
+    bold: true,
+    color: { argb: 'FFC00000' },
+  };
+  const ib1GroupRow = sheet.getRow(r);
+  ib1GroupRow.getCell(2).value = 'Points de vente (PV) contrôlés';
+  sheet.mergeCells(r, 2, r, 3);
+  ib1GroupRow.getCell(5).value = 'Produits contrôlés';
+  sheet.mergeCells(r, 5, r, 7);
+  for (const col of [2, 3, 5, 6, 7]) {
+    const c = ib1GroupRow.getCell(col);
+    c.fill = FILL.greyHead;
+    c.font = redFont;
+    c.alignment = { horizontal: 'center', vertical: 'middle' };
+    c.border = THIN_BORDER;
+  }
+  r += 1;
+
+  const ib1HeadRow = sheet.getRow(r);
+  ib1HeadRow.height = 28;
+  const ib1Headers: [number, string][] = [
+    [1, labelAt('C67')],
+    [2, labelAt('D67')],
+    [3, labelAt('E67')],
+    [5, labelAt('F67')],
+    [6, labelAt('G67')],
+    [7, labelAt('H67')],
+  ];
+  for (const [col, txt] of ib1Headers) {
+    const c = ib1HeadRow.getCell(col);
+    c.value = txt;
+    c.fill = FILL.greyHead;
+    c.font = redFont;
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = THIN_BORDER;
+  }
+  r += 1;
+
+  const ib1Start = r;
+  for (let srcRow = 68; srcRow <= 78; srcRow++) {
+    const row = sheet.getRow(r);
+    row.getCell(2).value = labelAt('D' + srcRow);
+    row.getCell(2).font = redFont;
+    row.getCell(2).border = THIN_BORDER;
+    row.getCell(3).value = intOrNull(data['E' + srcRow]);
+    row.getCell(3).numFmt = '#,##0';
+    row.getCell(3).alignment = { horizontal: 'right', vertical: 'middle' };
+    row.getCell(3).border = THIN_BORDER;
+
+    row.getCell(5).value = labelAt('F' + srcRow);
+    row.getCell(5).font = redFont;
+    row.getCell(5).border = THIN_BORDER;
+    row.getCell(6).value = intOrNull(data['G' + srcRow]);
+    row.getCell(6).numFmt = '#,##0';
+    row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
+    row.getCell(6).border = THIN_BORDER;
+    row.getCell(7).value = intOrNull(data['H' + srcRow]);
+    row.getCell(7).numFmt = '#,##0';
+    row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+    row.getCell(7).border = THIN_BORDER;
+
+    row.getCell(1).border = THIN_BORDER;
+    r += 1;
+  }
+  sheet.mergeCells(ib1Start, 1, ib1Start + 10, 1);
+  const sortiesCell = sheet.getRow(ib1Start).getCell(1);
+  sortiesCell.value = intOrNull(data['C68']);
+  sortiesCell.numFmt = '#,##0';
+  sortiesCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  sortiesCell.font = { bold: true };
+  r += 1;
+
+  // I.B.2
+  addSectionTitle(labelAt('A80'));
+  renderMatrixTable('I.B.2', 0, FILL.greyHead);
+  // Ligne PV adressés au parquet (alimente Indicateurs DPA)
+  const parquetRow = sheet.getRow(r);
+  parquetRow.getCell(1).value = labelAt('A89');
+  parquetRow.getCell(1).font = { bold: true };
+  parquetRow.getCell(1).border = THIN_BORDER;
+  parquetRow.getCell(2).value = intOrNull(data['B89']);
+  parquetRow.getCell(2).numFmt = '#,##0';
+  parquetRow.getCell(2).alignment = { horizontal: 'right', vertical: 'middle' };
+  parquetRow.getCell(2).border = THIN_BORDER;
+  r += 2;
+
+  // === I.C : Restauration collective ===
+  addSectionTitle(labelAt('A90'));
+  addSectionTitle(labelAt('A91'));
+  renderMatrixTable('I.C.1', 0, FILL.greyHead);
+  r += 1;
+
+  addSectionTitle(labelAt('A112'));
+  renderMatrixTable('I.C.2', 0, FILL.greyHead);
+  r += 1;
+
+  // === I.D : Foyers TIAC (TOUTES les lignes insérées directement dans la même feuille) ===
+  addSectionTitle(labelAt('A118'));
+  const tiacFields = dynamicFields['I.D'] ?? [];
+  const tiacHead = sheet.getRow(r);
+  tiacHead.height = 28;
+  tiacFields.forEach((field, idx) => {
+    const c = tiacHead.getCell(idx + 1);
+    c.value = field.label;
+    c.font = { bold: true };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = THIN_BORDER;
   });
+  r += 1;
+
+  const tiacRows = details.filter(
+    (item) => item?.rubric === 'I.D' && Array.isArray(item.values),
+  );
+  const tiacList = tiacRows.length ? tiacRows : [{ rubric: 'I.D', values: [] }];
+  for (const item of tiacList) {
+    const row = sheet.getRow(r);
+    tiacFields.forEach((field, idx) => {
+      const c = row.getCell(idx + 1);
+      c.border = THIN_BORDER;
+      if (field.kind === 'number') {
+        c.value = intOrNull(item.values?.[idx]);
+        c.numFmt = '#,##0';
+        c.alignment = { horizontal: 'right', vertical: 'middle' };
+      } else {
+        const val = item.values?.[idx];
+        c.value = val === undefined || val === '' ? null : String(val);
+        c.alignment = { horizontal: 'left', vertical: 'middle' };
+      }
+    });
+    r += 1;
+  }
+  addNote(labelAt('A121'));
+  r += 1;
+
+  // === SECTION II : NOUVEAUX TABLEAUX EN VERT ===
+  addSectionTitle(labelAt('A124'), { green: true, span: 6 });
+  renderMatrixTable('II.A', 0, FILL.totalRow);
+  addNote(labelAt('A154'));
+  addNote(labelAt('A155'));
+  r += 1;
+
+  addSectionTitle(labelAt('A158'), { green: true, span: 4 });
+  renderMatrixTable('II.B', 0, FILL.totalRow);
+  addNote(labelAt('A161'));
+  addNote(labelAt('A162'));
+  r += 1;
+
+  // === II.C : Retraits / Rappels ===
+  addSectionTitle(labelAt('A164'));
+  const grpRow = sheet.getRow(r);
+  grpRow.getCell(8).value = labelAt('H165');
+  sheet.mergeCells(r, 8, r, 10);
+  grpRow.getCell(11).value = labelAt('K165');
+  sheet.mergeCells(r, 11, r, 12);
+  for (const col of [8, 9, 10, 11, 12]) {
+    const c = grpRow.getCell(col);
+    c.font = { bold: true };
+    c.alignment = { horizontal: 'center', vertical: 'middle' };
+    c.border = THIN_BORDER;
+  }
+  r += 1;
+
+  const retraitFields = dynamicFields['II.C'] ?? [];
+  const retraitHead = sheet.getRow(r);
+  retraitHead.height = 42;
+  retraitFields.forEach((field, idx) => {
+    const c = retraitHead.getCell(idx + 1);
+    c.value = field.label;
+    c.font = { bold: true, size: 9 };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = THIN_BORDER;
+  });
+  r += 1;
+
+  const retraitRows = details.filter(
+    (item) => item?.rubric === 'II.C' && Array.isArray(item.values),
+  );
+  const retraitStart = r;
+  const retraitRenderCount = Math.max(2, retraitRows.length);
+  for (let i = 0; i < retraitRenderCount; i++) {
+    const item = retraitRows[i];
+    const row = sheet.getRow(r);
+    retraitFields.forEach((field, j) => {
+      const c = row.getCell(j + 1);
+      c.border = THIN_BORDER;
+      const val = item?.values?.[j];
+      if (field.kind === 'number') {
+        c.value = intOrNull(val);
+        c.numFmt = '#,##0';
+        c.alignment = { horizontal: 'right', vertical: 'middle' };
+      } else if (
+        field.kind === 'date' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(String(val))
+      ) {
+        c.value = new Date(String(val) + 'T00:00:00Z');
+        c.numFmt = 'dd/mm/yyyy';
+      } else {
+        c.value = val === undefined || val === '' ? null : String(val);
+      }
+    });
+    r += 1;
+  }
+  const retraitEnd = r - 1;
+  const retraitTotalRow = sheet.getRow(r);
+  retraitTotalRow.getCell(1).value = 'Total';
+  for (let c = 1; c <= retraitFields.length; c++) {
+    retraitTotalRow.getCell(c).border = THIN_BORDER;
+    retraitTotalRow.getCell(c).font = { bold: true };
+    retraitTotalRow.getCell(c).fill = FILL.totalRow;
+  }
+  if (retraitRows.length) {
+    for (const colIdx of [0, 2, 7, 8, 9]) {
+      const sum = retraitRows.reduce(
+        (acc, item) => acc + Math.round(readNumber(item.values?.[colIdx]) ?? 0),
+        0,
+      );
+      const colL = colLetter(colIdx + 1);
+      const cell = retraitTotalRow.getCell(colIdx + 1);
+      cell.value = {
+        formula: `SUM(${colL}${retraitStart}:${colL}${retraitEnd})`,
+        result: sum,
+      };
+      cell.numFmt = '#,##0';
+      cell.alignment = { horizontal: 'right', vertical: 'middle' };
+    }
+  }
+  r += 1;
+  addNote(labelAt('A170'));
+  addNote(labelAt('A171'));
+  r += 1;
+
+  // === SECTION III ===
+  addSectionTitle(labelAt('A173'));
+  renderMatrixTable('III', 0, FILL.totalRow);
+  addNote(labelAt('A178'));
+  r += 1;
+
+  // === SECTION IV : Importation ===
+  addSectionTitle(labelAt('A180'));
+  renderMatrixTable('IV', 0, FILL.totalRow, { multiCat: true });
+  r += 1;
+  renderMatrixTable('IV', 1, FILL.totalRow);
+  r += 1;
+
+  // === SECTION V : Exportation ===
+  addSectionTitle(labelAt('A228'));
+  renderMatrixTable('V', 0, FILL.totalRow, { multiCat: true });
+  r += 1;
+  renderMatrixTable('V', 1, FILL.totalRow);
+  r += 1;
+
+  // === SECTION VI : Laboratoire ===
+  addSectionTitle(labelAt('A274'));
+  addSectionTitle(labelAt('A275'));
+  renderMatrixTable('VI.A', 0, FILL.totalRow, { multiCat: true });
+  r += 1;
+
+  addSectionTitle(labelAt('A294'));
+  renderMatrixTable('VI.B', 0, FILL.totalRow);
+  r += 1;
+  renderMatrixTable('VI.B', 1, FILL.totalRow);
+  r += 1;
+  renderMatrixTable('VI.B', 2, FILL.totalRow);
+
+  return sheet;
 }
 
 function appendDpaIndicatorsSheet(
@@ -202,29 +671,6 @@ function appendDpaIndicatorsSheet(
     { width: 22 },
   ];
 
-  const headerFill: ExcelJS.Fill = {
-    type: 'pattern',
-    pattern: 'solid',
-    fgColor: { argb: 'FF075456' },
-  };
-  const subHeaderFill: ExcelJS.Fill = {
-    type: 'pattern',
-    pattern: 'solid',
-    fgColor: { argb: 'FFE6F2F2' },
-  };
-  const totalFill: ExcelJS.Fill = {
-    type: 'pattern',
-    pattern: 'solid',
-    fgColor: { argb: 'FFF1F5F9' },
-  };
-  const thinBorder: Partial<ExcelJS.Borders> = {
-    top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-    bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-    right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-  };
-
-  // Titre
   const titleRow = ws.addRow([
     `Indicateurs DPA — ${monthName.charAt(0).toLocaleUpperCase('fr-FR') + monthName.slice(1)} ${year}`,
   ]);
@@ -237,15 +683,15 @@ function appendDpaIndicatorsSheet(
     'Volet',
     'Sous-catégorie',
     'Indicateur du contrôle sanitaire',
-    'Valeur (Mois)',
+    'Mois',
   ]);
   h1.height = 26;
   for (let col = 1; col <= 4; col++) {
     const c = h1.getCell(col);
-    c.fill = headerFill;
+    c.fill = FILL.tealHead;
     c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     c.alignment = { vertical: 'middle', wrapText: true };
-    c.border = thinBorder;
+    c.border = LIGHT_BORDER;
   }
 
   for (const item of summary.indicators) {
@@ -257,14 +703,14 @@ function appendDpaIndicatorsSheet(
     ]);
     for (let col = 1; col <= 4; col++) {
       const c = r.getCell(col);
-      c.border = thinBorder;
+      c.border = LIGHT_BORDER;
       c.alignment = {
         vertical: 'middle',
         wrapText: true,
         horizontal: col === 4 ? 'right' : 'left',
       };
       if (item.isTotal) {
-        c.fill = totalFill;
+        c.fill = FILL.totalRow;
         c.font = { bold: true };
       }
       if (col === 4) c.numFmt = '#,##0';
@@ -294,14 +740,14 @@ function appendDpaIndicatorsSheet(
   h2.height = 36;
   for (let col = 1; col <= 9; col++) {
     const c = h2.getCell(col);
-    c.fill = headerFill;
+    c.fill = FILL.tealHead;
     c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     c.alignment = {
       vertical: 'middle',
       horizontal: col === 1 ? 'left' : 'center',
       wrapText: true,
     };
-    c.border = thinBorder;
+    c.border = LIGHT_BORDER;
   }
 
   for (const est of summary.establishments) {
@@ -310,9 +756,9 @@ function appendDpaIndicatorsSheet(
       ws.mergeCells(r.number, 1, r.number, 9);
       for (let col = 1; col <= 9; col++) {
         const c = r.getCell(col);
-        c.fill = subHeaderFill;
+        c.fill = FILL.tealSub;
         c.font = { bold: true, color: { argb: 'FF0F172A' } };
-        c.border = thinBorder;
+        c.border = LIGHT_BORDER;
       }
       continue;
     }
@@ -329,14 +775,14 @@ function appendDpaIndicatorsSheet(
     ]);
     for (let col = 1; col <= 9; col++) {
       const c = r.getCell(col);
-      c.border = thinBorder;
+      c.border = LIGHT_BORDER;
       c.alignment = {
         vertical: 'middle',
         wrapText: true,
         horizontal: col === 1 ? 'left' : 'right',
       };
       if (est.isTotal) {
-        c.fill = totalFill;
+        c.fill = FILL.totalRow;
         c.font = { bold: true };
       }
       if (col > 1) c.numFmt = '#,##0';
@@ -361,10 +807,10 @@ function appendDpaIndicatorsSheet(
   h3.height = 28;
   for (let col = 1; col <= 4; col++) {
     const c = h3.getCell(col);
-    c.fill = headerFill;
+    c.fill = FILL.tealHead;
     c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-    c.border = thinBorder;
+    c.border = LIGHT_BORDER;
   }
 
   const tiacRow = ws.addRow([
@@ -375,7 +821,7 @@ function appendDpaIndicatorsSheet(
   ]);
   for (let col = 1; col <= 4; col++) {
     const c = tiacRow.getCell(col);
-    c.border = thinBorder;
+    c.border = LIGHT_BORDER;
     c.alignment = {
       vertical: 'middle',
       horizontal: col < 4 ? 'right' : 'left',
@@ -392,6 +838,7 @@ async function buildExcelWorkbook(
   monthName: string,
   data: Record<string, unknown>,
   details: { rubric?: string; values?: unknown[] }[],
+  scopeName?: string,
   consolidatedMeta?: {
     scopeLabel: string;
     statusLabel: string;
@@ -400,123 +847,13 @@ async function buildExcelWorkbook(
   },
 ) {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.readFile(
-    path.join(process.cwd(), 'canevas_CASA_original.xlsx'),
-  );
-  const sheet = workbook.getWorksheet('CASA');
-  if (!sheet) throw Error('Feuille CASA introuvable');
-  sheet.getCell('H2').value = monthName.toLocaleUpperCase('fr-MA');
-  sheet.getCell('H3').value = year;
-  sheet.eachRow((row) =>
-    row.eachCell((cell) => {
-      if (cell.type === ExcelJS.ValueType.Number && cell.address !== 'H3')
-        cell.value = null;
-    }),
-  );
-
-  // Synchroniser les intitulés corrigés (orthographe + majuscules) et les nouveaux en-têtes (B89, II.A C..F) sur CASA
-  for (const rowObj of CANEVAS) {
-    if (rowObj.row > 310) continue;
-    for (const [address, text] of Object.entries(rowObj.cells)) {
-      if (typeof text !== 'string' || !text.trim()) continue;
-      if (address === 'H2' || address === 'H3') continue;
-      sheet.getCell(address).value = text;
-    }
-  }
-
-  // Appliquer les styles sur la ligne 89 (PV adressés au parquet) et sur les colonnes C..F de II.A (lignes 125..153)
-  sheet.getCell('A89').style = structuredClone(sheet.getCell('A87').style);
-  sheet.getCell('B89').style = structuredClone(sheet.getCell('B87').style);
-  for (let r = 125; r <= 153; r++) {
-    const baseStyle = sheet.getCell('B' + r).style;
-    for (const col of ['C', 'D', 'E', 'F']) {
-      sheet.getCell(col + r).style = structuredClone(baseStyle);
-    }
-  }
-
-  for (const [address] of numericCells) {
-    if (rowNumberOf(address) > 310) continue;
-    const num = readNumber(data[address]);
-    sheet.getCell(address).value = num === undefined ? null : Math.round(num);
-  }
-  for (const address of ['K306', 'L306', 'M306'])
-    sheet.getCell(address).value = null;
-  for (const [address, formula] of Object.entries(formulas)) {
-    if (rowNumberOf(address) > 319) continue;
-    // Sur la feuille CASA, ne référencer que les lignes <= 319 dans la formule Excel pour éviter les références hors tableau
-    const casaFormula = formula.replace(/\+[A-Z](?:32[23]|3[3-5]\d)/g, '');
-    sheet.getCell(address).value = {
-      formula: casaFormula,
-      result: Math.round(calculate(address, data) ?? 0),
-    };
-  }
+  workbook.creator = 'ONSSA – e-Reporting / Reporting DPA';
   workbook.calcProperties.fullCalcOnLoad = true;
 
-  // I.D (TIAC) : toutes les lignes sont insérées directement dans le tableau de la feuille CASA
-  const tiacFields = dynamicFields['I.D'] ?? [];
-  const tiacRows = details.filter(
-    (item) => item?.rubric === 'I.D' && Array.isArray(item.values),
-  );
-  const tiacExtraRows = Math.max(0, tiacRows.length - 1);
-  if (tiacExtraRows > 0) {
-    insertStyledRowsInSheet(
-      sheet,
-      121,
-      tiacExtraRows,
-      120,
-      tiacFields.length || 4,
-    );
-  }
-  tiacRows.forEach((item, index) => {
-    writeDynamicRowValues(sheet.getRow(120 + index), tiacFields, item.values!);
-  });
+  // Feuille 1 : Rapport DPA nouveau canevas (100 % fidèle au nouveau canevas officiel)
+  buildMainCanevasSheet(workbook, year, monthName, data, details, scopeName);
 
-  // II.C (Retraits / Rappels) : coordonnées ajustées si des lignes TIAC ont été insérées au-dessus
-  const retraitFields = dynamicFields['II.C'] ?? [];
-  const retraitRows = details.filter(
-    (item) => item?.rubric === 'II.C' && Array.isArray(item.values),
-  );
-  const retraitStaticRows = [167 + tiacExtraRows, 168 + tiacExtraRows];
-  retraitRows.slice(0, retraitStaticRows.length).forEach((item, index) => {
-    writeDynamicRowValues(
-      sheet.getRow(retraitStaticRows[index]),
-      retraitFields,
-      item.values!,
-    );
-  });
-  if (retraitRows.length) {
-    const totalRowNumber = 169 + tiacExtraRows;
-    for (const col of [0, 2, 7, 8, 9]) {
-      const values = retraitRows
-        .map((item) => readNumber(item.values![col]))
-        .filter((value) => value !== undefined);
-      sheet.getRow(totalRowNumber).getCell(col + 1).value = values.length
-        ? Math.round(values.reduce((a, b) => a + b, 0))
-        : null;
-    }
-  }
-  if (retraitRows.length > retraitStaticRows.length) {
-    const extra = workbook.addWorksheet('Retraits complémentaires');
-    extra.columns = retraitFields.map((field) => ({
-      header: field.label,
-      width: 30,
-    }));
-    extra.getRow(1).font = { bold: true };
-    extra.getRow(1).alignment = { wrapText: true };
-    extra.views = [{ state: 'frozen', ySplit: 1 }];
-    for (const item of retraitRows.slice(retraitStaticRows.length))
-      extra.addRow(
-        retraitFields.map((field, index) => {
-          if (field.kind === 'number') {
-            const num = readNumber(item.values![index]);
-            return num === undefined ? null : Math.round(num);
-          }
-          return String(item.values![index] ?? '');
-        }),
-      );
-  }
-
-  // Feuille 2 : Indicateurs DPA (synthèse complète du nouveau canevas)
+  // Feuille 2 : Indicateurs DPA
   appendDpaIndicatorsSheet(workbook, monthName, year, data, details);
 
   if (consolidatedMeta) {
@@ -650,7 +987,13 @@ export async function exportReport(report: Report, type: 'pdf' | 'xlsx') {
   const filename = `e-Reporting_${report.year}_${String(report.month).padStart(2, '0')}.${type}`;
   const bytes =
     type === 'xlsx'
-      ? await buildExcelWorkbook(report.year, month, data, details)
+      ? await buildExcelWorkbook(
+          report.year,
+          month,
+          data,
+          details,
+          report.service.name,
+        )
       : await buildPdfDocument(
           title,
           report.service.name +
@@ -680,12 +1023,19 @@ export async function exportConsolidatedReport(
   const filename = `e-Reporting_${safeSlug}_${input.year}_${String(input.month).padStart(2, '0')}.${type}`;
   const bytes =
     type === 'xlsx'
-      ? await buildExcelWorkbook(input.year, month, data, details, {
-          scopeLabel: input.scopeLabel,
-          statusLabel: input.statusLabel,
-          totalServiceCount: input.totalServiceCount,
-          services: input.services,
-        })
+      ? await buildExcelWorkbook(
+          input.year,
+          month,
+          data,
+          details,
+          input.scopeLabel,
+          {
+            scopeLabel: input.scopeLabel,
+            statusLabel: input.statusLabel,
+            totalServiceCount: input.totalServiceCount,
+            services: input.services,
+          },
+        )
       : await buildPdfDocument(
           title,
           input.subtitle,

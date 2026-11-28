@@ -4,6 +4,7 @@ import {
   calculatedCells,
   dynamicFields,
   enabledRubrics,
+  labelAt,
   numericCells,
   tables,
 } from '../src/lib/forms';
@@ -14,13 +15,51 @@ import ExcelJS from 'exceljs';
 import { PDFDocument } from 'pdf-lib';
 import { exportReport, shiftFormulaRows } from '../src/lib/exports';
 
-describe('Canevas et exports e-Reporting', () => {
-  it('couvre les 20 rubriques et inclut les nouvelles rubriques et colonnes du canevas', () => {
+function sheetAllValues(sheet: ExcelJS.Worksheet): string[] {
+  const vals: string[] = [];
+  sheet.eachRow((row) => {
+    row.eachCell((cell) => {
+      if (cell.value !== null && cell.value !== undefined) {
+        vals.push(String(cell.value));
+      }
+    });
+  });
+  return vals;
+}
+
+describe('Nouveau canevas officiel et exports e-Reporting', () => {
+  it('respecte fidèlement les 20 rubriques, les modifications en rouge (I.B.1) et les tableaux verts (II.A et II.B)', () => {
     expect(Object.keys(tables)).toEqual(RUBRICS.map(([id]) => id));
+    // I.B.1 modifié en rouge : 1 seule colonne de sorties (C68), Nombre de visites (E67), Autres (D78)
+    expect(numericCells.has('C68')).toBe(true);
+    expect(numericCells.has('A68')).toBe(false);
+    expect(numericCells.has('B68')).toBe(false);
+    expect(labelAt('C67')).toBe('Nombre total de sorties de contrôle *');
+    expect(labelAt('E67')).toBe('Nombre de visites');
+    expect(labelAt('D78')).toBe('Autres');
+    expect(labelAt('A107')).toBe('− Autres (à préciser)');
+    expect(labelAt('H296')).toBe('Plan de maîtrise sanitaire');
+    expect(labelAt('J296')).toBe('Autres');
+    expect(labelAt('A305')).toBe('Autres');
+
+    // II.A : 22 lignes exactes (pas de découpe VL 129 ni Plats cuisinés 133), 5 colonnes B..F
+    expect(numericCells.has('B129')).toBe(false);
+    expect(numericCells.has('B133')).toBe(false);
+    expect(labelAt('A128')).toBe('− Atelier de découpe');
+    const iiaRows = tables['II.A'][0].rows;
+    expect(iiaRows.indexOf(322)).toBe(iiaRows.indexOf(131) + 1);
+    expect(iiaRows.indexOf(135)).toBeLessThan(iiaRows.indexOf(134));
+    expect(iiaRows.indexOf(323)).toBe(iiaRows.indexOf(152) + 1);
+
+    // II.B : remplacé intégralement par le tableau 20 établissements × 3 colonnes (plus de B160/C160)
+    expect(numericCells.has('B160')).toBe(false);
+    expect(numericCells.has('C160')).toBe(false);
+    expect(tables['II.B']).toHaveLength(1);
+
     for (const cell of [
       'B17',
       'B34',
-      'A68',
+      'C68',
       'G69',
       'B89',
       'B148',
@@ -37,8 +76,6 @@ describe('Canevas et exports e-Reporting', () => {
       'D332',
       'B355',
       'D355',
-      'B160',
-      'C160',
       'B220',
       'C277',
       'A310',
@@ -68,7 +105,7 @@ describe('Canevas et exports e-Reporting', () => {
   });
 
   it('impose des chiffres ronds (entiers) partout et calcule les nouveaux totaux II.A / II.B', () => {
-    expect(calculate('C68', { A68: 31, B68: 4 })).toBe(35);
+    expect(calculate('C68', { C68: 35 })).toBe(35);
     expect(calculate('I56', { B50: 2, H55: 9 })).toBe(11);
     expect(calculate('B153', { B127: 1, B141: 5, B152: 4 })).toBe(10);
     expect(calculate('B153', { B127: 1, B322: 3, B323: 2 })).toBe(6);
@@ -79,7 +116,6 @@ describe('Canevas et exports e-Reporting', () => {
     expect(calculate('C293', { C277: '2', C291: 4 })).toBe(6);
     expect(calculate('H9', { B9: 0 })).toBe(0);
     expect(calculate('H9', {})).toBeUndefined();
-    // Toutes les cellules numériques imposent des entiers (pas de décimales)
     for (const [, meta] of numericCells) {
       expect(meta.integer).toBe(true);
     }
@@ -87,7 +123,6 @@ describe('Canevas et exports e-Reporting', () => {
     expect(numericCells.get('C200')?.integer).toBe(true);
     expect(numericCells.get('K297')?.percent).toBe(true);
     expect(calculatedCells.has('K306')).toBe(false);
-    // Le formatage ne contient jamais de virgule décimale
     expect(format(1234.6)).not.toContain(',');
     expect(format(12.4, true)).toBe('12 %');
   });
@@ -111,7 +146,6 @@ describe('Canevas et exports e-Reporting', () => {
       'grossisstes',
       'poissoneries',
       'patisseries',
-      'd’abatage',
       "d'abatage",
       'Marque commercial ',
       'intitulé du plan',
@@ -159,6 +193,8 @@ describe('Canevas et exports e-Reporting', () => {
       __completed: ['I.A.1'],
       B9: 2,
       C9: 3,
+      C68: 14,
+      E68: 9,
       B89: 5,
       B152: 4,
       C152: 6,
@@ -207,48 +243,31 @@ describe('Canevas et exports e-Reporting', () => {
     expect(summary.tiac.provinces).toContain('Casablanca');
   });
 
-  it('préserve les fusions, insère les TIAC dans CASA et génère la feuille Indicateurs DPA', async () => {
+  it('génère le classeur officiel à 2 feuilles (Rapport DPA nouveau canevas + Indicateurs DPA) avec toutes les TIAC en ligne', async () => {
     expect(shiftFormulaRows('SUM(B297:B305)', 121, 2)).toBe('SUM(B299:B307)');
     expect(shiftFormulaRows('SUM(B9:G9)', 121, 2)).toBe('SUM(B9:G9)');
 
     const response = await exportReport(report, 'xlsx');
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(await response.arrayBuffer());
-    const sheet = wb.getWorksheet('CASA')!;
+    const sheet = wb.getWorksheet('Rapport DPA nouveau canevas')!;
+    expect(sheet).toBeDefined();
     expect(sheet.getCell('H2').value).toBe('JANVIER');
     expect(sheet.getCell('H3').value).toBe(2026);
-    expect(sheet.getCell('H9').value).toEqual({
-      formula: 'SUM(B9:G9)',
-      result: 5,
-    });
-    expect(sheet.getCell('B89').value).toBe(5);
-    // 2 TIAC déclarées => 1 ligne insérée après 120 (shift = +1 pour toutes les lignes >= 121)
-    expect(sheet.getCell('A120').value).toBe(1);
-    expect(sheet.getCell('B120').value).toBe(7);
-    expect(sheet.getCell('C120').value).toBe(1);
-    expect(sheet.getCell('D120').value).toBe('Casablanca');
-    expect(sheet.getCell('A121').value).toBe(2);
-    expect(sheet.getCell('B121').value).toBe(9);
-    expect(sheet.getCell('C121').value).toBe(1);
-    expect(sheet.getCell('D121').value).toBe('Médiouna');
-    // Style/bordure copié sur la ligne TIAC insérée
-    expect(sheet.getCell('D121').border).toBeTruthy();
-    // Note de bas de tableau TIAC décalée proprement en ligne 122 avec fusion préservée
-    expect(String(sheet.getCell('A122').value)).toContain('Un foyer de TIAC');
-    expect(sheet.getCell('C122').master.address).toBe('A122');
-    // Formules et cellules situées sous 120 décalées de +1
-    expect(sheet.getCell('B154').result).toBe(6);
-    expect(sheet.getCell('B154').formula).toContain('B153');
-    expect(sheet.getCell('C154').result).toBe(6);
-    expect(sheet.getCell('K298').value).toBe(32);
-    expect(sheet.getCell('B10').value).toBeNull();
-    expect(sheet.getCell('K307').value).toBeNull();
-    // Retraits/Rappels II.C et fusions décalés de +1
-    expect(sheet.getCell('N168').value).toBe('Action');
-    expect(sheet.getCell('L166').master.address).toBe('K166');
+    const all = sheetAllValues(sheet);
+    expect(all).toContain('Nombre total de sorties de contrôle *');
+    expect(all).toContain('Nombre de visites');
+    expect(all).toContain('− Ateliers de boucheries');
+    expect(all).toContain("− Traiteurs disposant d'une cuisine");
+    expect(all).toContain("Nombre d'agréments / autorisations");
+    expect(all).toContain('Casablanca');
+    expect(all).toContain('Médiouna');
+    expect(all).toContain('Action');
+    expect(all).not.toContain('− Plats cuisinés');
+    expect(all).not.toContain('− Atelier de découpe VL');
     // Aucune feuille supplémentaire "TIAC complémentaires"
     expect(wb.getWorksheet('TIAC complémentaires')).toBeUndefined();
-    // Feuille "Indicateurs DPA" présente et renseignée
+    // Feuille 2 "Indicateurs DPA" présente et renseignée
     const dpaSheet = wb.getWorksheet('Indicateurs DPA');
     expect(dpaSheet).toBeDefined();
     expect(dpaSheet!.rowCount).toBeGreaterThan(50);

@@ -836,6 +836,11 @@ video {
   margin-top: calc(1.5rem * calc(1 - var(--tw-space-y-reverse)));
   margin-bottom: calc(1.5rem * var(--tw-space-y-reverse));
 }
+.space-y-0\.5 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.125rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.125rem * var(--tw-space-y-reverse));
+}
 .justify-self-start {
   justify-self: start;
 }
@@ -998,6 +1003,9 @@ video {
   --tw-bg-opacity: 1;
   background-color: rgb(17 129 109 / var(--tw-bg-opacity, 1));
 }
+.bg-teal\/10 {
+  background-color: rgb(17 129 109 / 0.1);
+}
 .bg-white {
   --tw-bg-opacity: 1;
   background-color: rgb(255 255 255 / var(--tw-bg-opacity, 1));
@@ -1010,9 +1018,6 @@ video {
 }
 .bg-white\/90 {
   background-color: rgb(255 255 255 / 0.9);
-}
-.bg-teal\/10 {
-  background-color: rgb(17 129 109 / 0.1);
 }
 .p-1 {
   padding: 0.25rem;

@@ -590,8 +590,7 @@ export function buildProvincialDemoReportData(
   }
 
   if (done.has('I.B.1')) {
-    data.A68 = n(14, 2);
-    data.B68 = n(22, 3);
+    data.C68 = n(36, 5);
     data.E68 = n(36, 5);
     data.E69 = n(28, 4);
   }
@@ -635,8 +634,6 @@ export function buildProvincialDemoReportData(
     data.D127 = (s + month) % 2;
     data.B128 = n(6, 1);
     data.C128 = n(8, 1);
-    data.B129 = n(5, 1);
-    data.C129 = n(7, 1);
     data.B130 = n(9, 2);
     data.C130 = n(11, 2);
     data.B322 = n(3, 1);
@@ -648,9 +645,6 @@ export function buildProvincialDemoReportData(
   }
 
   if (done.has('II.B')) {
-    const deposited = n(12, 2);
-    data.B160 = deposited;
-    data.C160 = Math.max(1, deposited - ((s + month) % 3));
     data.B332 = (s + month) % 2;
     data.C332 = ((s + month) % 3) + 1;
     data.D332 = n(2, 1);

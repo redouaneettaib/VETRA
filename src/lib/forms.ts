@@ -8,6 +8,7 @@ type Table = {
   rows: number[];
   editableColumns: string;
   columnHeaders?: Record<string, string>;
+  notes?: string[];
 };
 
 const range = (first: number, last: number) =>
@@ -19,6 +20,7 @@ const table = (
   rows: number[],
   editableColumns = columns.slice(1),
   columnHeaders?: Record<string, string>,
+  notes?: string[],
 ): Table => ({
   title,
   columns,
@@ -26,73 +28,161 @@ const table = (
   rows,
   editableColumns,
   ...(columnHeaders ? { columnHeaders } : {}),
+  ...(notes ? { notes } : {}),
 });
 
 export const tables: Record<string, Table[]> = {
-  'I.A.1': [table('Abattage et saisies', 'ABCDEFGH', 8, range(9, 13))],
-  'I.A.2': [table('Viandes foraines', 'ABCD', 16, range(17, 20))],
-  'I.A.3': [table('Abattage en établissement', 'ABCDE', 23, range(24, 30))],
-  'I.A.4': [table('Lapins', 'ABCDE', 33, [34])],
-  'I.A.5': [table('Contrôles par catégorie', 'ABCD', 37, range(38, 46))],
-  'I.A.6': [
-    table('Procès-verbaux par produit', 'ABCDEFGHI', 49, range(50, 56)),
+  'I.A.1': [table('Contrôle des viandes rouges', 'ABCDEFGH', 8, range(9, 13))],
+  'I.A.2': [table('Contrôle des viandes foraines', 'ABCD', 16, range(17, 20))],
+  'I.A.3': [
+    table(
+      'Contrôle des viandes blanches dans les abattoirs',
+      'ABCDE',
+      23,
+      range(24, 30),
+    ),
   ],
-  'I.A.7': [table('Certificats et laissez-passer', 'AB', 59, range(60, 62))],
+  'I.A.4': [
+    table('Contrôle des lagomorphes dans les abattoirs', 'ABCDE', 33, [34]),
+  ],
+  'I.A.5': [
+    table(
+      "Sorties de contrôle des services vétérinaires hors visite d'évaluation régulière",
+      'ABCD',
+      37,
+      range(38, 46),
+    ),
+  ],
+  'I.A.6': [
+    table(
+      'Procès-verbaux dressés dans les établissements contrôlés',
+      'ABCDEFGHI',
+      49,
+      range(50, 56),
+    ),
+  ],
+  'I.A.7': [
+    table(
+      'Certification des produits - Marché local',
+      'AB',
+      59,
+      range(60, 62),
+    ),
+  ],
   'I.B.1': [
-    table('Compteur de sorties', 'ABC', 67, [68], 'ABC'),
-    table('Points de vente contrôlés', 'DE', 67, range(68, 78)),
+    table(
+      'Sorties de contrôle en commission mixte',
+      'C',
+      67,
+      [68],
+      'C',
+      undefined,
+      [
+        'PV : Point de vente',
+        '* Sorties en commissions mixtes, dans le cadre des prélèvements du plan de surveillance / plan de contrôle, enquêtes…',
+      ],
+    ),
+    table('Points de vente (PV) contrôlés', 'DE', 67, range(68, 78)),
     table('Produits contrôlés', 'FGH', 67, range(68, 78)),
   ],
   'I.B.2': [
-    table('Procès-verbaux des commissions', 'ABCDEFGH', 81, range(82, 88)),
+    table(
+      'Procès-verbaux dressés dans le cadre des commissions mixtes',
+      'ABCDEFGH',
+      81,
+      range(82, 88),
+    ),
     table('Suivi judiciaire (Parquet)', 'AB', 81, [89], 'B', {
       A: 'Indicateur',
       B: 'Nombre',
     }),
   ],
-  'I.C.1': [table('Types de restaurants', 'ABCD', 92, range(93, 110))],
+  'I.C.1': [
+    table('Type de restauration collective', 'ABCD', 92, range(93, 110)),
+  ],
   'I.C.2': [
-    table('Produits contrôlés par lieu', 'ABCDEFGHIJ', 113, range(114, 116)),
+    table(
+      'Contrôle des produits dans les lieux de restauration collective',
+      'ABCDEFGHIJ',
+      113,
+      range(114, 116),
+    ),
   ],
   'I.D': [],
   'II.A': [
-    table('Évaluations, inspections et mesures par établissement', 'ABCDEF', 125, [
-      ...range(126, 131),
-      322,
-      ...range(132, 152),
-      323,
-      153,
-    ]),
+    table(
+      "Suivi des établissements de traitement des produits animaux et d'origine animale, des aliments pour animaux et des sous-produits animaux",
+      'ABCDEF',
+      125,
+      [
+        126, 127, 128, 130, 131, 322, 132, 135, 134, 136, 137, 138, 139, 140,
+        141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 323, 153,
+      ],
+      'BCDEF',
+      undefined,
+      [
+        '* Évaluation complète des établissements consolidée par un rapport',
+        "** Inspections partielles des établissements à l'occasion de prélèvements, certification, enquêtes et autres – évaluations partielles",
+      ],
+    ),
   ],
   'II.B': [
     table(
-      'Agrément et autorisation par type d’établissement',
+      "Agrément / Autorisation des nouveaux établissements de traitement des produits animaux et d'origine animale, des aliments pour animaux et des sous-produits animaux",
       'ABCD',
       330,
       range(331, 356),
     ),
-    table('Dossiers déposés et traités', 'ABC', 159, [160]),
   ],
   'II.C': [],
-  III: [table('Certificats délivrés', 'AB', 174, range(175, 177))],
+  III: [
+    table(
+      'Agrément et suivi des engins de transport des denrées',
+      'AB',
+      174,
+      range(175, 177),
+      'B',
+      undefined,
+      ['TI : Transport international, TN : Transport national'],
+    ),
+  ],
   IV: [
     table('Produits importés', 'ABCD', 181, range(182, 217), 'CD'),
-    table('Dossiers et certificats', 'AB', 219, range(220, 226)),
+    table('Éléments demandés — Importation', 'AB', 219, range(220, 226)),
   ],
   V: [
     table('Produits exportés', 'ABCD', 229, range(230, 265), 'CD'),
-    table('Dossiers d’exportation', 'AB', 267, range(268, 272)),
+    table('Éléments demandés — Exportation', 'AB', 267, range(268, 272)),
   ],
-  'VI.A': [table('Prélèvements par plan', 'ABC', 276, range(277, 293), 'C')],
-  'VI.B': [
-    table('Prélèvements et analyses', 'ABCDEFGHIJ', 296, range(297, 306)),
+  'VI.A': [
     table(
-      'Taux de non-conformité par produit (%)',
+      'Plans de contrôle et de surveillance',
+      'ABC',
+      276,
+      range(277, 293),
+      'C',
+    ),
+  ],
+  'VI.B': [
+    table(
+      'Investigations analytiques et cadre de réalisation du prélèvement',
+      'ABCDEFGHIJ',
+      296,
+      range(297, 306),
+    ),
+    table(
+      'Taux de non-conformité (%) (valeur numérique) — Par produit',
       'AKLM',
       296,
       range(297, 305),
     ),
-    table('Taux de non-conformité global (%)', 'ABC', 309, [310], 'ABC'),
+    table(
+      'Taux de non-conformité (%) (valeur numérique) — Global',
+      'ABC',
+      309,
+      [310],
+      'ABC',
+    ),
   ],
 };
 
@@ -249,7 +339,6 @@ export function isValidCompletedProgression(
   const prevValid = new Set(
     previousCompleted.filter((id) => expected.includes(id)),
   );
-  // Every newly completed step must be unlocked in order (no jumping past earlier uncompleted steps)
   const working = new Set(prevValid);
   const newlyAdded = expected.filter(
     (id) => nextCompleted.includes(id) && !prevValid.has(id),

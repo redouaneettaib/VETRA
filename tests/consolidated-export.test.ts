@@ -254,22 +254,23 @@ describe('Consolidation multi-services (Total des rapports)', () => {
     );
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(await xlsxResponse.arrayBuffer());
-    const casa = wb.getWorksheet('CASA')!;
-    expect(casa.getCell('H2').value).toBe('NOVEMBRE');
-    expect(casa.getCell('H3').value).toBe(2026);
-    expect(casa.getCell('B9').value).toBe(16);
-    expect(casa.getCell('C9').value).toBe(9);
-    expect(casa.getCell('H9').value).toEqual({
-      formula: 'SUM(B9:G9)',
-      result: 25,
-    });
-    // Toutes les 3 TIAC consolidées dans la même feuille CASA (lignes 120..122), sans feuille séparée
-    expect(casa.getCell('D120').value).toBe('Casablanca');
-    expect(casa.getCell('D121').value).toBe('El Jadida');
-    expect(casa.getCell('D122').value).toBe('Mohammedia');
-    expect(casa.getCell('B122').value).toBe(11);
-    expect(casa.getCell('B155').result).toBe(5);
+    const main = wb.getWorksheet('Rapport DPA nouveau canevas')!;
+    expect(main).toBeDefined();
+    expect(main.getCell('H2').value).toBe('NOVEMBRE');
+    expect(main.getCell('H3').value).toBe(2026);
+    const values: string[] = [];
+    main.eachRow((row) =>
+      row.eachCell((cell) => {
+        if (cell.value !== null && cell.value !== undefined)
+          values.push(String(cell.value));
+      }),
+    );
+    // Toutes les 3 TIAC consolidées dans la même feuille, sans feuille séparée
+    expect(values).toContain('Casablanca');
+    expect(values).toContain('El Jadida');
+    expect(values).toContain('Mohammedia');
     expect(wb.getWorksheet('TIAC complémentaires')).toBeUndefined();
+    expect(wb.getWorksheet('Indicateurs DPA')).toBeDefined();
     const summarySheet = wb.getWorksheet('Périmètre consolidé');
     expect(summarySheet).toBeDefined();
     expect(summarySheet!.rowCount).toBeGreaterThanOrEqual(5);

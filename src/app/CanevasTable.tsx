@@ -209,6 +209,18 @@ export default function CanevasTable({
             </div>
           </fieldset>
         ))}
+
+        {rubric === 'I.D' && (
+          <p className="text-xs text-slate-600 px-1">
+            * Un foyer de TIAC = une alerte TIAC
+          </p>
+        )}
+        {rubric === 'II.C' && (
+          <div className="text-xs text-slate-600 px-1 space-y-0.5">
+            <p>* Lait, miel, produit à base de viande…</p>
+            <p>** Consignation, saisie…</p>
+          </div>
+        )}
       </section>
     );
   }
@@ -536,6 +548,13 @@ export default function CanevasTable({
                 </tbody>
               </table>
             </div>
+            {group.notes && group.notes.length > 0 && (
+              <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/70 text-xs text-slate-600 space-y-0.5">
+                {group.notes.map((note, idx) => (
+                  <p key={idx}>{note}</p>
+                ))}
+              </div>
+            )}
           </section>
         );
       })}

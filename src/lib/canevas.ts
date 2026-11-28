@@ -33,7 +33,7 @@ export const RUBRICS = rubricRanges.map(([id, start, end]) => {
     throw Error('Intitulé du canevas manquant : ' + id);
   const cleaned = original
     .trim()
-    .replace(/^(?:\d+\s*-|[IVX]+\s*\/|[A-Z]\s*\/)\s*/, '')
+    .replace(/^(?:\d+\s*-|[IVX]+\s*\/|[A-Z]\s*[/-])\s*/, '')
     .replace(/\s+/g, ' ')
     .replace(/\s*:\s*$/, '');
   const title = cleaned
