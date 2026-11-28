@@ -940,10 +940,14 @@ async function handle(
       if (
         value !== '' &&
         (number === undefined ||
-          (field.integer && !Number.isSafeInteger(number)) ||
+          !Number.isSafeInteger(number) ||
           (field.percent && number > 100))
       )
-        return fail('Valeur incorrecte pour « ' + field.label + ' »');
+        return fail(
+          'Veuillez saisir un chiffre rond (sans décimale) pour « ' +
+            field.label +
+            ' »',
+        );
       if (value === '') delete next[cell];
       else next[cell] = number;
     }
@@ -987,12 +991,10 @@ async function handle(
           values.some((value, index) => {
             if (value === '') return false;
             const kind = fields[index].kind;
-            if (kind === 'number')
-              return (
-                readNumber(value) === undefined ||
-                ((row.rubric === 'I.D' || index === 0) &&
-                  !Number.isSafeInteger(readNumber(value)))
-              );
+            if (kind === 'number') {
+              const num = readNumber(value);
+              return num === undefined || !Number.isSafeInteger(num);
+            }
             if (typeof value !== 'string' || value.length > 1000) return true;
             if (kind !== 'date') return false;
             const date = new Date(value + 'T00:00:00Z');
@@ -1003,7 +1005,10 @@ async function handle(
             );
           })
         )
-          return fail('Valeur incorrecte dans une ligne de ' + row.rubric);
+          return fail(
+            'Veuillez saisir des chiffres ronds (sans décimale) dans les lignes de ' +
+              row.rubric,
+          );
         if (values.some((value) => value !== ''))
           active.push({ rubric: row.rubric, values });
       }

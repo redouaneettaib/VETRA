@@ -29,6 +29,14 @@ function isTotalColumn(group: Group, column: string) {
   );
 }
 
+const BLOCKED_INTEGER_KEYS = new Set(['.', ',', 'e', 'E', '-', '+']);
+
+function sanitizeIntegerInput(raw: string): string {
+  if (!raw) return '';
+  const integerPart = raw.split(/[.,]/)[0] ?? '';
+  return integerPart.replace(/[^\d]/g, '');
+}
+
 function focusNextInput(event: KeyboardEvent<HTMLInputElement>) {
   if (event.key !== 'Enter') return;
   const container = event.currentTarget.closest('table, section');
@@ -44,6 +52,14 @@ function focusNextInput(event: KeyboardEvent<HTMLInputElement>) {
     inputs[idx + 1].focus();
     inputs[idx + 1].select();
   }
+}
+
+function handleIntegerKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  if (BLOCKED_INTEGER_KEYS.has(event.key)) {
+    event.preventDefault();
+    return;
+  }
+  focusNextInput(event);
 }
 
 export default function CanevasTable({
@@ -162,24 +178,28 @@ export default function CanevasTable({
                   <input
                     disabled={!editable}
                     type={field.kind}
-                    min={0}
-                    step={
-                      field.kind === 'number'
-                        ? rubric === 'I.D' || j === 0
-                          ? 1
-                          : 'any'
-                        : undefined
-                    }
+                    inputMode={field.kind === 'number' ? 'numeric' : undefined}
+                    min={field.kind === 'number' ? 0 : undefined}
+                    step={field.kind === 'number' ? 1 : undefined}
                     value={entry.values[j] ?? ''}
                     onWheel={
                       field.kind === 'number'
                         ? (e) => e.currentTarget.blur()
                         : undefined
                     }
-                    onKeyDown={focusNextInput}
+                    onKeyDown={
+                      field.kind === 'number'
+                        ? handleIntegerKeyDown
+                        : focusNextInput
+                    }
                     onChange={(event) => {
+                      const raw = event.target.value;
+                      const sanitized =
+                        field.kind === 'number'
+                          ? sanitizeIntegerInput(raw)
+                          : raw;
                       const next = fields.map((_, i) =>
-                        i === j ? event.target.value : (entry.values[i] ?? ''),
+                        i === j ? sanitized : (entry.values[i] ?? ''),
                       );
                       edit(index, { ...entry, values: next });
                     }}
@@ -383,7 +403,10 @@ export default function CanevasTable({
                                   aria-label={`Total calculé — ${colLabel}`}
                                 >
                                   {hasResult
-                                    ? result.toLocaleString('fr-FR')
+                                    ? Math.round(result).toLocaleString(
+                                        'fr-FR',
+                                        { maximumFractionDigits: 0 },
+                                      )
                                     : '—'}
                                 </output>
                               </td>
@@ -470,12 +493,10 @@ export default function CanevasTable({
                                   aria-label={field.label}
                                   disabled={!editable}
                                   type="number"
-                                  inputMode={
-                                    field.integer ? 'numeric' : 'decimal'
-                                  }
+                                  inputMode="numeric"
                                   min={0}
                                   max={field.percent ? 100 : undefined}
-                                  step={field.integer ? 1 : 'any'}
+                                  step={1}
                                   placeholder={editable ? '0' : '—'}
                                   className={[
                                     'vetra-num-input',
@@ -486,9 +507,11 @@ export default function CanevasTable({
                                     .join(' ')}
                                   value={rawVal}
                                   onWheel={(e) => e.currentTarget.blur()}
-                                  onKeyDown={focusNextInput}
+                                  onKeyDown={handleIntegerKeyDown}
                                   onChange={(event) => {
-                                    const value = event.target.value;
+                                    const value = sanitizeIntegerInput(
+                                      event.target.value,
+                                    );
                                     setValues((old) => ({
                                       ...old,
                                       [address]: value,

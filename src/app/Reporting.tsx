@@ -17,6 +17,7 @@ import {
   type Filters,
   type Service,
 } from '@/lib/analytics';
+import { computeDpaIndicators } from '@/lib/dpa-indicators';
 import ReportShare from './ReportShare';
 import ReportEmail from './ReportEmail';
 import ReportingOverview from './ReportingOverview';
@@ -93,8 +94,8 @@ function Trend({ analysis }: { analysis: Analysis }) {
               >
                 {new Intl.NumberFormat('fr-FR', {
                   notation: max >= 1e6 ? 'compact' : 'standard',
-                  maximumFractionDigits: 3,
-                }).format((max * grid) / 4)}
+                  maximumFractionDigits: 0,
+                }).format(Math.round((max * grid) / 4))}
                 {field.percent ? ' %' : ''}
               </text>
             </g>
@@ -860,8 +861,8 @@ export default function Reporting({
                           {target
                             ? format(
                                 Math.round(
-                                  (group.current.count / target) * 1000,
-                                ) / 10,
+                                  (group.current.count / target) * 100,
+                                ),
                                 true,
                               )
                             : '—'}
@@ -947,7 +948,7 @@ export default function Reporting({
                                   const delta =
                                     now == null || prev == null
                                       ? null
-                                      : Number((now - prev).toPrecision(14));
+                                      : Math.round(now - prev);
                                   return (
                                     <td key={group.id} className="min-w-32">
                                       <b className="tabular-nums">
@@ -978,6 +979,143 @@ export default function Reporting({
                 );
               })}
           </div>
+          {(() => {
+            const combinedData: Record<string, number> = {};
+            for (const group of analysis.results) {
+              for (const [cellId, val] of Object.entries(
+                group.current.values,
+              )) {
+                if (val == null || cellId.includes(':')) continue;
+                combinedData[cellId] =
+                  (combinedData[cellId] ?? 0) + Math.round(val);
+              }
+            }
+            const tiacFoyers = analysis.results.reduce(
+              (acc, g) => acc + Math.round(g.current.values['I.D:0'] ?? 0),
+              0,
+            );
+            const tiacPersonnes = analysis.results.reduce(
+              (acc, g) => acc + Math.round(g.current.values['I.D:1'] ?? 0),
+              0,
+            );
+            const tiacAlertees = analysis.results.reduce(
+              (acc, g) => acc + Math.round(g.current.values['I.D:2'] ?? 0),
+              0,
+            );
+            const dpa = computeDpaIndicators(
+              combinedData,
+              tiacFoyers || tiacPersonnes || tiacAlertees
+                ? [
+                    {
+                      rubric: 'I.D',
+                      values: [
+                        tiacFoyers,
+                        tiacPersonnes,
+                        tiacAlertees,
+                        'Périmètre actif',
+                      ],
+                    },
+                  ]
+                : [],
+            );
+            return (
+              <details className="panel space-y-4">
+                <summary className="cursor-pointer font-semibold text-navy">
+                  Indicateurs DPA — Synthèse du canevas ({analysis.period})
+                </summary>
+                <div className="space-y-5 mt-3">
+                  <div className="scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Volet</th>
+                          <th>Indicateur du contrôle sanitaire</th>
+                          <th className="text-right">Valeur</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {dpa.indicators.map((item, idx) => (
+                          <tr
+                            key={idx}
+                            className={
+                              item.isTotal ? 'font-semibold bg-slate-50' : ''
+                            }
+                          >
+                            <td>{item.section}</td>
+                            <td>{item.label}</td>
+                            <td className="text-right tabular-nums">
+                              {format(item.value)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Type d’établissement (II.A & II.B)</th>
+                          <th className="text-right">Évaluations</th>
+                          <th className="text-right">Inspections</th>
+                          <th className="text-right">Suspensions</th>
+                          <th className="text-right">Retraits</th>
+                          <th className="text-right">Rétablissements</th>
+                          <th className="text-right">Agréments</th>
+                          <th className="text-right">Éval. agrément</th>
+                          <th className="text-right">Éval. suivi</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {dpa.establishments.map((est, idx) =>
+                          est.isHeading ? (
+                            <tr key={idx} className="bg-teal/10 font-semibold">
+                              <th scope="row" colSpan={9}>
+                                {est.label}
+                              </th>
+                            </tr>
+                          ) : (
+                            <tr
+                              key={idx}
+                              className={
+                                est.isTotal ? 'font-semibold bg-slate-50' : ''
+                              }
+                            >
+                              <th scope="row">{est.label}</th>
+                              <td className="text-right tabular-nums">
+                                {format(est.evaluations)}
+                              </td>
+                              <td className="text-right tabular-nums">
+                                {format(est.inspections)}
+                              </td>
+                              <td className="text-right tabular-nums">
+                                {format(est.suspensions)}
+                              </td>
+                              <td className="text-right tabular-nums">
+                                {format(est.retraits)}
+                              </td>
+                              <td className="text-right tabular-nums">
+                                {format(est.retablissements)}
+                              </td>
+                              <td className="text-right tabular-nums">
+                                {format(est.agrements)}
+                              </td>
+                              <td className="text-right tabular-nums">
+                                {format(est.evaluationsAgrement)}
+                              </td>
+                              <td className="text-right tabular-nums">
+                                {format(est.evaluationsSuivi)}
+                              </td>
+                            </tr>
+                          ),
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </details>
+            );
+          })()}
         </>
       )}
     </section>

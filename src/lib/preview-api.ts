@@ -6,6 +6,7 @@ import {
   calculate,
   calculatedCells,
   defaultRubricsForKind,
+  dynamicFields,
   effectiveRubrics,
   isValidCompletedProgression,
   numericCells,
@@ -639,13 +640,41 @@ export async function handlePreviewRoute(
       if (!field || !expected.some((id) => id === field.rubric)) {
         return fail('Cellule non habilitée : ' + cell, 403);
       }
-      if (value === '') delete next[cell];
-      else {
-        const num = readNumber(value);
-        if (num !== undefined) next[cell] = num;
+      const num = readNumber(value);
+      if (
+        value !== '' &&
+        (num === undefined ||
+          !Number.isSafeInteger(num) ||
+          (field.percent && num > 100))
+      ) {
+        return fail(
+          'Veuillez saisir un chiffre rond (sans décimale) pour « ' +
+            field.label +
+            ' »',
+        );
       }
+      if (value === '') delete next[cell];
+      else next[cell] = num;
     }
-    if (Array.isArray(data.__tables)) next.__tables = data.__tables;
+    if (Array.isArray(data.__tables)) {
+      for (const row of data.__tables) {
+        const fields = dynamicFields[row?.rubric];
+        if (!Array.isArray(fields) || !Array.isArray(row?.values)) continue;
+        for (let idx = 0; idx < fields.length; idx++) {
+          const val = row.values[idx];
+          if (fields[idx].kind === 'number' && val !== '' && val !== undefined) {
+            const num = readNumber(val);
+            if (num === undefined || !Number.isSafeInteger(num)) {
+              return fail(
+                'Veuillez saisir des chiffres ronds (sans décimale) dans les lignes de ' +
+                  row.rubric,
+              );
+            }
+          }
+        }
+      }
+      next.__tables = data.__tables;
+    }
     const status: Status =
       existing?.status === 'REVOQUE' || existing?.status === 'CORRIGE'
         ? 'CORRIGE'

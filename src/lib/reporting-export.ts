@@ -34,7 +34,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
     'Période précédente',
   ];
   const getDelta = (now: number | null, prev: number | null) =>
-    now == null || prev == null ? null : Number((now - prev).toPrecision(14));
+    now == null || prev == null ? null : Math.round(now - prev);
   if (type === 'pdf') {
     const pdf = await pdfTables(title, subtitle);
     pdf.note('Rubriques : ' + selected);
@@ -152,7 +152,10 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
       periods.map((point, index) => [
         item.label,
         point.label,
-        ...results.map((result) => result.trend[index].values[item.id] ?? null),
+        ...results.map((result) => {
+          const val = result.trend[index].values[item.id];
+          return val == null ? null : Math.round(val);
+        }),
       ]),
     ),
   );
@@ -184,8 +187,8 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
           return [
             item.label,
             result.name,
-            now,
-            prev,
+            now == null ? null : Math.round(now),
+            prev == null ? null : Math.round(prev),
             getDelta(now, prev),
             item.percent ? 'Taux (%)' : 'Valeur du canevas',
           ];

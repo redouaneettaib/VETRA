@@ -7,6 +7,7 @@ type Table = {
   heading: number;
   rows: number[];
   editableColumns: string;
+  columnHeaders?: Record<string, string>;
 };
 
 const range = (first: number, last: number) =>
@@ -17,7 +18,15 @@ const table = (
   heading: number,
   rows: number[],
   editableColumns = columns.slice(1),
-): Table => ({ title, columns, heading, rows, editableColumns });
+  columnHeaders?: Record<string, string>,
+): Table => ({
+  title,
+  columns,
+  heading,
+  rows,
+  editableColumns,
+  ...(columnHeaders ? { columnHeaders } : {}),
+});
 
 export const tables: Record<string, Table[]> = {
   'I.A.1': [table('Abattage et saisies', 'ABCDEFGH', 8, range(9, 13))],
@@ -36,14 +45,34 @@ export const tables: Record<string, Table[]> = {
   ],
   'I.B.2': [
     table('Procès-verbaux des commissions', 'ABCDEFGH', 81, range(82, 88)),
+    table('Suivi judiciaire (Parquet)', 'AB', 81, [89], 'B', {
+      A: 'Indicateur',
+      B: 'Nombre',
+    }),
   ],
   'I.C.1': [table('Types de restaurants', 'ABCD', 92, range(93, 110))],
   'I.C.2': [
     table('Produits contrôlés par lieu', 'ABCDEFGHIJ', 113, range(114, 116)),
   ],
   'I.D': [],
-  'II.A': [table('Inspections par établissement', 'AB', 125, range(126, 153))],
-  'II.B': [table('Dossiers déposés et traités', 'ABC', 159, [160])],
+  'II.A': [
+    table('Évaluations, inspections et mesures par établissement', 'ABCDEF', 125, [
+      ...range(126, 131),
+      322,
+      ...range(132, 152),
+      323,
+      153,
+    ]),
+  ],
+  'II.B': [
+    table(
+      'Agrément et autorisation par type d’établissement',
+      'ABCD',
+      330,
+      range(331, 356),
+    ),
+    table('Dossiers déposés et traités', 'ABC', 159, [160]),
+  ],
   'II.C': [],
   III: [table('Certificats délivrés', 'AB', 174, range(175, 177))],
   IV: [
@@ -67,7 +96,9 @@ export const tables: Record<string, Table[]> = {
   ],
 };
 
-const headings = new Set([93, 103, 126, 136, 142, 145, 151]);
+const headings = new Set([
+  93, 103, 126, 136, 142, 145, 151, 331, 338, 344, 347, 353,
+]);
 const source = Object.assign({}, ...CANEVAS.map((row) => row.cells)) as Record<
   string,
   string | number
@@ -80,6 +111,7 @@ delete formulas.M306;
 export const labelAt = (address: string) =>
   typeof source[address] === 'string' ? String(source[address]).trim() : '';
 export const columnLabel = (group: Table, column: string) =>
+  group.columnHeaders?.[column] ||
   labelAt(column + group.heading) ||
   (group.heading === 296 && column === 'B' ? labelAt('B295') : 'Indicateur');
 export const rowHeading = (row: number) => headings.has(row);
@@ -115,16 +147,13 @@ for (const [rubric, groups] of Object.entries(tables)) {
           .join(' — ');
         const percent =
           rubric === 'VI.B' && (row === 310 || 'KLM'.includes(column));
-        const quantity =
-          /quantit|tonnage|saisies? .*kg/i.test(header) ||
-          (rubric === 'I.A.1' ? row !== 9 : rubric === 'I.C.2');
         if (formulas[address]) calculatedCells.set(address, { rubric, label });
         else if (!labelAt(address))
           numericCells.set(address, {
             rubric,
             label,
             percent,
-            integer: !percent && (!quantity || [76, 199, 247].includes(row)),
+            integer: true,
           });
       }
     }
@@ -143,7 +172,10 @@ export function calculate(
   data: Record<string, unknown>,
 ): number | undefined {
   const formula = formulas[address];
-  if (!formula) return readNumber(data[address]);
+  if (!formula) {
+    const val = readNumber(data[address]);
+    return val === undefined ? undefined : Math.round(val);
+  }
   const sum = /^SUM\(([A-Z])(\d+):([A-Z])(\d+)\)$/.exec(formula);
   const refs = sum
     ? range(Number(sum[2]), Number(sum[4])).flatMap((row) =>
@@ -155,10 +187,8 @@ export function calculate(
   const values = refs.map((ref) => calculate(ref, data));
   return values.every((value) => value === undefined)
     ? undefined
-    : Number(
-        values
-          .reduce<number>((total, value) => total + (value ?? 0), 0)
-          .toPrecision(14),
+    : Math.round(
+        values.reduce<number>((total, value) => total + (value ?? 0), 0),
       );
 }
 
@@ -254,4 +284,3 @@ export function reportCompletionPercent(
   const validCount = permitted.filter((id) => stored.includes(id)).length;
   return Math.round((validCount / permitted.length) * 100);
 }
-

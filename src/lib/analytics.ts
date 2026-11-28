@@ -29,7 +29,7 @@ export const metrics = new Map(
   [...numericCells].map(([id, field]) => [id, { ...field }] as const),
 );
 for (const [id, field] of calculatedCells)
-  metrics.set(id, { ...field, percent: false, integer: false });
+  metrics.set(id, { ...field, percent: false, integer: true });
 for (const [rubric, fields] of Object.entries(dynamicFields)) {
   fields.forEach((field, index) => {
     if (field.kind === 'number')
@@ -37,14 +37,14 @@ for (const [rubric, fields] of Object.entries(dynamicFields)) {
         rubric,
         label: field.label,
         percent: false,
-        integer: false,
+        integer: true,
       });
   });
 }
 export const format = (value: number | null | undefined, percent = false) =>
   value == null
     ? '—'
-    : value.toLocaleString('fr-FR', { maximumFractionDigits: 8 }) +
+    : Math.round(value).toLocaleString('fr-FR', { maximumFractionDigits: 0 }) +
       (percent ? ' %' : '');
 
 export type Filters = {
@@ -133,7 +133,7 @@ function summarize(reports: Validated[], selected: string[]): Bucket {
       metric.percent && observations[id] !== 1
         ? undefined
         : calculate(id, sums);
-    values[id] = value === undefined ? null : Number(value.toPrecision(14));
+    values[id] = value === undefined ? null : Math.round(value);
   }
   return { count: reports.length, values };
 }

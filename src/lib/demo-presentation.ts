@@ -521,11 +521,8 @@ export function buildProvincialDemoReportData(
       Math.round((base + ((s * 5 + month * 3 + yShift * 4) % 11) * step) * season),
     );
   const dec = (base: number, step: number) =>
-    Number(
-      (
-        (base + ((s * 3 + month * 2 + yShift * 5) % 9) * step) *
-        season
-      ).toFixed(1),
+    Math.round(
+      (base + ((s * 3 + month * 2 + yShift * 5) % 9) * step) * season,
     );
 
   const data: Record<string, unknown> = {
@@ -603,6 +600,7 @@ export function buildProvincialDemoReportData(
     data.B82 = ((s + month) % 4) + 1;
     data.C82 = (s + month) % 3;
     data.D82 = (s + month + 1) % 3;
+    data.B89 = ((s + month) % 3) + 1;
   }
 
   if (done.has('I.C.1')) {
@@ -633,15 +631,38 @@ export function buildProvincialDemoReportData(
 
   if (done.has('II.A')) {
     data.B127 = n(4, 1);
+    data.C127 = n(6, 1);
+    data.D127 = (s + month) % 2;
     data.B128 = n(6, 1);
+    data.C128 = n(8, 1);
     data.B129 = n(5, 1);
+    data.C129 = n(7, 1);
     data.B130 = n(9, 2);
+    data.C130 = n(11, 2);
+    data.B322 = n(3, 1);
+    data.C322 = n(5, 1);
+    data.B144 = n(7, 1);
+    data.C144 = n(9, 2);
+    data.B323 = n(2, 1);
+    data.C323 = n(3, 1);
   }
 
   if (done.has('II.B')) {
     const deposited = n(12, 2);
     data.B160 = deposited;
     data.C160 = Math.max(1, deposited - ((s + month) % 3));
+    data.B332 = (s + month) % 2;
+    data.C332 = ((s + month) % 3) + 1;
+    data.D332 = n(2, 1);
+    data.B334 = ((s + month) % 2) + 1;
+    data.C334 = n(3, 1);
+    data.D334 = n(2, 1);
+    data.B346 = ((s + month) % 3) + 1;
+    data.C346 = n(4, 1);
+    data.D346 = n(3, 1);
+    data.B355 = (s + month) % 2;
+    data.C355 = n(2, 1);
+    data.D355 = n(1, 1);
   }
 
   if (done.has('II.C') && (s + month) % 4 === 0) {

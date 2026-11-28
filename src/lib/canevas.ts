@@ -31,15 +31,21 @@ export const RUBRICS = rubricRanges.map(([id, start, end]) => {
   const original = CANEVAS.find((row) => row.row === start)?.cells['A' + start];
   if (typeof original !== 'string')
     throw Error('Intitulé du canevas manquant : ' + id);
-  const title = original
+  const cleaned = original
     .trim()
     .replace(/^(?:\d+\s*-|[IVX]+\s*\/|[A-Z]\s*\/)\s*/, '')
     .replace(/\s+/g, ' ')
     .replace(/\s*:\s*$/, '');
+  const title = cleaned
+    ? cleaned.charAt(0).toLocaleUpperCase('fr-FR') + cleaned.slice(1)
+    : cleaned;
   return [id, start, end, title] as const;
 });
-export const rubricForRow = (row: number) =>
-  RUBRICS.find(([, a, b]) => row >= a && row <= b)?.[0];
+export const rubricForRow = (row: number): RubricId | undefined => {
+  if (row === 322 || row === 323) return 'II.A';
+  if (row >= 330 && row <= 356) return 'II.B';
+  return RUBRICS.find(([, a, b]) => row >= a && row <= b)?.[0];
+};
 export const unitFor = (row: number, label: string) =>
   /OVO\s*PRODUITS|Œufs de consommation \(unités\)/i.test(label)
     ? 'unités'

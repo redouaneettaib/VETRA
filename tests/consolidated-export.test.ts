@@ -21,9 +21,9 @@ describe('Consolidation multi-services (Total des rapports)', () => {
           B9: 12,
           C9: 8,
           B152: 3,
-          G69: 12.35,
+          G69: 12,
           K297: 15,
-          K298: 4.5,
+          K298: 5,
           __tables: [
             { rubric: 'I.D', values: [1, 5, 0, 'Casablanca'] },
             {
@@ -31,7 +31,7 @@ describe('Consolidation multi-services (Total des rapports)', () => {
               values: [
                 2,
                 'Unité A',
-                10.5,
+                11,
                 '2026-11-04',
                 '',
                 '',
@@ -54,7 +54,7 @@ describe('Consolidation multi-services (Total des rapports)', () => {
           B9: 5,
           C9: 7,
           B152: 4,
-          G69: 0.15,
+          G69: 8,
           K297: 25,
           __tables: [
             { rubric: 'I.D', values: [2, 9, 1, 'Mohammedia'] },
@@ -63,7 +63,7 @@ describe('Consolidation multi-services (Total des rapports)', () => {
               values: [
                 1,
                 'Unité B',
-                4.5,
+                5,
                 '2026-11-08',
                 '',
                 '',
@@ -86,11 +86,11 @@ describe('Consolidation multi-services (Total des rapports)', () => {
     expect(aggregated.data.B9).toBe(17);
     expect(aggregated.data.C9).toBe(15);
     expect(aggregated.data.B152).toBe(7);
-    expect(aggregated.data.G69).toBe(12.5);
+    expect(aggregated.data.G69).toBe(20);
     // Les pourcentages présents sur >= 2 services ne sont jamais additionnés
     expect(aggregated.data.K297).toBeUndefined();
-    // Un pourcentage présent sur un seul service est conservé
-    expect(aggregated.data.K298).toBe(4.5);
+    // Un pourcentage présent sur un seul service est conservé en chiffre rond
+    expect(aggregated.data.K298).toBe(5);
     // Les formules dérivées recalculent exactement le total
     expect(calculate('H9', aggregated.data)).toBe(32);
     // Les tableaux dynamiques sont concaténés

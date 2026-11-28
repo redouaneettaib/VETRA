@@ -85,8 +85,8 @@ export function filterReportsForConsolidation<T extends { status: string }>(
 }
 
 /**
- * Agrège (somme) les données numériques de plusieurs rapports mensuels VETRA.
- * - Somme toutes les cellules numériques non-pourcentages avec précision IEEE-754 contrôlée.
+ * Agrège (somme) les données numériques de plusieurs rapports mensuels e-Reporting.
+ * - Somme toutes les cellules numériques non-pourcentages en chiffres ronds (entiers).
  * - Les cellules de taux (%) ne sont jamais additionnées entre plusieurs services (conservées uniquement s'il n'y a qu'une seule observation).
  * - Concatène les lignes des tableaux dynamiques (I.D TIAC et II.C Retraits/Rappels).
  */
@@ -137,7 +137,7 @@ export function aggregateReportsData(
     if (!count) continue;
     // Ne pas additionner des pourcentages issus de plusieurs services
     if (meta.percent && count > 1) continue;
-    aggregated[address] = sums[address];
+    aggregated[address] = Math.round(sums[address]);
     numericCellCount += 1;
   }
   if (tables.length) {
