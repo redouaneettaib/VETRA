@@ -70,6 +70,7 @@ type PreviewState = {
   reports: PreviewReport[];
   events: PreviewEvent[];
   activeUserId: string | null;
+  sessionVersion: number;
   seq: number;
 };
 
@@ -300,6 +301,7 @@ function createInitialState(): PreviewState {
     reports,
     events,
     activeUserId: null,
+    sessionVersion: 0,
     seq,
   };
 }
@@ -368,8 +370,15 @@ export function previewFindUserById(id: string): User | null {
   return getPreviewStore().users.find((u) => u.id === id) ?? null;
 }
 
-export function previewSetActiveUser(id: string | null) {
-  getPreviewStore().activeUserId = id;
+export function previewSetActiveUser(id: string | null): number {
+  const store = getPreviewStore();
+  store.activeUserId = id;
+  store.sessionVersion += 1;
+  return store.sessionVersion;
+}
+
+export function previewSessionVersion(): number {
+  return getPreviewStore().sessionVersion;
 }
 
 export function previewGetActiveUser(): User | null {

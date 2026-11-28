@@ -110,12 +110,24 @@ export async function handlePreviewRoute(
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
     const user = previewFindUserByEmail(email);
-    const matchesPassword = user?.passwordHash
+    if (!user) {
+      return fail(
+        'Adresse e-mail inconnue. Vérifiez votre adresse professionnelle.',
+        401,
+      );
+    }
+    if (!user.active) {
+      return fail(
+        'Ce compte est désactivé. Contactez l’administrateur national.',
+        403,
+      );
+    }
+    const matchesPassword = user.passwordHash
       ? password === user.passwordHash || password === PREVIEW_PASSWORD
       : password === PREVIEW_PASSWORD;
-    if (!user || !user.active || !matchesPassword) {
+    if (!matchesPassword) {
       return fail(
-        `Identifiants aperçu incorrects. Utilisez un compte d’aperçu (ex. direction@vetra.local) avec le mot de passe ${PREVIEW_PASSWORD}.`,
+        'Mot de passe incorrect. Vérifiez votre saisie ou cliquez sur « Mot de passe oublié ? ».',
         401,
       );
     }
@@ -212,6 +224,31 @@ export async function handlePreviewRoute(
   const store = getPreviewStore();
   const isAdmin = u.role === 'ADMIN_NATIONAL';
   const scope = previewAllowedServices(u);
+
+  if (path === 'password/change' && method === 'POST') {
+    const currentPassword =
+      typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (password.length < 12 || Buffer.byteLength(password, 'utf8') > 72) {
+      return fail(
+        'Le nouveau mot de passe doit contenir au moins 12 caractères et ne pas dépasser 72 octets.',
+      );
+    }
+    const matchesCurrent = u.passwordHash
+      ? currentPassword === u.passwordHash ||
+        currentPassword === PREVIEW_PASSWORD
+      : currentPassword === PREVIEW_PASSWORD;
+    if (!matchesCurrent) {
+      return fail('Mot de passe actuel incorrect.', 400);
+    }
+    if (password === currentPassword) {
+      return fail(
+        'Choisissez un mot de passe différent du mot de passe actuel.',
+      );
+    }
+    u.passwordHash = password;
+    return Response.json({ ok: true });
+  }
 
   if (path === 'me') {
     return Response.json({
@@ -361,12 +398,40 @@ export async function handlePreviewRoute(
       });
       return Response.json({ ok: true, id });
     }
+    if (body.action === 'region') {
+      const name = String(body.name ?? '').trim();
+      if (!name) return fail('Nom de région obligatoire');
+      const regionId = previewNextId('reg');
+      store.regions.push({ id: regionId, name });
+      store.divisions.push({
+        id: previewNextId('div'),
+        name: `Division vétérinaire — ${name}`,
+        regionId,
+      });
+      return Response.json({ ok: true, id: regionId });
+    }
     if (body.action === 'serviceUpdate') {
       const srv = store.services.find((s) => s.id === String(body.id));
       if (!srv) return fail('Service introuvable', 404);
-      srv.name = String(body.name ?? srv.name).trim();
-      srv.kind = (body.kind as Kind) ?? srv.kind;
-      srv.divisionId = String(body.divisionId ?? srv.divisionId);
+      const name = String(body.name ?? srv.name).trim();
+      const kind = (body.kind as Kind) ?? srv.kind;
+      const divisionId = String(body.divisionId ?? srv.divisionId);
+      const division = store.divisions.find((d) => d.id === divisionId);
+      if (!name || !['PROVINCIAL', 'FRONTALIER'].includes(kind) || !division) {
+        return fail('Nom, type et division valides obligatoires');
+      }
+      const prevDivisionId = srv.divisionId;
+      srv.name = name;
+      srv.kind = kind;
+      srv.divisionId = divisionId;
+      if (prevDivisionId !== divisionId) {
+        for (const usr of store.users) {
+          if (usr.serviceId === srv.id && usr.role === 'CHEF_SERVICE') {
+            usr.divisionId = division.id;
+            usr.regionId = division.regionId;
+          }
+        }
+      }
       return Response.json({ ok: true, id: srv.id });
     }
     if (body.action === 'dismissResetRequest') {
@@ -548,32 +613,103 @@ export async function handlePreviewRoute(
     }
     if (body.action === 'userUpdate' || body.action === 'disableUser') {
       const id = String(body.id ?? body.userId);
+      const active = body.action === 'disableUser' ? false : body.active;
+      if (typeof active !== 'boolean') return fail('État de compte invalide');
+      if (id === u.id && !active) return fail('Votre compte doit rester actif');
       const usr = store.users.find((x) => x.id === id);
       if (!usr) return fail('Utilisateur introuvable', 404);
-      usr.active =
-        body.action === 'disableUser' ? false : Boolean(body.active);
+      usr.active = active;
+      if (typeof body.phone === 'string') {
+        usr.phone = body.phone.trim() || null;
+      }
       return Response.json({ ok: true, id: usr.id });
     }
+    if (body.action === 'userEdit') {
+      const id = String(body.id ?? '').trim();
+      const target = store.users.find((x) => x.id === id);
+      if (!target) return fail('Compte introuvable', 404);
+      const emailAddr = String(body.email ?? '').trim().toLowerCase();
+      const name = String(body.name ?? '').trim().toLocaleUpperCase('fr-FR');
+      const firstName = String(body.firstName ?? '')
+        .trim()
+        .toLocaleUpperCase('fr-FR');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailAddr) || !name || !firstName) {
+        return fail('Nom, prénom et adresse e-mail valide obligatoires');
+      }
+      const owner = previewFindUserByEmail(emailAddr);
+      if (owner && owner.id !== id) {
+        return fail('Cette adresse e-mail est déjà utilisée', 409);
+      }
+      target.email = emailAddr;
+      target.name = name;
+      target.firstName = firstName;
+      target.phone = String(body.phone ?? '').trim() || null;
+      return Response.json({ ok: true, id: target.id });
+    }
     if (body.action === 'user') {
+      const emailAddr = String(body.email ?? '').trim().toLowerCase();
+      const name = String(body.name ?? '').trim().toLocaleUpperCase('fr-FR');
+      const firstName = String(body.firstName ?? '')
+        .trim()
+        .toLocaleUpperCase('fr-FR');
+      const role = body.role as Role;
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailAddr) || !name || !firstName) {
+        return fail('Nom, prénom et adresse e-mail valide obligatoires');
+      }
+      if (previewFindUserByEmail(emailAddr)) {
+        return fail('Cette adresse e-mail est déjà utilisée', 409);
+      }
+      const validRoles: Role[] = [
+        'ADMIN_NATIONAL',
+        'CHEF_SERVICE',
+        'CHEF_DIVISION',
+        'DIRECTEUR_REGIONAL',
+        'DIRECTION_CENTRALE',
+      ];
+      if (!validRoles.includes(role) || (password && password.length < 12)) {
+        return fail('Compte incomplet');
+      }
+      const srv =
+        role === 'CHEF_SERVICE'
+          ? store.services.find((s) => s.id === String(body.serviceId))
+          : null;
+      const div =
+        role === 'CHEF_DIVISION'
+          ? store.divisions.find((d) => d.id === String(body.divisionId))
+          : srv
+            ? store.divisions.find((d) => d.id === srv.divisionId)
+            : null;
+      const reg =
+        role === 'DIRECTEUR_REGIONAL'
+          ? store.regions.find((r) => r.id === String(body.regionId))
+          : null;
+      if (
+        (role === 'CHEF_SERVICE' && !srv) ||
+        (role === 'CHEF_DIVISION' && !div) ||
+        (role === 'DIRECTEUR_REGIONAL' && !reg)
+      ) {
+        return fail('Rattachement obligatoire pour ce profil');
+      }
       const id = previewNextId('usr');
       store.users.push({
         id,
-        name: String(body.name || '').trim(),
-        firstName: String(body.firstName || '').trim(),
-        email: String(body.email || '').trim().toLowerCase(),
+        name,
+        firstName,
+        email: emailAddr,
         phone: String(body.phone || '').trim() || null,
-        role: body.role as Role,
-        passwordHash: '',
+        role,
+        passwordHash: password,
         verified: true,
-        regionId: body.regionId || null,
-        divisionId: body.divisionId || null,
-        serviceId: body.serviceId || null,
+        regionId: div?.regionId ?? reg?.id ?? null,
+        divisionId: div?.id ?? null,
+        serviceId: srv?.id ?? null,
         active: true,
         createdAt: new Date(),
       });
       return Response.json({ ok: true, id });
     }
-    return Response.json({ ok: true });
+    return fail('Action inconnue');
   }
 
   if (path === 'reports' && method === 'GET') {

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { cookies } from 'next/headers';
 import { SignJWT, jwtVerify } from 'jose';
 import { db } from './prisma';
@@ -7,16 +8,27 @@ import {
   previewAllowedServices,
   previewFindUserById,
   previewGetActiveUser,
+  previewSessionVersion,
   previewSetActiveUser,
 } from './preview-store';
 
-const PREVIEW_SESSION_SECRET =
-  'vetra-aistudio-preview-ephemeral-session-key-non-production';
+const globalForPreviewSecret = globalThis as unknown as {
+  __vetraPreviewSessionSecret?: string;
+};
+
+function getPreviewSessionSecret(): string {
+  if (!globalForPreviewSecret.__vetraPreviewSessionSecret) {
+    globalForPreviewSecret.__vetraPreviewSessionSecret = crypto
+      .randomBytes(32)
+      .toString('hex');
+  }
+  return globalForPreviewSecret.__vetraPreviewSessionSecret;
+}
 
 const key = () => {
   const s =
     process.env.SESSION_SECRET ||
-    (isPreviewMode() ? PREVIEW_SESSION_SECRET : '');
+    (isPreviewMode() ? getPreviewSessionSecret() : '');
   if (!s || s.length < 32)
     throw Error('SESSION_SECRET doit contenir 32 caractères minimum');
   return new TextEncoder().encode(s);
@@ -33,35 +45,51 @@ export function shouldUseSecureCookie(
   return env.NODE_ENV === 'production';
 }
 
+function sessionCookieOptions(preview: boolean, maxAge: number) {
+  return {
+    httpOnly: true,
+    sameSite: preview ? ('none' as const) : ('lax' as const),
+    secure: shouldUseSecureCookie(process.env, preview),
+    path: '/',
+    maxAge,
+    ...(preview ? { partitioned: true } : {}),
+  };
+}
+
 export async function setSession(id: string) {
   const preview = isPreviewMode();
-  if (preview) previewSetActiveUser(id);
-  const token = await new SignJWT({ sub: id })
+  const ver = preview ? previewSetActiveUser(id) : undefined;
+  const claims = preview ? { sub: id, ver } : { sub: id };
+  const token = await new SignJWT(claims)
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime('12h')
     .sign(key());
-  (await cookies()).set('vetra_session', token, {
-    httpOnly: true,
-    sameSite: preview ? 'none' : 'lax',
-    secure: shouldUseSecureCookie(process.env, preview),
-    path: '/',
-    maxAge: 43200,
-  });
+  (await cookies()).set('vetra_session', token, sessionCookieOptions(preview, 43200));
 }
 
 export async function clearSession() {
-  if (isPreviewMode()) previewSetActiveUser(null);
-  (await cookies()).delete('vetra_session');
+  const preview = isPreviewMode();
+  if (preview) previewSetActiveUser(null);
+  (await cookies()).set('vetra_session', '', {
+    ...sessionCookieOptions(preview, 0),
+    expires: new Date(0),
+  });
 }
 
 export async function currentUser(): Promise<User | null> {
   if (isPreviewMode()) {
+    const currentVer = previewSessionVersion();
     try {
       const token = (await cookies()).get('vetra_session')?.value;
       if (token) {
         const { payload } = await jwtVerify(token, key());
-        const found = previewFindUserById(String(payload.sub));
-        if (found?.active) return found;
+        const matchesVersion =
+          currentVer === 0 ||
+          (typeof payload.ver === 'number' && payload.ver === currentVer);
+        if (matchesVersion) {
+          const found = previewFindUserById(String(payload.sub));
+          if (found?.active) return found;
+        }
       }
     } catch {
       // Fallback to active preview session if browser blocks 3P iframe cookies

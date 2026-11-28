@@ -130,7 +130,6 @@ export default function Home() {
   };
   async function reload() {
     const u = await api('me');
-    setMe(u);
     const [o, c, r, rr] = await Promise.all([
       api('org'),
       api('canevas'),
@@ -149,6 +148,7 @@ export default function Home() {
         ? prev
         : u.user.serviceId || o.services[0]?.id || '',
     );
+    setMe(u);
   }
   useEffect(() => {
     reload().catch(() => setMe(null));
@@ -595,6 +595,20 @@ export default function Home() {
             try {
               await api('logout', {});
               setMe(null);
+              setOrg({ services: [], regions: [], divisions: [], users: [] });
+              setReports([]);
+              setResetRequests([]);
+              setService('');
+              setLoadedPeriod('');
+              setEditingUserId('');
+              setResettingUserId('');
+              setEditingService('');
+              setAdminSection('organisation');
+              setPendingWorkflow(null);
+              setValidationSuccess(null);
+              setRegionFilter('');
+              setSaisieRegionFilter('');
+              setValidationRegionFilter('');
             } catch (error) {
               tell(
                 error instanceof Error

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, KeyRound, ShieldCheck, UserCheck } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, KeyRound, ShieldCheck, UserCheck } from 'lucide-react';
 
 type PreviewAccount = {
   email: string;
@@ -32,6 +32,7 @@ export default function LoginScreen({
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [previewInfo, setPreviewInfo] = useState<{
     password: string;
     accounts: PreviewAccount[];
@@ -84,6 +85,7 @@ export default function LoginScreen({
     setCode('');
     setPassword('');
     setConfirmation('');
+    setShowPassword(false);
   };
   async function proceed(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -226,7 +228,10 @@ export default function LoginScreen({
               autoComplete="username"
               value={email}
               disabled={phase === 'otp' || busy}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                if (error) setError('');
+              }}
             />
           </label>
           {(phase === 'otp' || phase === 'reset') && (
@@ -242,9 +247,10 @@ export default function LoginScreen({
                 placeholder="000000"
                 value={code}
                 disabled={busy}
-                onChange={(event) =>
-                  setCode(event.target.value.replace(/\D/g, '').slice(0, 6))
-                }
+                onChange={(event) => {
+                  setCode(event.target.value.replace(/\D/g, '').slice(0, 6));
+                  if (error) setError('');
+                }}
               />
             </label>
           )}
@@ -253,17 +259,40 @@ export default function LoginScreen({
               {phase === 'reset'
                 ? 'Nouveau mot de passe (12 caractères minimum)'
                 : 'Mot de passe'}
-              <input
-                type="password"
-                required
-                autoComplete={
-                  phase === 'reset' ? 'new-password' : 'current-password'
-                }
-                minLength={phase === 'reset' ? 12 : undefined}
-                value={password}
-                disabled={busy}
-                onChange={(event) => setPassword(event.target.value)}
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  className="w-full pr-10"
+                  autoComplete={
+                    phase === 'reset' ? 'new-password' : 'current-password'
+                  }
+                  minLength={phase === 'reset' ? 12 : undefined}
+                  value={password}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    if (error) setError('');
+                  }}
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={
+                    showPassword
+                      ? 'Masquer le mot de passe'
+                      : 'Afficher le mot de passe'
+                  }
+                  className="absolute inset-y-0 right-2 flex items-center px-1.5 text-slate-400 hover:text-navy transition-colors"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                >
+                  {showPassword ? (
+                    <EyeOff size={17} aria-hidden="true" />
+                  ) : (
+                    <Eye size={17} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
             </label>
           )}
           {phase === 'reset' && (

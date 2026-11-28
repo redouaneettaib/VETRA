@@ -74,6 +74,42 @@ const findUserByEmail = (address: string) => {
   });
 };
 
+const LOGIN_RATE_WINDOW_MS = 15 * 60_000;
+const LOGIN_RATE_MAX_ATTEMPTS = 10;
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function loginRateKey(req: NextRequest, email: string) {
+  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  const ip = forwarded || req.headers.get('x-real-ip')?.trim() || 'local';
+  return `${ip}|${email.trim().toLowerCase()}`;
+}
+
+function isLoginRateLimited(key: string): boolean {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry) return false;
+  if (entry.resetAt <= now) {
+    loginAttempts.delete(key);
+    return false;
+  }
+  return entry.count >= LOGIN_RATE_MAX_ATTEMPTS;
+}
+
+function recordLoginFailure(key: string) {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    loginAttempts.set(key, { count: 1, resetAt: now + LOGIN_RATE_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+  if (loginAttempts.size > 5000) {
+    for (const [k, v] of loginAttempts) {
+      if (v.resetAt <= now) loginAttempts.delete(k);
+    }
+  }
+}
+
 async function sendReportEmail(
   recipient: string,
   title: string,
@@ -183,6 +219,20 @@ async function handle(
   parts: string[],
 ) {
   const path = parts.join('/');
+  if (method === 'POST') {
+    const origin = req.headers.get('origin');
+    const host =
+      req.headers.get('x-forwarded-host') || req.headers.get('host') || '';
+    if (origin && host) {
+      try {
+        if (new URL(origin).host.toLowerCase() !== host.split(',')[0].trim().toLowerCase()) {
+          return fail('Origine de requête non autorisée', 403);
+        }
+      } catch {
+        return fail('Origine de requête invalide', 403);
+      }
+    }
+  }
   const body: Input =
     method === 'POST' ? obj(await req.json().catch(() => ({}))) : {};
   if (isPreviewMode()) {
@@ -194,15 +244,44 @@ async function handle(
       { headers: { 'Cache-Control': 'private, no-store' } },
     );
   }
+  if (path === 'logout' && method === 'POST') {
+    await clearSession();
+    return Response.json({ ok: true });
+  }
   const u = await currentUser();
   if (path === 'login' && method === 'POST') {
-    const user = await findUserByEmail(String(body.email || ''));
-    if (
-      !user ||
-      !user.active ||
-      !(await bcrypt.compare(String(body.password || ''), user.passwordHash))
-    )
-      return fail('Identifiants incorrects', 401);
+    const emailInput = String(body.email || '').trim();
+    const passwordInput = String(body.password || '');
+    const rateKey = loginRateKey(req, emailInput);
+    if (isLoginRateLimited(rateKey)) {
+      return fail(
+        'Trop de tentatives de connexion échouées. Veuillez patienter quelques minutes avant de réessayer.',
+        429,
+      );
+    }
+    const user = await findUserByEmail(emailInput);
+    if (!user) {
+      recordLoginFailure(rateKey);
+      return fail(
+        'Adresse e-mail inconnue. Vérifiez votre adresse professionnelle.',
+        401,
+      );
+    }
+    if (!user.active) {
+      recordLoginFailure(rateKey);
+      return fail(
+        'Ce compte est désactivé. Contactez l’administrateur national.',
+        403,
+      );
+    }
+    if (!(await bcrypt.compare(passwordInput, user.passwordHash))) {
+      recordLoginFailure(rateKey);
+      return fail(
+        'Mot de passe incorrect. Vérifiez votre saisie ou cliquez sur « Mot de passe oublié ? ».',
+        401,
+      );
+    }
+    loginAttempts.delete(rateKey);
     if (process.env.REQUIRE_LOGIN_OTP !== 'false') {
       if (!mailConfigured())
         return fail(
@@ -356,10 +435,6 @@ async function handle(
     return changed.count === 1
       ? Response.json({ ok: true })
       : fail('Le compte a changé entre-temps. Réessayez.', 409);
-  }
-  if (path === 'logout' && method === 'POST') {
-    await clearSession();
-    return Response.json({ ok: true });
   }
   if (path === 'me')
     return Response.json({

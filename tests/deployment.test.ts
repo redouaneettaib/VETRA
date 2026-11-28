@@ -35,4 +35,67 @@ describe('Linux server deployment readiness', () => {
     expect(body.database).toBe('preview');
     expect(res.headers.get('cache-control')).toBe('no-store');
   });
+
+  it('tracks preview session version across logout and admin account switches', async () => {
+    const {
+      previewGetActiveUser,
+      previewSessionVersion,
+      previewSetActiveUser,
+    } = await import('../src/lib/preview-store');
+
+    const v1 = previewSetActiveUser('usr-chef-casa');
+    expect(previewSessionVersion()).toBe(v1);
+    expect(previewGetActiveUser()?.id).toBe('usr-chef-casa');
+
+    const v2 = previewSetActiveUser(null);
+    expect(v2).toBeGreaterThan(v1);
+    expect(previewGetActiveUser()).toBeNull();
+
+    const v3 = previewSetActiveUser('usr-admin');
+    expect(v3).toBeGreaterThan(v2);
+    expect(previewGetActiveUser()?.role).toBe('ADMIN_NATIONAL');
+
+    previewSetActiveUser(null);
+  });
+
+  it('distinguishes wrong password, unknown email, and disabled account on login', async () => {
+    const { NextRequest } = await import('next/server');
+    const { handlePreviewRoute } = await import('../src/lib/preview-api');
+    const { getPreviewStore } = await import('../src/lib/preview-store');
+
+    const req = new NextRequest('http://127.0.0.1:3000/api/login', {
+      method: 'POST',
+    });
+
+    const wrongPw = await handlePreviewRoute(req, 'POST', 'login', {
+      email: 'admin@vetra.local',
+      password: 'abc',
+    });
+    expect(wrongPw.status).toBe(401);
+    const wrongPwBody = await wrongPw.json();
+    expect(wrongPwBody.error).toContain('Mot de passe incorrect');
+
+    const unknownEmail = await handlePreviewRoute(req, 'POST', 'login', {
+      email: 'inconnu@onssa.gov.ma',
+      password: 'abc',
+    });
+    expect(unknownEmail.status).toBe(401);
+    const unknownEmailBody = await unknownEmail.json();
+    expect(unknownEmailBody.error).toContain('Adresse e-mail inconnue');
+
+    const store = getPreviewStore();
+    const target = store.users.find((u) => u.email === 'dr.casa@vetra.local')!;
+    target.active = false;
+    try {
+      const disabled = await handlePreviewRoute(req, 'POST', 'login', {
+        email: target.email,
+        password: 'abc',
+      });
+      expect(disabled.status).toBe(403);
+      const disabledBody = await disabled.json();
+      expect(disabledBody.error).toContain('désactivé');
+    } finally {
+      target.active = true;
+    }
+  });
 });
