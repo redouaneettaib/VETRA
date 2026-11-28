@@ -225,9 +225,12 @@ export default function CanevasTable({
     );
   }
 
+  const rubricGroups = tables[rubric] || [];
+  const showGroupHeading = rubricGroups.length > 1;
+
   return (
-    <div className="space-y-6">
-      {(tables[rubric] || []).map((group) => {
+    <div className="space-y-5">
+      {rubricGroups.map((group) => {
         const columns = Array.from(group.columns);
         const editableSet = new Set(Array.from(group.editableColumns));
         const totalCols = new Set(
@@ -285,8 +288,21 @@ export default function CanevasTable({
 
         return (
           <section key={group.title} className="vetra-table-card">
-            <div className="vetra-table-card-head">
-              <h3 className="vetra-table-card-title">{group.title}</h3>
+            <div
+              className={[
+                'vetra-table-card-head',
+                showGroupHeading ? '' : 'is-compact',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            >
+              {showGroupHeading ? (
+                <h3 className="vetra-table-card-title">{group.title}</h3>
+              ) : (
+                <span className="vetra-table-meta-label">
+                  Saisie mensuelle · chiffres entiers
+                </span>
+              )}
               <div className="vetra-table-meta">
                 {editableCount > 0 && (
                   <span className="tabular-nums">
@@ -300,7 +316,7 @@ export default function CanevasTable({
                 {formulaCount > 0 && (
                   <span className="vetra-table-auto-hint">
                     <Sigma size={13} aria-hidden="true" />
-                    <span>Totaux calculés automatiquement</span>
+                    <span>Totaux automatiques</span>
                   </span>
                 )}
               </div>
