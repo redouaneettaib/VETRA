@@ -69,6 +69,11 @@ import RegionalMap from './RegionalMap';
 import ReportNotifications from './ReportNotifications';
 import PeriodRibbon from './PeriodRibbon';
 import BrandHeader from './BrandHeader';
+import ReportValidationModal, {
+  type PendingWorkflowAction,
+  type ValidationSuccessState,
+  type WorkflowActionType,
+} from './ReportValidationModal';
 import {
   effectiveRubrics,
   reportCompletionPercent,
@@ -114,7 +119,11 @@ export default function Home() {
     [statusFilter, setStatusFilter] = useState('TOUS'),
     [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false),
-    [showOutline, setShowOutline] = useState(false);
+    [showOutline, setShowOutline] = useState(false),
+    [pendingWorkflow, setPendingWorkflow] =
+      useState<PendingWorkflowAction | null>(null),
+    [validationSuccess, setValidationSuccess] =
+      useState<ValidationSuccessState | null>(null);
   const tell = (s: string) => {
     setMessage(s);
     setTimeout(() => setMessage(''), 6000);
@@ -426,34 +435,74 @@ export default function Home() {
       setBusy(false);
     }
   }
-  async function action(id: string, act: string) {
-    let reason = '';
-    if (act === 'revoquer') {
-      reason = prompt('Motif obligatoire de révocation :') || '';
-      if (!reason.trim()) return;
-    } else if (
-      !confirm(
-        act === 'valider'
-          ? 'Valider définitivement le rapport complet ?'
-          : 'Soumettre le rapport mensuel complet ?',
-      )
-    )
+  function requestWorkflowAction(id: string, act: WorkflowActionType) {
+    if (act === 'soumettre' && nextSection) {
+      tell('Complétez d’abord la rubrique ' + nextSection);
       return;
+    }
+    const targetReport = reports.find((r) => r.id === id);
+    const targetServiceId = targetReport?.serviceId || service;
+    const targetService = org.services.find((s: Any) => s.id === targetServiceId);
+    const monthLabel = months[Math.max(0, month - 1)] || `Mois ${month}`;
+    setPendingWorkflow({
+      id,
+      act,
+      serviceName: targetService?.name || 'Service vétérinaire',
+      periodLabel: `${monthLabel} ${year}`,
+      rubricCount: act === 'soumettre' ? permittedSections.length : undefined,
+    });
+  }
+  async function executeWorkflowAction(reason: string) {
+    if (!pendingWorkflow) return;
+    const { id: initialId, act, serviceName, periodLabel } = pendingWorkflow;
+    setBusy(true);
     try {
+      let reportId = initialId;
       if (act === 'soumettre') {
         if (nextSection) {
           tell('Complétez d’abord la rubrique ' + nextSection);
+          setPendingWorkflow(null);
           return;
         }
-        const r = await save();
-        if (!r) return;
-        id = r.id;
+        const saved = await api('report', {
+          serviceId: service,
+          year,
+          month,
+          version: current?.updatedAt,
+          data: { ...values, __completed: completedSteps },
+        });
+        if (!saved?.id) return;
+        reportId = saved.id;
       }
-      await api('workflow', { id, action: act, reason });
+      await api('workflow', { id: reportId, action: act, reason });
       await reload();
-      tell('Rapport ' + act);
+      setPendingWorkflow(null);
+      if (act === 'soumettre' || act === 'valider') {
+        setValidationSuccess({
+          act,
+          reportId,
+          serviceName,
+          periodLabel,
+        });
+      } else {
+        tell('Rapport révoqué et renvoyé pour correction.');
+      }
     } catch (e: any) {
       tell(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function handleReturnHomeAfterValidation() {
+    setValidationSuccess(null);
+    setShowOutline(false);
+    setUnvalidatedOnly(false);
+    if (permittedSections.length > 0) {
+      setRubric(permittedSections[0]);
+    }
+    setTab(me?.user?.role === 'ADMIN_NATIONAL' ? 'admin' : 'dashboard');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }
   const download = (id: string, type: 'xlsx' | 'pdf') =>
@@ -1604,7 +1653,9 @@ export default function Home() {
                           type="button"
                           disabled={busy || !current?.id}
                           className="vetra-dock-btn is-submit"
-                          onClick={() => action(current?.id || '', 'soumettre')}
+                          onClick={() =>
+                            requestWorkflowAction(current?.id || '', 'soumettre')
+                          }
                         >
                           <Send size={15} aria-hidden="true" />
                           <span>Soumettre le rapport complet</span>
@@ -1919,7 +1970,9 @@ export default function Home() {
                               <button
                                 type="button"
                                 className="btn green"
-                                onClick={() => action(r.id, 'valider')}
+                                onClick={() =>
+                                  requestWorkflowAction(r.id, 'valider')
+                                }
                               >
                                 Valider
                               </button>
@@ -1931,7 +1984,9 @@ export default function Home() {
                             <button
                               type="button"
                               className="btn red"
-                              onClick={() => action(r.id, 'revoquer')}
+                              onClick={() =>
+                                requestWorkflowAction(r.id, 'revoquer')
+                              }
                             >
                               Révoquer
                             </button>
@@ -2545,6 +2600,15 @@ export default function Home() {
           </div>
         )}
       </main>
+      <ReportValidationModal
+        pending={pendingWorkflow}
+        success={validationSuccess}
+        submitting={busy}
+        onCancelPending={() => setPendingWorkflow(null)}
+        onConfirmPending={executeWorkflowAction}
+        onReturnHome={handleReturnHomeAfterValidation}
+        onDownload={download}
+      />
     </div>
   );
 }
