@@ -9,6 +9,8 @@ import {
   numericCells,
   readNumber,
   rowHeading,
+  standaloneCategoryRow,
+  subItemRow,
   tables,
 } from '@/lib/forms';
 
@@ -82,17 +84,53 @@ export default function CanevasTable({
     const rubricEntries = entries
       .map((entry, index) => ({ entry, index }))
       .filter(({ entry }) => entry.rubric === rubric);
+    const autoBlankRow =
+      rubric === 'II.C' && editable && rubricEntries.length === 0;
+    const displayedEntries: {
+      entry: Entry;
+      index: number;
+      isVirtualBlank?: boolean;
+    }[] = autoBlankRow
+      ? [
+          {
+            entry: { rubric, values: fields.map(() => '') },
+            index: entries.length,
+            isVirtualBlank: true,
+          },
+        ]
+      : rubricEntries;
 
     function edit(index: number, update?: Entry) {
-      setValues((old) => ({
-        ...old,
-        __tables:
-          index === entries.length && update
-            ? [...entries, update]
-            : entries.flatMap((entry, i) =>
-                i !== index ? [entry] : update ? [update] : [],
-              ),
-      }));
+      setValues((old) => {
+        const current: Entry[] = Array.isArray(old.__tables)
+          ? old.__tables
+          : [];
+        return {
+          ...old,
+          __tables:
+            index >= current.length && update
+              ? [...current, update]
+              : current.flatMap((entry, i) =>
+                  i !== index ? [entry] : update ? [update] : [],
+                ),
+        };
+      });
+    }
+
+    function addLine() {
+      setValues((old) => {
+        const current: Entry[] = Array.isArray(old.__tables)
+          ? old.__tables
+          : [];
+        const hasAnyForRubric = current.some((e) => e.rubric === rubric);
+        const blank = () => ({ rubric, values: fields.map(() => '') });
+        const toAppend =
+          rubric === 'II.C' && !hasAnyForRubric ? [blank(), blank()] : [blank()];
+        return {
+          ...old,
+          __tables: [...current, ...toAppend],
+        };
+      });
     }
 
     return (
@@ -106,16 +144,18 @@ export default function CanevasTable({
                 : 'ligne enregistrée'}
             </span>
             <span aria-hidden="true">·</span>
-            <span>Saisie libre structurée</span>
+            <span>
+              {autoBlankRow
+                ? 'Ligne prête à la saisie (laissez vide si aucun cas ce mois-ci)'
+                : 'Saisie libre structurée'}
+            </span>
           </div>
           {editable && (
             <button
               type="button"
               className="vetra-dynamic-add"
               disabled={entries.length >= 200}
-              onClick={() =>
-                edit(entries.length, { rubric, values: fields.map(() => '') })
-              }
+              onClick={addLine}
             >
               <Plus size={16} aria-hidden="true" />
               <span>Ajouter une ligne</span>
@@ -123,7 +163,7 @@ export default function CanevasTable({
           )}
         </div>
 
-        {rubricEntries.length === 0 && (
+        {displayedEntries.length === 0 && (
           <div className="vetra-dynamic-empty">
             <span className="vetra-dynamic-empty-icon" aria-hidden="true">
               <Inbox size={20} />
@@ -143,9 +183,7 @@ export default function CanevasTable({
                 type="button"
                 className="vetra-dynamic-add"
                 disabled={entries.length >= 200}
-                onClick={() =>
-                  edit(entries.length, { rubric, values: fields.map(() => '') })
-                }
+                onClick={addLine}
               >
                 <Plus size={16} aria-hidden="true" />
                 <span>Ajouter une première ligne</span>
@@ -154,13 +192,16 @@ export default function CanevasTable({
           </div>
         )}
 
-        {rubricEntries.map(({ entry, index }, displayIdx) => (
-          <fieldset key={index} className="vetra-dynamic-card">
+        {displayedEntries.map(({ entry, index, isVirtualBlank }, displayIdx) => (
+          <fieldset
+            key={isVirtualBlank ? 'virtual-blank' : index}
+            className="vetra-dynamic-card"
+          >
             <div className="vetra-dynamic-card-head">
               <legend className="vetra-dynamic-legend">
                 Déclaration #{displayIdx + 1}
               </legend>
-              {editable && (
+              {editable && !isVirtualBlank && (
                 <button
                   type="button"
                   className="vetra-dynamic-remove"
@@ -370,6 +411,8 @@ export default function CanevasTable({
                     const rowIsTotal = totalRowSet.has(row);
                     const rowIsGrand = grandTotalRowSet.has(row);
                     const rowIsSubtotal = rowIsTotal && !rowIsGrand;
+                    const rowIsStandaloneCat = standaloneCategoryRow(row);
+                    const rowIsSub = subItemRow(row);
                     const startsCategory =
                       isMultiCategoryTable &&
                       !rowIsTotal &&
@@ -380,7 +423,10 @@ export default function CanevasTable({
                         ? 'vetra-row-grand-total'
                         : rowIsSubtotal
                           ? 'vetra-row-subtotal'
-                          : 'vetra-row-entry',
+                          : rowIsStandaloneCat
+                            ? 'vetra-row-standalone-cat'
+                            : 'vetra-row-entry',
+                      rowIsSub ? 'vetra-row-subitem' : '',
                       startsCategory ? 'vetra-row-cat-start' : '',
                     ]
                       .filter(Boolean)

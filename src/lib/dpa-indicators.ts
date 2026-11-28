@@ -11,6 +11,7 @@ export type DpaIndicatorRow = {
 export type DpaEstablishmentRow = {
   label: string;
   isHeading?: boolean;
+  isTopLevel?: boolean;
   isTotal?: boolean;
   evaluations: number;
   inspections: number;
@@ -51,7 +52,7 @@ function kgToTonnesInt(kg: number): number {
 
 type EstablishmentSpec =
   | { heading: string }
-  | { label: string; rowsA: number[]; rowsB: number[] };
+  | { label: string; rowsA: number[]; rowsB: number[]; isTopLevel?: boolean };
 
 const ESTABLISHMENT_SPECS: EstablishmentSpec[] = [
   { heading: 'Viandes et produits à base de viandes' },
@@ -103,9 +104,20 @@ const ESTABLISHMENT_SPECS: EstablishmentSpec[] = [
     label: 'Ateliers de conditionnement du miel et autres produits de la ruche',
     rowsA: [148],
     rowsB: [350],
+    isTopLevel: true,
   },
-  { label: 'Unités d’aliments pour animaux', rowsA: [149], rowsB: [351] },
-  { label: 'Unités de sous-produits animaux', rowsA: [150], rowsB: [352] },
+  {
+    label: 'Unités d’aliments pour animaux',
+    rowsA: [149],
+    rowsB: [351],
+    isTopLevel: true,
+  },
+  {
+    label: 'Unités de sous-produits animaux',
+    rowsA: [150],
+    rowsB: [352],
+    isTopLevel: true,
+  },
   { heading: 'Établissements de restauration collective' },
   { label: 'Cuisines centrales', rowsA: [152], rowsB: [354] },
   { label: 'Traiteurs disposant d’une cuisine', rowsA: [323], rowsB: [355] },
@@ -711,6 +723,7 @@ export function computeDpaIndicators(
     }
     const row: DpaEstablishmentRow = {
       label: spec.label,
+      ...(spec.isTopLevel ? { isTopLevel: true } : {}),
       evaluations: sumCells(
         data,
         spec.rowsA.map((r) => 'B' + r),

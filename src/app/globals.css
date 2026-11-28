@@ -1961,6 +1961,27 @@ input:disabled {
   border-bottom: 1.5px solid #cddbe9;
 }
 
+.vetra-entry-table tbody tr.vetra-row-standalone-cat td {
+  background: #eaf1f8;
+  border-top: 1.5px solid #cddbe9;
+  border-bottom: 1.5px solid #cddbe9;
+}
+
+.vetra-entry-table tbody tr.vetra-row-standalone-cat td.is-text-col {
+  color: #102a43;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.vetra-entry-table tbody tr.vetra-row-standalone-cat .vetra-num-input {
+  background: #ffffff;
+}
+
+.vetra-entry-table tbody tr.vetra-row-subitem td.is-text-col {
+  padding-left: 1.75rem;
+}
+
 .vetra-entry-table tbody tr.vetra-row-cat-start td {
   border-top: 1.5px solid #d4e2ef;
 }

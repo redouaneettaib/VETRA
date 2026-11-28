@@ -6,6 +6,8 @@ import {
   labelAt,
   tables,
   rowHeading,
+  standaloneCategoryRow,
+  subItemRow,
   dynamicFields,
   formulas,
   numericCells,
@@ -268,6 +270,8 @@ function buildMainCanevasSheet(
         Array.from(group.editableColumns).every((c) =>
           Boolean(formulas[c + srcRow]),
         );
+      const isStandaloneCat = standaloneCategoryRow(srcRow);
+      const isSub = subItemRow(srcRow);
 
       cols.forEach((col, i) => {
         const srcAddr = col + srcRow;
@@ -277,10 +281,14 @@ function buildMainCanevasSheet(
           vertical: 'middle',
           wrapText: true,
           horizontal: editableSet.has(col) ? 'right' : 'left',
+          ...(isSub && i === 0 ? { indent: 1 } : {}),
         };
         if (isTotal) {
           cell.font = { bold: true };
           cell.fill = FILL.totalRow;
+        } else if (isStandaloneCat) {
+          cell.fill = FILL.subHeading;
+          if (i === 0) cell.font = { bold: true };
         }
 
         if (formulas[srcAddr]) {
@@ -317,7 +325,7 @@ function buildMainCanevasSheet(
         } else {
           cell.value = labelAt(srcAddr);
           if (!opts?.multiCat && i === 0) {
-            cell.font = { bold: isTotal || !labelAt(srcAddr).startsWith('−') };
+            cell.font = { bold: isTotal || isStandaloneCat || !isSub };
           }
         }
       });
@@ -633,11 +641,80 @@ function buildMainCanevasSheet(
   r += 1;
 
   addSectionTitle(labelAt('A294'));
-  renderMatrixTable('VI.B', 0, FILL.totalRow);
+  // Tableau officiel VI.B avec en-têtes fusionnés (Investigations analytiques / Cadre de réalisation du prélèvement / Taux de non-conformité)
+  const vibSuperRow = sheet.getRow(r);
+  vibSuperRow.height = 28;
+  const vibSubRow = sheet.getRow(r + 1);
+  vibSubRow.height = 34;
+
+  vibSuperRow.getCell(1).value = labelAt('A295');
+  sheet.mergeCells(r, 1, r + 1, 1);
+  vibSuperRow.getCell(2).value = labelAt('B295');
+  sheet.mergeCells(r, 2, r + 1, 2);
+  vibSuperRow.getCell(3).value = labelAt('C295');
+  sheet.mergeCells(r, 3, r, 5);
+  vibSuperRow.getCell(6).value = labelAt('F295');
+  sheet.mergeCells(r, 6, r, 10);
+  vibSuperRow.getCell(11).value = labelAt('K295');
+  sheet.mergeCells(r, 11, r, 13);
+
+  const vibCols = 'ABCDEFGHIJKLM';
+  for (let i = 0; i < vibCols.length; i++) {
+    const colNum = i + 1;
+    const sc = vibSuperRow.getCell(colNum);
+    sc.font = { bold: true, size: 10 };
+    sc.fill = FILL.totalRow;
+    sc.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    sc.border = THIN_BORDER;
+
+    const sub = vibSubRow.getCell(colNum);
+    if (i >= 2) sub.value = labelAt(vibCols[i] + '296');
+    sub.font = { bold: true, size: 9 };
+    sub.fill = FILL.totalRow;
+    sub.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    sub.border = THIN_BORDER;
+  }
+  r += 2;
+
+  const vibDataStart = r;
+  for (let srcRow = 297; srcRow <= 306; srcRow++) {
+    const excelRow = sheet.getRow(r);
+    const isTot = srcRow === 306;
+    for (let i = 0; i < vibCols.length; i++) {
+      const col = vibCols[i];
+      const addr = col + srcRow;
+      const cell = excelRow.getCell(i + 1);
+      cell.border = THIN_BORDER;
+      cell.alignment = {
+        vertical: 'middle',
+        wrapText: true,
+        horizontal: i === 0 ? 'left' : 'right',
+      };
+      if (isTot) {
+        cell.font = { bold: true };
+        cell.fill = FILL.totalRow;
+      }
+      if (i === 0) {
+        cell.value = labelAt(addr);
+        cell.font = { bold: isTot };
+      } else if (isTot && i <= 9) {
+        const colL = colLetter(i + 1);
+        const result = Math.round(calculate(addr, data) ?? 0);
+        cell.value = {
+          formula: `SUM(${colL}${vibDataStart}:${colL}${vibDataStart + 8})`,
+          result,
+        };
+        cell.numFmt = '#,##0';
+      } else if (numericCells.has(addr)) {
+        cell.value = intOrNull(data[addr]);
+        cell.numFmt = '#,##0';
+      }
+    }
+    r += 1;
+  }
   r += 1;
-  renderMatrixTable('VI.B', 1, FILL.totalRow);
-  r += 1;
-  renderMatrixTable('VI.B', 2, FILL.totalRow);
+  addSectionTitle(labelAt('A308'));
+  renderMatrixTable('VI.B', 3, FILL.totalRow);
 
   return sheet;
 }
@@ -772,10 +849,14 @@ function appendDpaIndicatorsSheet(
         vertical: 'middle',
         wrapText: true,
         horizontal: col === 1 ? 'left' : 'right',
+        ...(col === 1 && !est.isTotal && !est.isTopLevel ? { indent: 1 } : {}),
       };
       if (est.isTotal) {
         c.fill = FILL.totalRow;
         c.font = { bold: true };
+      } else if (est.isTopLevel) {
+        c.fill = FILL.tealSub;
+        c.font = { bold: true, color: { argb: 'FF0F172A' } };
       }
       if (col > 1) c.numFmt = '#,##0';
     }

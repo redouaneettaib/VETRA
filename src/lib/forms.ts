@@ -161,8 +161,14 @@ export const tables: Record<string, Table[]> = {
   ],
   'VI.B': [
     table(
-      'Investigations analytiques et cadre de réalisation du prélèvement',
-      'ABCDEFGHIJ',
+      'Investigations analytiques (valeur numérique)',
+      'ABCDE',
+      296,
+      range(297, 306),
+    ),
+    table(
+      'Cadre de réalisation du prélèvement',
+      'AFGHIJ',
       296,
       range(297, 306),
     ),
@@ -185,6 +191,12 @@ export const tables: Record<string, Table[]> = {
 const headings = new Set([
   93, 103, 126, 136, 142, 145, 151, 331, 338, 344, 347, 353,
 ]);
+const standaloneCategories = new Set([148, 149, 150, 350, 351, 352]);
+const subItems = new Set([
+  104, 105, 106, 107, 127, 128, 130, 131, 322, 132, 135, 134, 137, 138, 139,
+  140, 141, 143, 144, 146, 147, 152, 323, 332, 333, 334, 335, 336, 337, 339,
+  340, 341, 342, 343, 345, 346, 348, 349, 354, 355,
+]);
 const source = Object.assign({}, ...CANEVAS.map((row) => row.cells)) as Record<
   string,
   string | number
@@ -199,8 +211,15 @@ export const labelAt = (address: string) =>
 export const columnLabel = (group: Table, column: string) =>
   group.columnHeaders?.[column] ||
   labelAt(column + group.heading) ||
-  (group.heading === 296 && column === 'B' ? labelAt('B295') : 'Indicateur');
+  (group.heading === 296 && column === 'B'
+    ? labelAt('B295')
+    : group.heading === 296 && column === 'A'
+      ? labelAt('A295')
+      : 'Indicateur');
 export const rowHeading = (row: number) => headings.has(row);
+export const standaloneCategoryRow = (row: number) =>
+  standaloneCategories.has(row);
+export const subItemRow = (row: number) => subItems.has(row);
 export const numericCells = new Map<
   string,
   { rubric: string; label: string; percent: boolean; integer: boolean }
@@ -223,11 +242,7 @@ for (const [rubric, groups] of Object.entries(tables)) {
         const displayHeader = /^(?:[GH]76|[CD](?:199|247))$/.test(address)
           ? header.replace(/\(kg\)/i, '(unités)')
           : header;
-        const caption =
-          (rubric === 'VI.B' && group.heading !== 296) ||
-          (rubric === 'VI.B' && 'KLM'.includes(column))
-            ? group.title
-            : '';
+        const caption = rubric === 'VI.B' ? group.title : '';
         const label = [rowLabel, caption, displayHeader]
           .filter(Boolean)
           .join(' — ');

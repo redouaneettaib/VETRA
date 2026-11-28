@@ -1511,7 +1511,7 @@ export default function Home() {
                                 className="vetra-active-rubric-dash"
                                 aria-hidden="true"
                               >
-                                —
+                                ·
                               </span>
                               <span>{activeRubricTitle}</span>
                             </h2>

@@ -1078,10 +1078,21 @@ export default function Reporting({
                             <tr
                               key={idx}
                               className={
-                                est.isTotal ? 'font-semibold bg-slate-50' : ''
+                                est.isTotal
+                                  ? 'font-semibold bg-slate-50'
+                                  : est.isTopLevel
+                                    ? 'bg-teal/10 font-semibold'
+                                    : ''
                               }
                             >
-                              <th scope="row">{est.label}</th>
+                              <th
+                                scope="row"
+                                className={
+                                  est.isTotal || est.isTopLevel ? '' : 'pl-6'
+                                }
+                              >
+                                {est.label}
+                              </th>
                               <td className="text-right tabular-nums">
                                 {format(est.evaluations)}
                               </td>

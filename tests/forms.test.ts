@@ -6,6 +6,7 @@ import {
   enabledRubrics,
   labelAt,
   numericCells,
+  standaloneCategoryRow,
   tables,
 } from '../src/lib/forms';
 import {
@@ -47,15 +48,29 @@ describe('Nouveau canevas officiel et exports e-Reporting', () => {
     expect(labelAt('A88')).toBe('Nombre de PV dressés');
     expect(numericCells.has('B89')).toBe(false);
     expect(tables['I.B.2']).toHaveLength(1);
-    expect(labelAt('A107')).toBe('− Autres (à préciser)');
+    expect(labelAt('A107')).toBe('Autres (à préciser)');
     expect(labelAt('H296')).toBe('Plan de maîtrise sanitaire');
     expect(labelAt('J296')).toBe('Autres');
     expect(labelAt('A305')).toBe('Autres');
 
-    // II.A : 22 lignes exactes (pas de découpe VL 129 ni Plats cuisinés 133), 5 colonnes B..F
+    // VI.B séparé : Investigations analytiques / Cadre de réalisation du prélèvement / Taux de non-conformité (par produit & global)
+    expect(tables['VI.B']).toHaveLength(4);
+    expect(tables['VI.B'][0].title).toBe(
+      'Investigations analytiques (valeur numérique)',
+    );
+    expect(tables['VI.B'][1].title).toBe('Cadre de réalisation du prélèvement');
+
+    // II.A : 22 lignes exactes (pas de découpe VL 129 ni Plats cuisinés 133), 5 colonnes B..F, sans tirets
     expect(numericCells.has('B129')).toBe(false);
     expect(numericCells.has('B133')).toBe(false);
-    expect(labelAt('A128')).toBe('− Atelier de découpe');
+    expect(labelAt('A128')).toBe('Atelier de découpe');
+    expect(standaloneCategoryRow(148)).toBe(true);
+    expect(standaloneCategoryRow(149)).toBe(true);
+    expect(standaloneCategoryRow(150)).toBe(true);
+    expect(standaloneCategoryRow(350)).toBe(true);
+    expect(standaloneCategoryRow(351)).toBe(true);
+    expect(standaloneCategoryRow(352)).toBe(true);
+    expect(standaloneCategoryRow(146)).toBe(false);
     const iiaRows = tables['II.A'][0].rows;
     expect(iiaRows.indexOf(322)).toBe(iiaRows.indexOf(131) + 1);
     expect(iiaRows.indexOf(135)).toBeLessThan(iiaRows.indexOf(134));
@@ -211,10 +226,11 @@ describe('Nouveau canevas officiel et exports e-Reporting', () => {
       expect(title[0]).toBe(title[0].toLocaleUpperCase('fr-FR'));
     }
     for (const text of allTexts) {
-      if (/^[*\-−]/.test(text)) {
-        const afterBullet = text.replace(/^[*\-−\s]+/, '');
-        if (afterBullet) {
-          expect(afterBullet[0]).toBe(afterBullet[0].toLocaleUpperCase('fr-FR'));
+      expect(text.startsWith('− ')).toBe(false);
+      if (/^\*/.test(text)) {
+        const afterStar = text.replace(/^[*\s]+/, '');
+        if (afterStar) {
+          expect(afterStar[0]).toBe(afterStar[0].toLocaleUpperCase('fr-FR'));
         }
       } else {
         expect(text[0]).toBe(text[0].toLocaleUpperCase('fr-FR'));
@@ -313,14 +329,21 @@ describe('Nouveau canevas officiel et exports e-Reporting', () => {
     }
     expect(all).toContain('Nombre total de sorties de contrôle *');
     expect(all).toContain('Nombre de visites');
-    expect(all).toContain('− Ateliers de boucheries');
-    expect(all).toContain("− Traiteurs disposant d'une cuisine");
+    expect(all).toContain('Ateliers de boucheries');
+    expect(all).toContain("Traiteurs disposant d'une cuisine");
     expect(all).toContain("Nombre d'agréments / autorisations");
+    expect(all).toContain('Investigations analytiques (valeur numérique)');
+    expect(all).toContain('Cadre de réalisation du prélèvement');
     expect(all).toContain('Casablanca');
     expect(all).toContain('Médiouna');
     expect(all).toContain('Action');
-    expect(all).not.toContain('− Plats cuisinés');
-    expect(all).not.toContain('− Atelier de découpe VL');
+    const colA: string[] = [];
+    sheet.eachRow((row) => {
+      const v = row.getCell(1).value;
+      if (v !== null && v !== undefined) colA.push(String(v));
+    });
+    expect(colA).not.toContain('Plats cuisinés');
+    expect(all).not.toContain('Atelier de découpe VL');
     // Aucune feuille supplémentaire "TIAC complémentaires"
     expect(wb.getWorksheet('TIAC complémentaires')).toBeUndefined();
     // Feuille 2 "Indicateurs DPA" présente et renseignée
