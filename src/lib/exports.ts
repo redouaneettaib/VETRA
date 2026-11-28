@@ -460,16 +460,7 @@ function buildMainCanevasSheet(
   // I.B.2
   addSectionTitle(labelAt('A80'));
   renderMatrixTable('I.B.2', 0, FILL.greyHead);
-  // Ligne PV adressés au parquet (alimente Indicateurs DPA)
-  const parquetRow = sheet.getRow(r);
-  parquetRow.getCell(1).value = labelAt('A89');
-  parquetRow.getCell(1).font = { bold: true };
-  parquetRow.getCell(1).border = THIN_BORDER;
-  parquetRow.getCell(2).value = intOrNull(data['B89']);
-  parquetRow.getCell(2).numFmt = '#,##0';
-  parquetRow.getCell(2).alignment = { horizontal: 'right', vertical: 'middle' };
-  parquetRow.getCell(2).border = THIN_BORDER;
-  r += 2;
+  r += 1;
 
   // === I.C : Restauration collective ===
   addSectionTitle(labelAt('A90'));

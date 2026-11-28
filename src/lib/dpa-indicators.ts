@@ -440,7 +440,7 @@ export function computeDpaIndicators(
       section: 'Marché local — Points de vente',
       subsection: 'Nombre de PV',
       label: 'Nombre de PV d’infraction adressés au parquet',
-      value: val(data, 'B89'),
+      value: val(data, 'H82'),
     },
 
     // Contrôles à l'exportation

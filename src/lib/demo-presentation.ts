@@ -599,7 +599,6 @@ export function buildProvincialDemoReportData(
     data.B82 = ((s + month) % 4) + 1;
     data.C82 = (s + month) % 3;
     data.D82 = (s + month + 1) % 3;
-    data.B89 = ((s + month) % 3) + 1;
   }
 
   if (done.has('I.C.1')) {

@@ -44,6 +44,9 @@ describe('Nouveau canevas officiel et exports e-Reporting', () => {
     expect(labelAt('C67')).toBe('Nombre total de sorties de contrôle *');
     expect(labelAt('E67')).toBe('Nombre de visites');
     expect(labelAt('D78')).toBe('Autres');
+    expect(labelAt('A88')).toBe('Nombre de PV dressés');
+    expect(numericCells.has('B89')).toBe(false);
+    expect(tables['I.B.2']).toHaveLength(1);
     expect(labelAt('A107')).toBe('− Autres (à préciser)');
     expect(labelAt('H296')).toBe('Plan de maîtrise sanitaire');
     expect(labelAt('J296')).toBe('Autres');
@@ -68,7 +71,6 @@ describe('Nouveau canevas officiel et exports e-Reporting', () => {
       'B34',
       'C68',
       'G69',
-      'B89',
       'B148',
       'C148',
       'D148',
@@ -242,7 +244,8 @@ describe('Nouveau canevas officiel et exports e-Reporting', () => {
       C9: 3,
       C68: 14,
       E68: 9,
-      B89: 5,
+      B82: 3,
+      C82: 2,
       B152: 4,
       C152: 6,
       B322: 2,
