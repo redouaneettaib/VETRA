@@ -561,6 +561,15 @@ video {
 .visible {
   visibility: visible;
 }
+.fixed {
+  position: fixed;
+}
+.inset-0 {
+  inset: 0px;
+}
+.z-50 {
+  z-index: 50;
+}
 .-mt-0\.5 {
   margin-top: -0.125rem;
 }
@@ -636,6 +645,9 @@ video {
 .hidden {
   display: none;
 }
+.aspect-\[16\/7\] {
+  aspect-ratio: 16/7;
+}
 .h-2 {
   height: 0.5rem;
 }
@@ -665,6 +677,12 @@ video {
 }
 .max-h-\[52vh\] {
   max-height: 52vh;
+}
+.max-h-\[90vh\] {
+  max-height: 90vh;
+}
+.max-h-full {
+  max-height: 100%;
 }
 .min-h-screen {
   min-height: 100vh;
@@ -698,6 +716,9 @@ video {
 }
 .max-w-3xl {
   max-width: 48rem;
+}
+.max-w-full {
+  max-width: 100%;
 }
 .max-w-md {
   max-width: 28rem;
@@ -880,6 +901,9 @@ video {
 .border {
   border-width: 1px;
 }
+.border-2 {
+  border-width: 2px;
+}
 .border-b {
   border-bottom-width: 1px;
 }
@@ -921,6 +945,10 @@ video {
   --tw-border-opacity: 1;
   border-color: rgb(203 213 225 / var(--tw-border-opacity, 1));
 }
+.border-teal {
+  --tw-border-opacity: 1;
+  border-color: rgb(17 129 109 / var(--tw-border-opacity, 1));
+}
 .border-teal\/30 {
   border-color: rgb(17 129 109 / 0.3);
 }
@@ -954,6 +982,10 @@ video {
 .bg-amber-600 {
   --tw-bg-opacity: 1;
   background-color: rgb(217 119 6 / var(--tw-bg-opacity, 1));
+}
+.bg-emerald-100 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(209 250 229 / var(--tw-bg-opacity, 1));
 }
 .bg-emerald-50 {
   --tw-bg-opacity: 1;
@@ -994,6 +1026,9 @@ video {
 .bg-slate-50\/70 {
   background-color: rgb(248 250 252 / 0.7);
 }
+.bg-slate-950\/60 {
+  background-color: rgb(2 6 23 / 0.6);
+}
 .bg-teal {
   --tw-bg-opacity: 1;
   background-color: rgb(17 129 109 / var(--tw-bg-opacity, 1));
@@ -1011,8 +1046,15 @@ video {
 .bg-white\/90 {
   background-color: rgb(255 255 255 / 0.9);
 }
+.object-contain {
+  -o-object-fit: contain;
+     object-fit: contain;
+}
 .p-1 {
   padding: 0.25rem;
+}
+.p-1\.5 {
+  padding: 0.375rem;
 }
 .p-2 {
   padding: 0.5rem;
@@ -1020,8 +1062,14 @@ video {
 .p-3 {
   padding: 0.75rem;
 }
+.p-3\.5 {
+  padding: 0.875rem;
+}
 .p-4 {
   padding: 1rem;
+}
+.p-5 {
+  padding: 1.25rem;
 }
 .p-8 {
   padding: 2rem;
@@ -1321,10 +1369,23 @@ video {
 .no-underline {
   text-decoration-line: none;
 }
+.shadow-2xl {
+  --tw-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  --tw-shadow-colored: 0 25px 50px -12px var(--tw-shadow-color);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
 .shadow-sm {
   --tw-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --tw-shadow-colored: 0 1px 2px 0 var(--tw-shadow-color);
   box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+.ring-2 {
+  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+}
+.ring-teal\/20 {
+  --tw-ring-color: rgb(17 129 109 / 0.2);
 }
 .blur {
   --tw-blur: blur(8px);
@@ -1332,6 +1393,11 @@ video {
 }
 .filter {
   filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}
+.transition-all {
+  transition-property: all;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
 }
 .transition-colors {
   transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
@@ -4383,6 +4449,10 @@ input:disabled {
   color: #64748b;
 }
 
+.hover\:border-navy\/40:hover {
+  border-color: rgb(18 52 81 / 0.4);
+}
+
 .hover\:border-teal:hover {
   --tw-border-opacity: 1;
   border-color: rgb(17 129 109 / var(--tw-border-opacity, 1));
@@ -4405,6 +4475,11 @@ input:disabled {
   background-color: rgb(6 95 70 / var(--tw-bg-opacity, 1));
 }
 
+.hover\:bg-slate-100:hover {
+  --tw-bg-opacity: 1;
+  background-color: rgb(241 245 249 / var(--tw-bg-opacity, 1));
+}
+
 .hover\:bg-slate-50:hover {
   --tw-bg-opacity: 1;
   background-color: rgb(248 250 252 / var(--tw-bg-opacity, 1));
@@ -4421,6 +4496,11 @@ input:disabled {
 .hover\:text-navy:hover {
   --tw-text-opacity: 1;
   color: rgb(18 52 81 / var(--tw-text-opacity, 1));
+}
+
+.hover\:text-white:hover {
+  --tw-text-opacity: 1;
+  color: rgb(255 255 255 / var(--tw-text-opacity, 1));
 }
 
 .hover\:underline:hover {
@@ -4447,6 +4527,10 @@ input:disabled {
 
   .sm\:items-center {
     align-items: center;
+  }
+
+  .sm\:p-6 {
+    padding: 1.5rem;
   }
 
   .sm\:text-right {

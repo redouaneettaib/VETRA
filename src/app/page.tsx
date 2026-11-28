@@ -476,7 +476,7 @@ export default function Home() {
   return (
     <div className="min-h-screen md:flex">
       <aside className="bg-navy text-white md:w-64 md:min-h-screen p-4 shrink-0">
-        <BrandHeader compact />
+        <BrandHeader />
         <p className="text-sm text-slate-300 mt-4 mb-7">
           <strong className="text-white font-semibold">e-Reporting</strong>
           <br />

@@ -173,7 +173,7 @@ export default function LoginScreen({
       <div className="vetra-cover-photo" aria-hidden="true">
         <div className="vetra-cover-mirror">
           <img
-            src="/inspection-onssa-ereporting.webp"
+            src="/inspection-onssa-ereporting.webp?v=2"
             width="1600"
             height="900"
             alt=""
@@ -182,7 +182,7 @@ export default function LoginScreen({
         </div>
         <div className="vetra-cover-frame">
           <img
-            src="/inspection-onssa-ereporting.webp"
+            src="/inspection-onssa-ereporting.webp?v=2"
             width="1600"
             height="900"
             fetchPriority="high"
