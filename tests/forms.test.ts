@@ -6,7 +6,9 @@ import {
   enabledRubrics,
   labelAt,
   numericCells,
+  rowHeading,
   standaloneCategoryRow,
+  subGroupRow,
   tables,
 } from '../src/lib/forms';
 import {
@@ -52,6 +54,20 @@ describe('Nouveau canevas officiel et exports e-Reporting', () => {
     expect(labelAt('H296')).toBe('Plan de maîtrise sanitaire');
     expect(labelAt('J296')).toBe('Autres');
     expect(labelAt('A305')).toBe('Autres');
+
+    // I.C.1 : "Autres" est un sous-groupe interne à la restauration sociale, et "Établissements de RC à caractère commercial" (109) est une ligne de saisie sommée dans 110
+    expect(rowHeading(93)).toBe(true);
+    expect(rowHeading(103)).toBe(false);
+    expect(subGroupRow(103)).toBe(true);
+    expect(numericCells.has('B109')).toBe(true);
+    expect(numericCells.has('C109')).toBe(true);
+    expect(numericCells.has('D109')).toBe(true);
+    expect(
+      calculate('B108', { B94: 16, B95: 12, B104: 3, B109: 10 }),
+    ).toBe(31);
+    expect(
+      calculate('B110', { B94: 16, B95: 12, B104: 3, B109: 10 }),
+    ).toBe(41);
 
     // VI.B séparé : Investigations analytiques / Cadre de réalisation du prélèvement / Taux de non-conformité (par produit & global)
     expect(tables['VI.B']).toHaveLength(4);
@@ -346,10 +362,23 @@ describe('Nouveau canevas officiel et exports e-Reporting', () => {
     expect(all).not.toContain('Atelier de découpe VL');
     // Aucune feuille supplémentaire "TIAC complémentaires"
     expect(wb.getWorksheet('TIAC complémentaires')).toBeUndefined();
-    // Feuille 2 "Indicateurs DPA" présente et renseignée
-    const dpaSheet = wb.getWorksheet('Indicateurs DPA');
+    // Feuille 2 "Indicateurs DPA" fidèle au modèle officiel (en-têtes fusionnés verticaux, bordures rouges, tableau établissements, bandeau jaune TIAC)
+    const dpaSheet = wb.getWorksheet('Indicateurs DPA')!;
     expect(dpaSheet).toBeDefined();
-    expect(dpaSheet!.rowCount).toBeGreaterThan(50);
+    expect(dpaSheet.getCell('D2').value).toBe(
+      'Indicateur du contrôle sanitaire',
+    );
+    expect(dpaSheet.getCell('E2').value).toBe('Mois');
+    expect(dpaSheet.getCell('A3').value).toBe('Marché local');
+    expect(dpaSheet.getCell('A3').alignment?.textRotation).toBe(90);
+    expect(dpaSheet.getCell('A37').value).toBe("Contrôles à l'export");
+    expect(dpaSheet.getCell('A46').value).toBe("Contrôles à l'importation");
+    expect(dpaSheet.getCell('A57').value).toBe(
+      'Plans de contrôle et de surveillance des PAOA et ALA',
+    );
+    expect((dpaSheet.getCell('E7').value as any)?.formula).toBe('SUM(E3:E6)');
+    expect((dpaSheet.getCell('E73').value as any)?.formula).toBe('E71+E72');
+    expect(dpaSheet.rowCount).toBeGreaterThan(100);
   });
 
   it('génère un PDF avec les deux logos et les caractères accentués', async () => {

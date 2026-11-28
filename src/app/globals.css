@@ -1978,8 +1978,34 @@ input:disabled {
   background: #ffffff;
 }
 
+.vetra-entry-table tbody tr.vetra-row-subgroup td {
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 0.55rem 0.9rem 0.4rem 1.75rem;
+  border-top: 1px dashed #d8e3ee;
+  border-bottom: 1px solid #eef2f7;
+}
+
 .vetra-entry-table tbody tr.vetra-row-subitem td.is-text-col {
   padding-left: 1.75rem;
+}
+
+.vetra-entry-table tbody tr.vetra-row-subitem-deep td.is-text-col {
+  padding-left: 2.65rem;
+}
+
+.vetra-entry-table tbody tr.vetra-row-featured-entry td {
+  border-top: 1.5px solid #cddbe9;
+  background: #ffffff;
+}
+
+.vetra-entry-table tbody tr.vetra-row-featured-entry td.is-text-col {
+  font-weight: 700;
+  color: #0c2a42;
 }
 
 .vetra-entry-table tbody tr.vetra-row-cat-start td {

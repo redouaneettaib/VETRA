@@ -189,14 +189,17 @@ export const tables: Record<string, Table[]> = {
 };
 
 const headings = new Set([
-  93, 103, 126, 136, 142, 145, 151, 331, 338, 344, 347, 353,
+  93, 126, 136, 142, 145, 151, 331, 338, 344, 347, 353,
 ]);
+const subGroupHeadings = new Set([103]);
 const standaloneCategories = new Set([148, 149, 150, 350, 351, 352]);
 const subItems = new Set([
-  104, 105, 106, 107, 127, 128, 130, 131, 322, 132, 135, 134, 137, 138, 139,
-  140, 141, 143, 144, 146, 147, 152, 323, 332, 333, 334, 335, 336, 337, 339,
-  340, 341, 342, 343, 345, 346, 348, 349, 354, 355,
+  94, 95, 96, 97, 98, 99, 100, 101, 102, 104, 105, 106, 107, 127, 128, 130,
+  131, 322, 132, 135, 134, 137, 138, 139, 140, 141, 143, 144, 146, 147, 152,
+  323, 332, 333, 334, 335, 336, 337, 339, 340, 341, 342, 343, 345, 346, 348,
+  349, 354, 355,
 ]);
+const deepSubItems = new Set([104, 105, 106, 107]);
 const source = Object.assign({}, ...CANEVAS.map((row) => row.cells)) as Record<
   string,
   string | number
@@ -217,9 +220,11 @@ export const columnLabel = (group: Table, column: string) =>
       ? labelAt('A295')
       : 'Indicateur');
 export const rowHeading = (row: number) => headings.has(row);
+export const subGroupRow = (row: number) => subGroupHeadings.has(row);
 export const standaloneCategoryRow = (row: number) =>
   standaloneCategories.has(row);
 export const subItemRow = (row: number) => subItems.has(row);
+export const deepSubItemRow = (row: number) => deepSubItems.has(row);
 export const numericCells = new Map<
   string,
   { rubric: string; label: string; percent: boolean; integer: boolean }
@@ -231,7 +236,7 @@ export const calculatedCells = new Map<
 for (const [rubric, groups] of Object.entries(tables)) {
   for (const group of groups) {
     for (const row of group.rows) {
-      if (rowHeading(row)) continue;
+      if (rowHeading(row) || subGroupRow(row)) continue;
       const rowLabel = Array.from(group.columns)
         .map((c) => labelAt(c + row))
         .filter(Boolean)

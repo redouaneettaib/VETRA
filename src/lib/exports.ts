@@ -3,10 +3,12 @@ import { RUBRICS, rubricParentTitles } from './canevas';
 import {
   calculate,
   columnLabel,
+  deepSubItemRow,
   labelAt,
   tables,
   rowHeading,
   standaloneCategoryRow,
+  subGroupRow,
   subItemRow,
   dynamicFields,
   formulas,
@@ -265,6 +267,23 @@ function buildMainCanevasSheet(
         continue;
       }
 
+      if (subGroupRow(srcRow)) {
+        // Sous-groupe interne (ex: « Autres » dans la restauration sociale) : fond blanc, non fusionné comme catégorie séparée
+        excelRow.getCell(1).value = labelAt('A' + srcRow);
+        excelRow.getCell(1).font = { bold: true, underline: true, size: 10 };
+        excelRow.getCell(1).alignment = {
+          vertical: 'middle',
+          horizontal: 'left',
+          indent: 1,
+          wrapText: true,
+        };
+        for (let c = 1; c <= cols.length; c++) {
+          excelRow.getCell(c).border = THIN_BORDER;
+        }
+        r += 1;
+        continue;
+      }
+
       const isTotal =
         Array.from(group.editableColumns).length > 0 &&
         Array.from(group.editableColumns).every((c) =>
@@ -272,6 +291,7 @@ function buildMainCanevasSheet(
         );
       const isStandaloneCat = standaloneCategoryRow(srcRow);
       const isSub = subItemRow(srcRow);
+      const isDeepSub = deepSubItemRow(srcRow);
 
       cols.forEach((col, i) => {
         const srcAddr = col + srcRow;
@@ -281,7 +301,11 @@ function buildMainCanevasSheet(
           vertical: 'middle',
           wrapText: true,
           horizontal: editableSet.has(col) ? 'right' : 'left',
-          ...(isSub && i === 0 ? { indent: 1 } : {}),
+          ...(i === 0 && isDeepSub
+            ? { indent: 2 }
+            : i === 0 && isSub
+              ? { indent: 1 }
+              : {}),
         };
         if (isTotal) {
           cell.font = { bold: true };
@@ -728,74 +752,197 @@ function appendDpaIndicatorsSheet(
 ) {
   const summary = computeDpaIndicators(data, details);
   const ws = workbook.addWorksheet('Indicateurs DPA');
+
+  const RED_BORDER: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FFC00000' } },
+    left: { style: 'thin', color: { argb: 'FFC00000' } },
+    bottom: { style: 'thin', color: { argb: 'FFC00000' } },
+    right: { style: 'thin', color: { argb: 'FFC00000' } },
+  };
+  const BLACK_BORDER: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FF000000' } },
+    left: { style: 'thin', color: { argb: 'FF000000' } },
+    bottom: { style: 'thin', color: { argb: 'FF000000' } },
+    right: { style: 'thin', color: { argb: 'FF000000' } },
+  };
+  const TOTAL_BLACK_BORDER: Partial<ExcelJS.Borders> = {
+    top: { style: 'medium', color: { argb: 'FF000000' } },
+    left: { style: 'thin', color: { argb: 'FF000000' } },
+    bottom: { style: 'medium', color: { argb: 'FF000000' } },
+    right: { style: 'thin', color: { argb: 'FF000000' } },
+  };
+  const GRAY_CAT_FILL: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFD9D9D9' },
+  };
+  const YELLOW_TIAC_FILL: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFFFD966' },
+  };
+
   ws.columns = [
-    { width: 34 },
-    { width: 34 },
-    { width: 52 },
-    { width: 16 },
-    { width: 16 },
-    { width: 16 },
-    { width: 16 },
-    { width: 18 },
-    { width: 22 },
+    { width: 8 }, // A : Marché local (vertical) / début Type d'établissement
+    { width: 16 }, // B : Contrôles PAOA (vertical) / fin Type d'établissement
+    { width: 28 }, // C : Sous-catégorie / Nombre d'évaluations *
+    { width: 44 }, // D : Indicateur du contrôle sanitaire / Nombre d'inspections **
+    { width: 18 }, // E : Mois / Nombre de suspensions
+    { width: 16 }, // F : Nombre de retraits
+    { width: 18 }, // G : Nombre de rétablissements
+    { width: 20 }, // H : Nombre d'agréments / autorisations
+    { width: 22 }, // I : Nombre d'évaluations en vue d'agrément / autorisation
+    { width: 20 }, // J : Nombre d'évaluations de suivi
   ];
 
-  const titleRow = ws.addRow([
-    `Indicateurs DPA — ${monthName.charAt(0).toLocaleUpperCase('fr-FR') + monthName.slice(1)} ${year}`,
-  ]);
-  titleRow.font = { bold: true, size: 13, color: { argb: 'FF0F172A' } };
-  ws.mergeCells(titleRow.number, 1, titleRow.number, 9);
-  ws.addRow([]);
+  // Ligne 1 : période discrète au-dessus du tableau
+  const periodCap =
+    monthName.charAt(0).toLocaleUpperCase('fr-FR') + monthName.slice(1);
+  ws.getRow(1).height = 18;
+  const periodCell = ws.getCell('E1');
+  periodCell.value = `${periodCap} ${year}`;
+  periodCell.font = { italic: true, size: 9, color: { argb: 'FF475569' } };
+  periodCell.alignment = { horizontal: 'center', vertical: 'middle' };
 
-  // Tableau 1 : Indicateurs du contrôle sanitaire
-  const h1 = ws.addRow([
-    'Volet',
-    'Sous-catégorie',
-    'Indicateur du contrôle sanitaire',
-    'Mois',
-  ]);
-  h1.height = 26;
-  for (let col = 1; col <= 4; col++) {
-    const c = h1.getCell(col);
-    c.fill = FILL.tealHead;
-    c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    c.alignment = { vertical: 'middle', wrapText: true };
-    c.border = LIGHT_BORDER;
+  // === PARTIE 1 : TABLEAU DES INDICATEURS DU CONTRÔLE SANITAIRE (BORDURES ROUGES) ===
+  const headRow = ws.getRow(2);
+  headRow.height = 24;
+  headRow.getCell(4).value = 'Indicateur du contrôle sanitaire';
+  headRow.getCell(5).value = 'Mois';
+  for (const col of [4, 5]) {
+    const c = headRow.getCell(col);
+    c.font = { bold: true, size: 10, color: { argb: 'FF000000' } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = RED_BORDER;
   }
 
-  for (const item of summary.indicators) {
-    const r = ws.addRow([
-      item.section,
-      item.subsection,
-      item.label,
-      Math.round(item.value),
-    ]);
-    for (let col = 1; col <= 4; col++) {
-      const c = r.getCell(col);
-      c.border = LIGHT_BORDER;
-      c.alignment = {
-        vertical: 'middle',
-        wrapText: true,
-        horizontal: col === 4 ? 'right' : 'left',
-      };
-      if (item.isTotal) {
-        c.fill = FILL.totalRow;
-        c.font = { bold: true };
+  // Formules Excel exactes sur les lignes de total de la partie 1 (indices 0..70 -> lignes 3..73)
+  const indicatorFormulas: Record<number, string> = {
+    7: 'SUM(E3:E6)',
+    12: 'SUM(E8:E11)',
+    15: 'SUM(E13:E14)',
+    19: 'SUM(E17:E18)',
+    40: 'SUM(E37:E39)',
+    49: 'SUM(E46:E48)',
+    71: 'E57+E58+E59+E60+E64+E65+E68+E70',
+    72: 'E61+E62+E63+E66+E67+E69',
+    73: 'E71+E72',
+  };
+
+  summary.indicators.forEach((item, idx) => {
+    const rowNum = 3 + idx;
+    const row = ws.getRow(rowNum);
+    row.height = item.label.length > 48 ? 28 : 19;
+
+    for (let col = 1; col <= 5; col++) {
+      row.getCell(col).border = RED_BORDER;
+    }
+
+    const labelCell = row.getCell(4);
+    labelCell.value = item.label;
+    labelCell.font = {
+      bold: true,
+      size: 9.5,
+      color: { argb: 'FF000000' },
+    };
+    labelCell.alignment = {
+      vertical: 'middle',
+      horizontal: 'left',
+      wrapText: true,
+    };
+
+    const valCell = row.getCell(5);
+    const rounded = Math.round(item.value);
+    const f = indicatorFormulas[rowNum];
+    valCell.value = f ? { formula: f, result: rounded } : rounded;
+    valCell.numFmt = '#,##0';
+    valCell.font = {
+      bold: Boolean(item.isTotal),
+      size: 10,
+      color: { argb: 'FF000000' },
+    };
+    valCell.alignment = { vertical: 'middle', horizontal: 'center' };
+  });
+
+  // Cellules fusionnées verticales (colonnes A et B) — identiques au modèle officiel
+  const verticalBlocks: [number, number, number, number, string, number][] = [
+    [3, 1, 36, 1, 'Marché local', 90],
+    [
+      3,
+      2,
+      25,
+      2,
+      'Contrôles des PAOA au niveau du marché local (établissement de production, entrepôts…)',
+      90,
+    ],
+    [26, 2, 36, 2, 'Contrôles des PAOA au niveau des points de vente', 90],
+    [37, 1, 45, 2, "Contrôles à l'export", 90],
+    [46, 1, 56, 2, "Contrôles à l'importation", 90],
+    [
+      57,
+      1,
+      73,
+      3,
+      'Plans de contrôle et de surveillance des PAOA et ALA',
+      0,
+    ],
+  ];
+
+  for (const [r1, c1, r2, c2, text, rotation] of verticalBlocks) {
+    ws.mergeCells(r1, c1, r2, c2);
+    const cell = ws.getRow(r1).getCell(c1);
+    cell.value = text;
+    cell.font = { bold: true, size: 10, color: { argb: 'FF000000' } };
+    cell.alignment = {
+      horizontal: 'center',
+      vertical: 'middle',
+      wrapText: true,
+      ...(rotation ? { textRotation: rotation } : {}),
+    };
+    for (let rr = r1; rr <= r2; rr++) {
+      for (let cc = c1; cc <= c2; cc++) {
+        ws.getRow(rr).getCell(cc).border = RED_BORDER;
       }
-      if (col === 4) c.numFmt = '#,##0';
     }
   }
 
-  ws.addRow([]);
+  // Cellules fusionnées horizontales de sous-catégories (colonne C) — identiques au modèle officiel
+  const subCatBlocks: [number, number, string][] = [
+    [
+      3,
+      12,
+      'Quantités contrôlées des PAOA au niveau du marché local (établissement de production, entrepôts…)',
+    ],
+    [13, 16, 'Nombre de sorties de contrôle'],
+    [17, 19, 'Certification sanitaire au marché local'],
+    [20, 25, 'Nombre de PV'],
+    [26, 27, 'Quantités contrôlées des PAOA au niveau des points de vente'],
+    [28, 29, 'Nombre de sorties'],
+    [30, 36, 'Nombre de PV'],
+    [37, 40, "Quantités contrôlées à l'export"],
+    [41, 45, "Certification à l'export"],
+    [46, 49, "Quantités contrôlées à l'import"],
+    [50, 56, "Certification à l'import"],
+  ];
 
-  // Tableau 2 : Suivi et agrément des établissements (II.A + II.B)
-  const h2Title = ws.addRow([
-    'Suivi et agrément des établissements (Rubriques II.A et II.B)',
-  ]);
-  h2Title.font = { bold: true, size: 11, color: { argb: 'FF075456' } };
-  ws.mergeCells(h2Title.number, 1, h2Title.number, 9);
+  for (const [r1, r2, text] of subCatBlocks) {
+    ws.mergeCells(r1, 3, r2, 3);
+    const cell = ws.getRow(r1).getCell(3);
+    cell.value = text;
+    cell.font = { bold: true, size: 9.5, color: { argb: 'FF000000' } };
+    cell.alignment = {
+      horizontal: 'center',
+      vertical: 'middle',
+      wrapText: true,
+    };
+    for (let rr = r1; rr <= r2; rr++) {
+      ws.getRow(rr).getCell(3).border = RED_BORDER;
+    }
+  }
 
-  const h2 = ws.addRow([
+  // === PARTIE 2 : TABLEAU SUIVI ET AGRÉMENT DES ÉTABLISSEMENTS (II.A + II.B) ===
+  let r = 76;
+  const estHeaders = [
     "Type d'établissement",
     "Nombre d'évaluations *",
     "Nombre d'inspections **",
@@ -805,34 +952,50 @@ function appendDpaIndicatorsSheet(
     "Nombre d'agréments / autorisations",
     "Nombre d'évaluations en vue d'agrément / autorisation",
     "Nombre d'évaluations de suivi",
-  ]);
+  ];
+  const h2 = ws.getRow(r);
   h2.height = 36;
-  for (let col = 1; col <= 9; col++) {
-    const c = h2.getCell(col);
-    c.fill = FILL.tealHead;
-    c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    c.alignment = {
-      vertical: 'middle',
-      horizontal: col === 1 ? 'left' : 'center',
-      wrapText: true,
-    };
-    c.border = LIGHT_BORDER;
+  h2.getCell(1).value = estHeaders[0];
+  ws.mergeCells(r, 1, r, 2);
+  for (let i = 1; i < estHeaders.length; i++) {
+    h2.getCell(i + 2).value = estHeaders[i];
   }
+  for (let col = 1; col <= 10; col++) {
+    const c = h2.getCell(col);
+    c.font = { bold: true, size: 9.5, color: { argb: 'FF000000' } };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = BLACK_BORDER;
+  }
+  r += 1;
 
+  const estDataRows: number[] = [];
   for (const est of summary.establishments) {
+    const row = ws.getRow(r);
     if (est.isHeading) {
-      const r = ws.addRow([est.label]);
-      ws.mergeCells(r.number, 1, r.number, 9);
-      for (let col = 1; col <= 9; col++) {
-        const c = r.getCell(col);
-        c.fill = FILL.tealSub;
-        c.font = { bold: true, color: { argb: 'FF0F172A' } };
-        c.border = LIGHT_BORDER;
+      row.height = 21;
+      row.getCell(1).value = est.label;
+      ws.mergeCells(r, 1, r, 10);
+      for (let col = 1; col <= 10; col++) {
+        const c = row.getCell(col);
+        c.fill = GRAY_CAT_FILL;
+        c.font = {
+          bold: true,
+          underline: true,
+          size: 9.5,
+          color: { argb: 'FF000000' },
+        };
+        c.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+        c.border = BLACK_BORDER;
       }
+      r += 1;
       continue;
     }
-    const r = ws.addRow([
-      est.label,
+
+    row.height = est.label.length > 36 ? 26 : 20;
+    row.getCell(1).value = est.label;
+    ws.mergeCells(r, 1, r, 2);
+
+    const nums = [
       Math.round(est.evaluations),
       Math.round(est.inspections),
       Math.round(est.suspensions),
@@ -841,69 +1004,117 @@ function appendDpaIndicatorsSheet(
       Math.round(est.agrements),
       Math.round(est.evaluationsAgrement),
       Math.round(est.evaluationsSuivi),
-    ]);
-    for (let col = 1; col <= 9; col++) {
-      const c = r.getCell(col);
-      c.border = LIGHT_BORDER;
-      c.alignment = {
-        vertical: 'middle',
-        wrapText: true,
-        horizontal: col === 1 ? 'left' : 'right',
-        ...(col === 1 && !est.isTotal && !est.isTopLevel ? { indent: 1 } : {}),
-      };
-      if (est.isTotal) {
-        c.fill = FILL.totalRow;
-        c.font = { bold: true };
-      } else if (est.isTopLevel) {
-        c.fill = FILL.tealSub;
-        c.font = { bold: true, color: { argb: 'FF0F172A' } };
+    ];
+
+    if (est.isTotal) {
+      for (let i = 0; i < nums.length; i++) {
+        const colIdx = i + 3;
+        const colL = colLetter(colIdx);
+        const formula = estDataRows.length
+          ? estDataRows.map((rn) => `${colL}${rn}`).join('+')
+          : '0';
+        const c = row.getCell(colIdx);
+        c.value = { formula, result: nums[i] };
+        c.numFmt = '#,##0';
       }
-      if (col > 1) c.numFmt = '#,##0';
+      for (let col = 1; col <= 10; col++) {
+        const c = row.getCell(col);
+        c.font = { bold: true, size: 10, color: { argb: 'FF000000' } };
+        c.border = TOTAL_BLACK_BORDER;
+        c.alignment = {
+          vertical: 'middle',
+          horizontal: col <= 2 ? 'left' : 'right',
+          wrapText: true,
+        };
+      }
+    } else {
+      estDataRows.push(r);
+      for (let i = 0; i < nums.length; i++) {
+        const c = row.getCell(i + 3);
+        c.value = nums[i];
+        c.numFmt = '#,##0';
+      }
+      for (let col = 1; col <= 10; col++) {
+        const c = row.getCell(col);
+        c.border = BLACK_BORDER;
+        c.font = est.isTopLevel
+          ? {
+              bold: true,
+              underline: col <= 2,
+              size: 9.5,
+              color: { argb: 'FF000000' },
+            }
+          : { size: 9.5, color: { argb: 'FF000000' } };
+        c.alignment = {
+          vertical: 'middle',
+          wrapText: true,
+          horizontal: col <= 2 ? 'left' : 'right',
+          ...(col === 1 && !est.isTopLevel ? { indent: 1 } : {}),
+        };
+      }
     }
+    r += 1;
   }
 
-  ws.addRow([]);
+  // === PARTIE 3 : FOYERS DES TOXI-INFECTIONS ALIMENTAIRES COLLECTIVES (TIAC) — BANDEAU JAUNE ===
+  r += 2;
+  const tiacTitleRow = ws.getRow(r);
+  tiacTitleRow.height = 20;
+  tiacTitleRow.getCell(1).value =
+    'Foyers des toxi-infections alimentaires collectives (TIAC) :';
+  tiacTitleRow.getCell(1).font = {
+    bold: true,
+    size: 10,
+    color: { argb: 'FF000000' },
+  };
+  ws.mergeCells(r, 1, r, 5);
+  r += 1;
 
-  // Tableau 3 : Foyers TIAC
-  const h3Title = ws.addRow([
-    'Foyers des toxi-infections alimentaires collectives (TIAC)',
-  ]);
-  h3Title.font = { bold: true, size: 11, color: { argb: 'FF075456' } };
-  ws.mergeCells(h3Title.number, 1, h3Title.number, 4);
-
-  const h3 = ws.addRow([
-    'Nombre de foyers de TIAC *',
-    'Nombre de personnes intoxiquées déclarées',
-    'Nombre de TIAC alertées / CLVS',
-    'Lieu de la TIAC (Province)',
-  ]);
+  const h3 = ws.getRow(r);
   h3.height = 28;
-  for (let col = 1; col <= 4; col++) {
+  h3.getCell(1).value = 'Nombre de foyers de TIAC *';
+  ws.mergeCells(r, 1, r, 2);
+  h3.getCell(3).value = 'Nombre de personnes intoxiquées déclarées';
+  h3.getCell(4).value = 'Nombre de TIAC alertées / CLVS';
+  h3.getCell(5).value = 'Lieu de la TIAC (Province)';
+  for (let col = 1; col <= 5; col++) {
     const c = h3.getCell(col);
-    c.fill = FILL.tealHead;
-    c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    c.fill = YELLOW_TIAC_FILL;
+    c.font = { bold: true, size: 9.5, color: { argb: 'FF000000' } };
     c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-    c.border = LIGHT_BORDER;
+    c.border = BLACK_BORDER;
   }
+  r += 1;
 
-  const tiacRow = ws.addRow([
-    Math.round(summary.tiac.foyers),
-    Math.round(summary.tiac.personnesIntoxiquees),
-    Math.round(summary.tiac.tiacAlertees),
-    summary.tiac.provinces,
-  ]);
-  for (let col = 1; col <= 4; col++) {
-    const c = tiacRow.getCell(col);
-    c.border = LIGHT_BORDER;
+  const tiacValRow = ws.getRow(r);
+  tiacValRow.height = 22;
+  tiacValRow.getCell(1).value = Math.round(summary.tiac.foyers);
+  ws.mergeCells(r, 1, r, 2);
+  tiacValRow.getCell(3).value = Math.round(summary.tiac.personnesIntoxiquees);
+  tiacValRow.getCell(4).value = Math.round(summary.tiac.tiacAlertees);
+  tiacValRow.getCell(5).value = summary.tiac.provinces;
+  for (let col = 1; col <= 5; col++) {
+    const c = tiacValRow.getCell(col);
+    c.fill = YELLOW_TIAC_FILL;
+    c.font = { bold: true, size: 10, color: { argb: 'FF000000' } };
+    c.border = BLACK_BORDER;
     c.alignment = {
       vertical: 'middle',
-      horizontal: col < 4 ? 'right' : 'left',
+      horizontal: 'center',
       wrapText: true,
     };
-    if (col < 4) c.numFmt = '#,##0';
+    if (col <= 4) c.numFmt = '#,##0';
   }
-  const noteRow = ws.addRow(['* Un foyer de TIAC = une alerte TIAC']);
-  noteRow.font = { italic: true, size: 9, color: { argb: 'FF475569' } };
+  r += 1;
+
+  const noteRow = ws.getRow(r);
+  noteRow.getCell(1).value = '* Un foyer de TIAC = une alerte TIAC';
+  noteRow.getCell(1).font = {
+    italic: true,
+    size: 9,
+    color: { argb: 'FF000000' },
+  };
+  ws.mergeCells(r, 1, r, 5);
 }
 
 async function buildExcelWorkbook(
@@ -1019,6 +1230,7 @@ async function buildPdfDocument(
       const rows = group.rows.filter(
         (row) =>
           !rowHeading(row) &&
+          !subGroupRow(row) &&
           columns.some(
             (col) =>
               calculate(col + row, data) !== undefined &&

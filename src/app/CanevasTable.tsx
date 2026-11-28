@@ -3,6 +3,7 @@ import { Inbox, Plus, Sigma, Trash2 } from 'lucide-react';
 import {
   calculate,
   columnLabel,
+  deepSubItemRow,
   dynamicFields,
   formulas,
   labelAt,
@@ -10,6 +11,7 @@ import {
   readNumber,
   rowHeading,
   standaloneCategoryRow,
+  subGroupRow,
   subItemRow,
   tables,
 } from '@/lib/forms';
@@ -19,13 +21,13 @@ type Entry = { rubric: string; values: (string | number)[] };
 type Group = (typeof tables)[string][number];
 
 function isTotalRow(group: Group, row: number) {
-  if (rowHeading(row)) return false;
+  if (rowHeading(row) || subGroupRow(row)) return false;
   const cols = Array.from(group.editableColumns);
   return cols.length > 0 && cols.every((col) => Boolean(formulas[col + row]));
 }
 
 function isTotalColumn(group: Group, column: string) {
-  const dataRows = group.rows.filter((r) => !rowHeading(r));
+  const dataRows = group.rows.filter((r) => !rowHeading(r) && !subGroupRow(r));
   return (
     dataRows.length > 0 && dataRows.every((r) => Boolean(formulas[column + r]))
   );
@@ -301,7 +303,7 @@ export default function CanevasTable({
         const categoryByRow = new Map<number, string>();
         let activeCategory = '';
         for (const r of group.rows) {
-          if (rowHeading(r)) continue;
+          if (rowHeading(r) || subGroupRow(r)) continue;
           const catText = labelAt('A' + r);
           if (catText && !totalRowSet.has(r)) {
             activeCategory = catText;
@@ -315,7 +317,7 @@ export default function CanevasTable({
         let filledCount = 0;
         let formulaCount = 0;
         for (const r of group.rows) {
-          if (rowHeading(r)) continue;
+          if (rowHeading(r) || subGroupRow(r)) continue;
           for (const c of group.editableColumns) {
             const addr = c + r;
             if (formulas[addr]) {
@@ -408,11 +410,21 @@ export default function CanevasTable({
                       );
                     }
 
+                    if (subGroupRow(row)) {
+                      return (
+                        <tr key={row} className="vetra-row-subgroup">
+                          <td colSpan={columns.length}>{labelAt('A' + row)}</td>
+                        </tr>
+                      );
+                    }
+
                     const rowIsTotal = totalRowSet.has(row);
                     const rowIsGrand = grandTotalRowSet.has(row);
                     const rowIsSubtotal = rowIsTotal && !rowIsGrand;
                     const rowIsStandaloneCat = standaloneCategoryRow(row);
                     const rowIsSub = subItemRow(row);
+                    const rowIsDeepSub = deepSubItemRow(row);
+                    const rowIsFeaturedEntry = row === 109;
                     const startsCategory =
                       isMultiCategoryTable &&
                       !rowIsTotal &&
@@ -426,7 +438,12 @@ export default function CanevasTable({
                           : rowIsStandaloneCat
                             ? 'vetra-row-standalone-cat'
                             : 'vetra-row-entry',
-                      rowIsSub ? 'vetra-row-subitem' : '',
+                      rowIsDeepSub
+                        ? 'vetra-row-subitem-deep'
+                        : rowIsSub
+                          ? 'vetra-row-subitem'
+                          : '',
+                      rowIsFeaturedEntry ? 'vetra-row-featured-entry' : '',
                       startsCategory ? 'vetra-row-cat-start' : '',
                     ]
                       .filter(Boolean)

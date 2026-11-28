@@ -606,6 +606,9 @@ export function buildProvincialDemoReportData(
     data.C94 = n(4, 1);
     data.D94 = (s + month) % 2;
     data.B95 = n(8, 2);
+    data.B109 = n(14, 3);
+    data.C109 = (s + month) % 3;
+    data.D109 = (s + month + 1) % 3;
   }
 
   if (done.has('I.C.2')) {
