@@ -8,7 +8,14 @@ import {
   numericCells,
   tables,
 } from '../src/lib/forms';
-import { CANEVAS, RUBRICS, rubricForRow } from '../src/lib/canevas';
+import {
+  CANEVAS,
+  RUBRICS,
+  SECTION_TITLES,
+  SUBSECTION_TITLES,
+  rubricForRow,
+  rubricParentTitles,
+} from '../src/lib/canevas';
 import { computeDpaIndicators } from '../src/lib/dpa-indicators';
 import { format } from '../src/lib/analytics';
 import ExcelJS from 'exceljs';
@@ -102,6 +109,46 @@ describe('Nouveau canevas officiel et exports e-Reporting', () => {
     expect(rubricForRow(356)).toBe('II.B');
     expect(dynamicFields['I.D']).toHaveLength(4);
     expect(dynamicFields['II.C']).toHaveLength(14);
+
+    // Vérifier qu'aucun titre de section (I..VI) ni de sous-section (I.A, I.B, I.C, ...) n'est omis
+    expect(Object.keys(SECTION_TITLES)).toEqual([
+      'I',
+      'II',
+      'III',
+      'IV',
+      'V',
+      'VI',
+    ]);
+    for (const title of Object.values(SECTION_TITLES)) {
+      expect(title.length).toBeGreaterThan(5);
+    }
+    expect(Object.keys(SUBSECTION_TITLES)).toEqual([
+      'I.A',
+      'I.B',
+      'I.C',
+      'I.D',
+      'II.A',
+      'II.B',
+      'II.C',
+      'VI.A',
+      'VI.B',
+    ]);
+    expect(rubricParentTitles('I.A.1')).toMatchObject({
+      sectionCode: 'I',
+      sectionTitle: SECTION_TITLES.I,
+      subsectionCode: 'I.A',
+      subsectionTitle: SUBSECTION_TITLES['I.A'],
+    });
+    expect(rubricParentTitles('I.B.1')).toMatchObject({
+      sectionCode: 'I',
+      subsectionCode: 'I.B',
+      subsectionTitle: SUBSECTION_TITLES['I.B'],
+    });
+    expect(rubricParentTitles('I.C.1')).toMatchObject({
+      sectionCode: 'I',
+      subsectionCode: 'I.C',
+      subsectionTitle: SUBSECTION_TITLES['I.C'],
+    });
   });
 
   it('impose des chiffres ronds (entiers) partout et calcule les nouveaux totaux II.A / II.B', () => {
@@ -255,6 +302,12 @@ describe('Nouveau canevas officiel et exports e-Reporting', () => {
     expect(sheet.getCell('H2').value).toBe('JANVIER');
     expect(sheet.getCell('H3').value).toBe(2026);
     const all = sheetAllValues(sheet);
+    for (const secTitle of Object.values(SECTION_TITLES)) {
+      expect(all).toContain(secTitle);
+    }
+    for (const subTitle of Object.values(SUBSECTION_TITLES)) {
+      expect(all).toContain(subTitle);
+    }
     expect(all).toContain('Nombre total de sorties de contrôle *');
     expect(all).toContain('Nombre de visites');
     expect(all).toContain('− Ateliers de boucheries');

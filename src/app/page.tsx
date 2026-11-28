@@ -67,6 +67,11 @@ import {
   reportCompletionPercent,
   rubricIds,
 } from '@/lib/forms';
+import {
+  SECTION_TITLES,
+  SUBSECTION_TITLES,
+  rubricParentTitles,
+} from '@/lib/canevas';
 import { months } from '@/lib/analytics';
 
 type Any = Record<string, any>;
@@ -1046,9 +1051,43 @@ export default function Home() {
                   : null;
               const activeRubricTitle =
                 canevas.rubrics.find((x: any) => x[0] === rubric)?.[3] || '';
+              const activeSection = sectionGroup(rubric);
+              const activeSectionFullTitle =
+                SECTION_TITLES[activeSection] || `Section ${activeSection}`;
+              const activeParent = rubricParentTitles(rubric);
               const activeSectionRubrics = permittedSections.filter(
-                (id) => sectionGroup(id) === sectionGroup(rubric),
+                (id) => sectionGroup(id) === activeSection,
               );
+              const hasSubsections = activeSectionRubrics.some(
+                (id) => id.split('.').length >= 3,
+              );
+              const rubricSubgroups: {
+                key: string;
+                title?: string;
+                items: typeof activeSectionRubrics;
+              }[] = [];
+              if (hasSubsections) {
+                for (const id of activeSectionRubrics) {
+                  const parts = id.split('.');
+                  const subKey =
+                    parts.length >= 2 ? `${parts[0]}.${parts[1]}` : id;
+                  let grp = rubricSubgroups.find((g) => g.key === subKey);
+                  if (!grp) {
+                    grp = {
+                      key: subKey,
+                      title: SUBSECTION_TITLES[subKey],
+                      items: [],
+                    };
+                    rubricSubgroups.push(grp);
+                  }
+                  grp.items.push(id);
+                }
+              } else {
+                rubricSubgroups.push({
+                  key: activeSection,
+                  items: activeSectionRubrics,
+                });
+              }
 
               return (
                 <>
@@ -1198,65 +1237,104 @@ export default function Home() {
                       })}
                     </div>
 
-                    {activeSectionRubrics.length > 1 && (
-                      <div className="vetra-rubric-grid">
-                        {activeSectionRubrics.map((id) => {
-                          const isDone = completedSteps.includes(id);
-                          const unlocked =
-                            !editable ||
-                            isDone ||
-                            id === nextSection ||
-                            !nextSection;
-                          const isCurrent = rubric === id;
-                          const label =
-                            canevas.rubrics.find((x: any) => x[0] === id)?.[3] ||
-                            '';
+                    <div className="vetra-section-full-banner">
+                      <span className="vetra-section-full-badge">
+                        {activeSection}
+                      </span>
+                      <span className="vetra-section-full-title">
+                        {activeSectionFullTitle}
+                      </span>
+                    </div>
 
+                    {activeSectionRubrics.length > 1 && (
+                      <div className="vetra-subsection-stack">
+                        {rubricSubgroups.map((grp) => {
+                          const isActiveSub = grp.items.includes(rubric as any);
                           return (
-                            <button
-                              type="button"
-                              key={id}
-                              disabled={!unlocked}
-                              onClick={() => setRubric(id)}
-                              className={[
-                                'vetra-rubric-card',
-                                isCurrent ? 'is-active' : '',
-                                isDone ? 'is-done' : '',
-                                !unlocked ? 'is-locked' : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' ')}
+                            <div
+                              key={grp.key}
+                              className="vetra-subsection-group"
                             >
-                              <span
-                                className="vetra-rubric-card-icon"
-                                aria-hidden="true"
-                              >
-                                <RubricIcon id={id} size={17} />
-                              </span>
-                              <span className="vetra-rubric-card-body">
-                                <span className="vetra-rubric-card-top">
-                                  <span className="vetra-rubric-code">
-                                    {id}
+                              {grp.title && (
+                                <div
+                                  className={[
+                                    'vetra-subsection-heading',
+                                    isActiveSub ? 'is-active' : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' ')}
+                                >
+                                  <span className="vetra-subsection-code">
+                                    {grp.key}
                                   </span>
-                                  {isDone ? (
-                                    <CheckCircle2
-                                      size={14}
-                                      className="vetra-rubric-check"
-                                      aria-hidden="true"
-                                    />
-                                  ) : !unlocked ? (
-                                    <Lock
-                                      size={13}
-                                      className="vetra-rubric-lock"
-                                      aria-hidden="true"
-                                    />
-                                  ) : null}
-                                </span>
-                                <span className="vetra-rubric-card-title">
-                                  {label}
-                                </span>
-                              </span>
-                            </button>
+                                  <span className="vetra-subsection-title">
+                                    {grp.title}
+                                  </span>
+                                </div>
+                              )}
+                              <div className="vetra-rubric-grid">
+                                {grp.items.map((id) => {
+                                  const isDone = completedSteps.includes(id);
+                                  const unlocked =
+                                    !editable ||
+                                    isDone ||
+                                    id === nextSection ||
+                                    !nextSection;
+                                  const isCurrent = rubric === id;
+                                  const label =
+                                    canevas.rubrics.find(
+                                      (x: any) => x[0] === id,
+                                    )?.[3] || '';
+
+                                  return (
+                                    <button
+                                      type="button"
+                                      key={id}
+                                      disabled={!unlocked}
+                                      onClick={() => setRubric(id)}
+                                      className={[
+                                        'vetra-rubric-card',
+                                        isCurrent ? 'is-active' : '',
+                                        isDone ? 'is-done' : '',
+                                        !unlocked ? 'is-locked' : '',
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' ')}
+                                    >
+                                      <span
+                                        className="vetra-rubric-card-icon"
+                                        aria-hidden="true"
+                                      >
+                                        <RubricIcon id={id} size={17} />
+                                      </span>
+                                      <span className="vetra-rubric-card-body">
+                                        <span className="vetra-rubric-card-top">
+                                          <span className="vetra-rubric-code">
+                                            {id}
+                                          </span>
+                                          {isDone ? (
+                                            <CheckCircle2
+                                              size={14}
+                                              className="vetra-rubric-check"
+                                              aria-hidden="true"
+                                            />
+                                          ) : !unlocked ? (
+                                            <Lock
+                                              size={13}
+                                              className="vetra-rubric-lock"
+                                              aria-hidden="true"
+                                            />
+                                          ) : null}
+                                        </span>
+                                        <span className="vetra-rubric-card-title">
+                                          {label}
+                                        </span>
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
                           );
                         })}
                       </div>
@@ -1269,6 +1347,30 @@ export default function Home() {
                         <div className="vetra-active-rubric-left">
                           <RubricIcon id={rubric} colored />
                           <div className="min-w-0">
+                            {(activeParent.sectionTitle ||
+                              activeParent.subsectionTitle) && (
+                              <div className="vetra-active-rubric-parents">
+                                {activeParent.sectionTitle &&
+                                  activeParent.sectionCode !== rubric && (
+                                    <span>{activeParent.sectionTitle}</span>
+                                  )}
+                                {activeParent.subsectionCode &&
+                                  activeParent.subsectionTitle && (
+                                    <>
+                                      <span
+                                        className="vetra-active-rubric-sep"
+                                        aria-hidden="true"
+                                      >
+                                        ›
+                                      </span>
+                                      <span className="vetra-active-rubric-subparent">
+                                        {activeParent.subsectionCode} ·{' '}
+                                        {activeParent.subsectionTitle}
+                                      </span>
+                                    </>
+                                  )}
+                              </div>
+                            )}
                             <h2 className="vetra-active-rubric-title">
                               <span className="vetra-active-rubric-code">
                                 {rubric}
@@ -2212,41 +2314,88 @@ export default function Home() {
                     </option>
                   ))}
                 </select>
-                <div className="vetra-rights-grid mt-4">
-                  {canevas.rubrics.map(([id, _a, _b, label]: any) => (
-                    <label key={id} className="vetra-rights-label">
-                      <input
-                        type="checkbox"
-                        className="vetra-rights-checkbox"
-                        disabled={!service || busy}
-                        checked={enabled(id)}
-                        onChange={(e) => {
-                          setOrg((o: Any) => ({
-                            ...o,
-                            services: o.services.map((s: Any) =>
-                              s.id !== service
-                                ? s
-                                : {
-                                    ...s,
-                                    rights: canevas.rubrics.map(
-                                      ([rid]: any) => ({
-                                        rubricId: rid,
-                                        enabled:
-                                          rid === id
-                                            ? e.target.checked
-                                            : enabled(rid),
-                                      }),
+                <div className="space-y-4 mt-4">
+                  {(() => {
+                    const blocks: {
+                      key: string;
+                      sectionTitle?: string;
+                      subsectionCode?: string;
+                      subsectionTitle?: string;
+                      items: any[];
+                    }[] = [];
+                    let lastSec = '';
+                    for (const row of canevas.rubrics) {
+                      const id = String(row[0]);
+                      const parent = rubricParentTitles(id);
+                      const subKey = parent.subsectionCode || parent.sectionCode;
+                      let block = blocks.find((b) => b.key === subKey);
+                      if (!block) {
+                        block = {
+                          key: subKey,
+                          sectionTitle:
+                            parent.sectionCode !== lastSec
+                              ? parent.sectionTitle
+                              : undefined,
+                          subsectionCode: parent.subsectionCode,
+                          subsectionTitle: parent.subsectionTitle,
+                          items: [],
+                        };
+                        lastSec = parent.sectionCode;
+                        blocks.push(block);
+                      }
+                      block.items.push(row);
+                    }
+                    return blocks.map((block) => (
+                      <div key={block.key} className="space-y-2">
+                        {block.sectionTitle && (
+                          <div className="text-xs font-extrabold uppercase tracking-wide text-slate-800 border-b border-slate-200 pb-1">
+                            {block.sectionTitle}
+                          </div>
+                        )}
+                        {block.subsectionCode && block.subsectionTitle && (
+                          <div className="text-xs font-bold text-teal-800">
+                            {block.subsectionCode} · {block.subsectionTitle}
+                          </div>
+                        )}
+                        <div className="vetra-rights-grid">
+                          {block.items.map(([id, _a, _b, label]: any) => (
+                            <label key={id} className="vetra-rights-label">
+                              <input
+                                type="checkbox"
+                                className="vetra-rights-checkbox"
+                                disabled={!service || busy}
+                                checked={enabled(id)}
+                                onChange={(e) => {
+                                  setOrg((o: Any) => ({
+                                    ...o,
+                                    services: o.services.map((s: Any) =>
+                                      s.id !== service
+                                        ? s
+                                        : {
+                                            ...s,
+                                            rights: canevas.rubrics.map(
+                                              ([rid]: any) => ({
+                                                rubricId: rid,
+                                                enabled:
+                                                  rid === id
+                                                    ? e.target.checked
+                                                    : enabled(rid),
+                                              }),
+                                            ),
+                                          },
                                     ),
-                                  },
-                            ),
-                          }));
-                        }}
-                      />
-                      <span>
-                        <strong>{id}</strong> {label}
-                      </span>
-                    </label>
-                  ))}
+                                  }));
+                                }}
+                              />
+                              <span>
+                                <strong>{id}</strong> {label}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    ));
+                  })()}
                 </div>
                 <button
                   disabled={!service}

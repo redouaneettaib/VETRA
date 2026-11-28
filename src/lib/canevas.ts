@@ -41,6 +41,54 @@ export const RUBRICS = rubricRanges.map(([id, start, end]) => {
     : cleaned;
   return [id, start, end, title] as const;
 });
+
+const rawCellText = (rowNum: number): string => {
+  const val = CANEVAS.find((r) => r.row === rowNum)?.cells['A' + rowNum];
+  return typeof val === 'string' ? val.trim().replace(/\s+/g, ' ') : '';
+};
+
+export const SECTION_TITLES: Record<string, string> = {
+  I: rawCellText(5),
+  II: rawCellText(123),
+  III: rawCellText(173),
+  IV: rawCellText(180),
+  V: rawCellText(228),
+  VI: rawCellText(274),
+};
+
+export const SUBSECTION_TITLES: Record<string, string> = {
+  'I.A': rawCellText(6),
+  'I.B': rawCellText(64),
+  'I.C': rawCellText(90),
+  'I.D': rawCellText(118),
+  'II.A': rawCellText(124),
+  'II.B': rawCellText(158),
+  'II.C': rawCellText(164),
+  'VI.A': rawCellText(275),
+  'VI.B': rawCellText(294),
+};
+
+export function rubricParentTitles(rubricId: string): {
+  sectionCode: string;
+  sectionTitle: string;
+  subsectionCode?: string;
+  subsectionTitle?: string;
+} {
+  const parts = rubricId.split('.');
+  const sectionCode = parts[0] || '';
+  const sectionTitle = SECTION_TITLES[sectionCode] || '';
+  if (parts.length >= 3) {
+    const subsectionCode = `${parts[0]}.${parts[1]}`;
+    return {
+      sectionCode,
+      sectionTitle,
+      subsectionCode,
+      subsectionTitle: SUBSECTION_TITLES[subsectionCode],
+    };
+  }
+  return { sectionCode, sectionTitle };
+}
+
 export const rubricForRow = (row: number): RubricId | undefined => {
   if (row === 322 || row === 323) return 'II.A';
   if (row >= 330 && row <= 356) return 'II.B';

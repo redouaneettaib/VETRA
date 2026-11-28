@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { RUBRICS } from './canevas';
+import { RUBRICS, rubricParentTitles } from './canevas';
 import {
   calculate,
   columnLabel,
@@ -453,6 +453,8 @@ function buildMainCanevasSheet(
   sortiesCell.numFmt = '#,##0';
   sortiesCell.alignment = { horizontal: 'center', vertical: 'middle' };
   sortiesCell.font = { bold: true };
+  addNote(labelAt('A161'));
+  addNote(labelAt('A162'));
   r += 1;
 
   // I.B.2
@@ -518,6 +520,7 @@ function buildMainCanevasSheet(
   r += 1;
 
   // === SECTION II : NOUVEAUX TABLEAUX EN VERT ===
+  addSectionTitle(labelAt('A123'));
   addSectionTitle(labelAt('A124'), { green: true, span: 6 });
   renderMatrixTable('II.A', 0, FILL.totalRow);
   addNote(labelAt('A154'));
@@ -526,8 +529,6 @@ function buildMainCanevasSheet(
 
   addSectionTitle(labelAt('A158'), { green: true, span: 4 });
   renderMatrixTable('II.B', 0, FILL.totalRow);
-  addNote(labelAt('A161'));
-  addNote(labelAt('A162'));
   r += 1;
 
   // === II.C : Retraits / Rappels ===
@@ -922,6 +923,24 @@ async function buildPdfDocument(
     );
   }
   let populated = false;
+  let lastSection = '';
+  let lastSubsection = '';
+  const emitHierarchy = (rubricId: string) => {
+    const parent = rubricParentTitles(rubricId);
+    if (parent.sectionTitle && parent.sectionCode !== lastSection) {
+      pdf.note(parent.sectionTitle);
+      lastSection = parent.sectionCode;
+      lastSubsection = '';
+    }
+    if (
+      parent.subsectionCode &&
+      parent.subsectionTitle &&
+      parent.subsectionCode !== lastSubsection
+    ) {
+      pdf.note(`${parent.subsectionCode} · ${parent.subsectionTitle}`);
+      lastSubsection = parent.subsectionCode;
+    }
+  };
   for (const [rubric, , , label] of RUBRICS) {
     for (const group of tables[rubric] ?? []) {
       const columns = Array.from(group.columns);
@@ -936,6 +955,7 @@ async function buildPdfDocument(
       );
       if (!rows.length) continue;
       populated = true;
+      emitHierarchy(rubric);
       pdf.table(
         `${rubric} · ${label} / ${group.title}`,
         columns.map((col) => columnLabel(group, col)),
@@ -957,6 +977,7 @@ async function buildPdfDocument(
     );
     if (!rows.length) continue;
     populated = true;
+    emitHierarchy(rubric);
     for (let start = 0; start < fields.length; start += 6) {
       const subset = fields.slice(start, start + 6);
       pdf.table(
