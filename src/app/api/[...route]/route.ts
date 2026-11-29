@@ -34,7 +34,7 @@ import { exportAnalysis } from '@/lib/reporting-export';
 import { exportConsolidatedReport, exportReport } from '@/lib/exports';
 import {
   describeConsolidatedScope,
-  filterReportsForConsolidation,
+  evaluateConsolidatedGate,
   parseConsolidatedParams,
 } from '@/lib/consolidated-export';
 import { ensureDcspDemoReportsNormalized } from '@/lib/demo-dcsp';
@@ -939,14 +939,27 @@ async function handle(
         await db.report.findMany({ where, select: { serviceId: true } }),
       );
     }
-    return Response.json(
-      await db.report.findMany({
-        where,
-        include: {
-          service: { include: { division: { include: { region: true } } } },
+    const rows = await db.report.findMany({
+      where,
+      include: {
+        service: { include: { division: { include: { region: true } } } },
+        events: {
+          where: { action: 'revoquer' },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { user: { select: { role: true } } },
         },
-        orderBy: { updatedAt: 'desc' },
-      }),
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+    return Response.json(
+      rows.map(({ events, ...report }) => ({
+        ...report,
+        revokedByRole:
+          report.status === 'REVOQUE'
+            ? (events[0]?.user?.role ?? null)
+            : null,
+      })),
     );
   }
   if (path === 'report' && method === 'POST') {
@@ -1445,16 +1458,23 @@ async function handle(
           data: true,
         },
       });
-      const includedReports = filterReportsForConsolidation(
-        rawReports,
-        parsed.status,
+      const validatedReports = rawReports.filter(
+        (report) => report.status === 'VALIDE',
       );
-      if (!includedReports.length) {
+      const gate = evaluateConsolidatedGate({
+        role: u.role,
+        validatedCount: validatedReports.length,
+        totalServiceCount: eligibleServices.length,
+        regionFiltered: Boolean(parsed.regionId),
+      });
+      if (!gate.allowed) {
         return fail(
-          'Aucun rapport saisi à consolider pour ce périmètre et ce filtre.',
-          404,
+          gate.reason ||
+            'Tous les rapports du périmètre doivent être validés avant d’exploiter le total consolidé.',
+          409,
         );
       }
+      const includedReports = validatedReports;
       const serviceById = new Map(
         eligibleServices.map((service) => [service.id, service]),
       );
@@ -1469,6 +1489,7 @@ async function handle(
             divisionName: service.division.name,
             regionName: service.division.region.name,
             status: report.status,
+            revokedByRole: null,
           };
         })
         .filter((item): item is NonNullable<typeof item> => item !== null);
@@ -1476,7 +1497,7 @@ async function handle(
         role: u.role,
         year: parsed.year,
         month: parsed.month,
-        statusFilter: parsed.status,
+        statusFilter: 'VALIDE',
         includedCount: includedReports.length,
         totalServiceCount: eligibleServices.length,
         regionFilterName:
@@ -1495,6 +1516,7 @@ async function handle(
         filenameSlug: meta.filenameSlug,
         statusLabel: meta.statusLabel,
         totalServiceCount: eligibleServices.length,
+        isNational: meta.isNational,
         reports: includedReports,
         services: includedServices,
       };
@@ -1516,15 +1538,37 @@ async function handle(
       );
     }
     const id = params.get('id');
-    const report = await db.report.findUnique({
+    const reportRow = await db.report.findUnique({
       where: { id: String(id) },
-      include: { service: true },
+      include: {
+        service: true,
+        events: {
+          where: { action: 'revoquer' },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { user: { select: { role: true } } },
+        },
+      },
     });
     if (
-      !report ||
-      (await allowedServices(u)).includes(report.serviceId) === false
+      !reportRow ||
+      (await allowedServices(u)).includes(reportRow.serviceId) === false
     )
       return fail('Accès refusé', 403);
+    if (u.role === 'CHEF_SERVICE' && reportRow.status !== 'VALIDE') {
+      return fail(
+        'L’exploitation de ce rapport n’est autorisée qu’après sa validation définitive.',
+        403,
+      );
+    }
+    const { events: revEvents, ...reportBase } = reportRow;
+    const report = {
+      ...reportBase,
+      revokedByRole:
+        reportBase.status === 'REVOQUE'
+          ? (revEvents[0]?.user?.role ?? null)
+          : null,
+    };
     if (recipient) {
       if (!mailConfigured())
         return fail(

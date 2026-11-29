@@ -4,12 +4,14 @@ import { PDFDocument } from 'pdf-lib';
 import {
   aggregateReportsData,
   describeConsolidatedScope,
+  evaluateConsolidatedGate,
   filterReportsForConsolidation,
   parseConsolidatedParams,
   sanitizeFilenamePart,
 } from '../src/lib/consolidated-export';
 import { calculate } from '../src/lib/forms';
 import { exportConsolidatedReport } from '../src/lib/exports';
+import { formatReportStatus, revocationOriginLabel } from '../src/lib/status';
 
 describe('Consolidation multi-services (Total des rapports)', () => {
   it('additionne les indicateurs numériques, préserve la précision et concatène les tableaux dynamiques', () => {
@@ -258,13 +260,40 @@ describe('Consolidation multi-services (Total des rapports)', () => {
     expect(main).toBeDefined();
     expect(main.getCell('H2').value).toBe('NOVEMBRE');
     expect(main.getCell('H3').value).toBe(2026);
+    expect(String(main.getCell('A2').value)).toBe(
+      "Direction régionale de l'ONSSA de : Casablanca-Settat",
+    );
     const values: string[] = [];
+    const ib1FontColors: string[] = [];
+    const redFontCells: string[] = [];
     main.eachRow((row) =>
       row.eachCell((cell) => {
-        if (cell.value !== null && cell.value !== undefined)
-          values.push(String(cell.value));
+        if (cell.font?.color?.argb === 'FFC00000') {
+          redFontCells.push(cell.address);
+        }
+        if (cell.value !== null && cell.value !== undefined) {
+          const text = String(cell.value);
+          values.push(text);
+          if (
+            [
+              'Points de vente (PV) contrôlés',
+              'Produits contrôlés',
+              'Boucheries',
+              'Grandes et moyennes surfaces',
+              "Viandes rouges issues de l'abattage clandestin",
+            ].includes(text)
+          ) {
+            ib1FontColors.push(cell.font?.color?.argb ?? '');
+          }
+        }
       }),
     );
+    // Police noire obligatoire sur le tableau I.B.1 et aucune police rouge FFC00000 sur la feuille
+    expect(redFontCells).toEqual([]);
+    expect(ib1FontColors.length).toBeGreaterThanOrEqual(5);
+    for (const color of ib1FontColors) {
+      expect(color).toBe('FF000000');
+    }
     // Toutes les 3 TIAC consolidées dans la même feuille, sans feuille séparée
     expect(values).toContain('Casablanca');
     expect(values).toContain('El Jadida');
@@ -286,5 +315,119 @@ describe('Consolidation multi-services (Total des rapports)', () => {
     );
     const parsedPdf = await PDFDocument.load(pdfBytes);
     expect(parsedPdf.getPageCount()).toBeGreaterThanOrEqual(1);
+  });
+
+  it('supprime la mention "Direction régionale de l\'ONSSA de" pour le fichier Excel national', async () => {
+    const nationalMeta = describeConsolidatedScope({
+      role: 'DIRECTION_CENTRALE',
+      year: 2026,
+      month: 11,
+      statusFilter: 'VALIDE',
+      includedCount: 2,
+      totalServiceCount: 2,
+    });
+    expect(nationalMeta.isNational).toBe(true);
+
+    const xlsxResponse = await exportConsolidatedReport(
+      {
+        year: 2026,
+        month: 11,
+        scopeLabel: nationalMeta.scopeLabel,
+        subtitle: nationalMeta.subtitle,
+        filenameSlug: nationalMeta.filenameSlug,
+        statusLabel: nationalMeta.statusLabel,
+        totalServiceCount: 2,
+        isNational: nationalMeta.isNational,
+        reports: [{ data: { B9: 4 } }, { data: { B9: 6 } }],
+        services: [
+          {
+            serviceId: 's1',
+            serviceName: 'SV Casablanca',
+            serviceKind: 'PROVINCIAL',
+            divisionName: 'Division Casablanca',
+            regionName: 'Casablanca-Settat',
+            status: 'VALIDE',
+          },
+          {
+            serviceId: 's2',
+            serviceName: 'SV Rabat',
+            serviceKind: 'PROVINCIAL',
+            divisionName: 'Division Rabat',
+            regionName: 'Rabat-Salé-Kénitra',
+            status: 'VALIDE',
+          },
+        ],
+      },
+      'xlsx',
+    );
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await xlsxResponse.arrayBuffer());
+    const main = wb.getWorksheet('Rapport DPA nouveau canevas')!;
+    const a2 = String(main.getCell('A2').value ?? '');
+    expect(a2).not.toMatch(/Direction régionale de l'ONSSA de/i);
+    expect(a2).toBe('Périmètre national · Ensemble des directions régionales');
+  });
+
+  it('applique strictement la condition de validation complète selon le rôle', () => {
+    expect(
+      evaluateConsolidatedGate({
+        role: 'CHEF_SERVICE',
+        validatedCount: 0,
+        totalServiceCount: 1,
+      }).allowed,
+    ).toBe(false);
+    expect(
+      evaluateConsolidatedGate({
+        role: 'CHEF_SERVICE',
+        validatedCount: 1,
+        totalServiceCount: 1,
+      }).allowed,
+    ).toBe(true);
+
+    const divBlocked = evaluateConsolidatedGate({
+      role: 'CHEF_DIVISION',
+      validatedCount: 4,
+      totalServiceCount: 5,
+    });
+    expect(divBlocked.allowed).toBe(false);
+    expect(divBlocked.reason).toContain('4/5 validés');
+
+    expect(
+      evaluateConsolidatedGate({
+        role: 'DIRECTEUR_REGIONAL',
+        validatedCount: 5,
+        totalServiceCount: 5,
+      }).allowed,
+    ).toBe(true);
+
+    const dcBlocked = evaluateConsolidatedGate({
+      role: 'DIRECTION_CENTRALE',
+      validatedCount: 80,
+      totalServiceCount: 85,
+      regionFiltered: false,
+    });
+    expect(dcBlocked.allowed).toBe(false);
+    expect(dcBlocked.reason).toContain('toutes régions confondues');
+
+    expect(
+      evaluateConsolidatedGate({
+        role: 'ADMIN_NATIONAL',
+        validatedCount: 85,
+        totalServiceCount: 85,
+        regionFiltered: false,
+      }).allowed,
+    ).toBe(true);
+  });
+
+  it('distingue explicitement REVOQUE DV et REVOQUE DC selon l’auteur de la révocation', () => {
+    expect(formatReportStatus('REVOQUE', 'CHEF_DIVISION')).toBe('REVOQUE DV');
+    expect(formatReportStatus('REVOQUE', 'DIRECTION_CENTRALE')).toBe(
+      'REVOQUE DC',
+    );
+    expect(formatReportStatus('REVOQUE', null)).toBe('REVOQUE');
+    expect(formatReportStatus('VALIDE', 'CHEF_DIVISION')).toBe('VALIDE');
+    expect(formatReportStatus(null, null)).toBe('NON INTRODUIT');
+    expect(revocationOriginLabel('CHEF_DIVISION')).toContain('DV');
+    expect(revocationOriginLabel('DIRECTION_CENTRALE')).toContain('DC');
   });
 });

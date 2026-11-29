@@ -22,11 +22,13 @@ import {
   aggregateReportsData,
   type ConsolidatedServiceItem,
 } from './consolidated-export';
+import { formatReportStatus } from './status';
 
 type Report = {
   year: number;
   month: number;
   status: string;
+  revokedByRole?: string | null;
   data: unknown;
   service: { name: string; kind: string };
 };
@@ -39,6 +41,7 @@ type ConsolidatedReportInput = {
   filenameSlug: string;
   statusLabel: string;
   totalServiceCount: number;
+  isNational?: boolean;
   reports: { data: unknown }[];
   services: ConsolidatedServiceItem[];
 };
@@ -126,6 +129,21 @@ const FILL = {
     pattern: 'solid',
     fgColor: { argb: 'FFE6F2F2' },
   } as ExcelJS.Fill,
+  navyBanner: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF142D46' },
+  } as ExcelJS.Fill,
+  metaBand: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFF1F5F9' },
+  } as ExcelJS.Fill,
+  zebraRow: {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFF8FAFC' },
+  } as ExcelJS.Fill,
 };
 
 function colLetter(colIdx1Based: number): string {
@@ -144,6 +162,24 @@ function intOrNull(val: unknown): number | null {
   return num === undefined ? null : Math.round(num);
 }
 
+function formatMainSheetScopeHeader(
+  scopeName?: string,
+  isNational?: boolean,
+): string {
+  const trimmed = (scopeName || '').trim();
+  const national =
+    Boolean(isNational) || /^périmètre national/i.test(trimmed);
+  if (national) {
+    return trimmed || 'Périmètre national · Ensemble des directions régionales';
+  }
+  if (!trimmed) return labelAt('A2');
+  const cleanedRegional = trimmed.replace(
+    /^Direction régionale\s*[·:-]\s*/i,
+    '',
+  );
+  return `${labelAt('A2')} ${cleanedRegional}`;
+}
+
 function buildMainCanevasSheet(
   workbook: ExcelJS.Workbook,
   year: number,
@@ -151,55 +187,152 @@ function buildMainCanevasSheet(
   data: Record<string, unknown>,
   details: { rubric?: string; values?: unknown[] }[],
   scopeName?: string,
+  isNational?: boolean,
 ) {
-  const sheet = workbook.addWorksheet('Rapport DPA nouveau canevas');
+  const sheet = workbook.addWorksheet('Rapport DPA nouveau canevas', {
+    views: [{ state: 'frozen', ySplit: 4, showGridLines: true }],
+    pageSetup: {
+      orientation: 'landscape',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      paperSize: 9,
+      margins: {
+        left: 0.35,
+        right: 0.35,
+        top: 0.45,
+        bottom: 0.45,
+        header: 0.25,
+        footer: 0.25,
+      },
+    },
+  });
   sheet.columns = [
-    { width: 38 },
-    { width: 24 },
+    { width: 44 },
+    { width: 28 },
     { width: 20 },
+    { width: 20 },
+    { width: 32 },
     { width: 20 },
     { width: 20 },
     { width: 20 },
     { width: 18 },
     { width: 18 },
-    { width: 16 },
-    { width: 16 },
-    { width: 16 },
-    { width: 16 },
-    { width: 16 },
-    { width: 24 },
+    { width: 18 },
+    { width: 18 },
+    { width: 18 },
+    { width: 26 },
   ];
 
   // En-tête du rapport
   sheet.getCell('A1').value = labelAt('A1');
-  sheet.getCell('A1').font = { bold: true, size: 13 };
-  sheet.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.getCell('A1').font = {
+    name: 'Calibri',
+    bold: true,
+    size: 13,
+    color: { argb: 'FFFFFFFF' },
+  };
+  sheet.getCell('A1').alignment = {
+    horizontal: 'center',
+    vertical: 'middle',
+    wrapText: true,
+  };
   sheet.mergeCells('A1:J1');
-  sheet.getRow(1).height = 24;
+  for (let col = 1; col <= 10; col++) {
+    const cell = sheet.getRow(1).getCell(col);
+    cell.fill = FILL.navyBanner;
+    cell.border = THIN_BORDER;
+  }
+  sheet.getRow(1).height = 28;
 
-  sheet.getCell('A2').value = scopeName
-    ? `${labelAt('A2')} ${scopeName}`
-    : labelAt('A2');
-  sheet.getCell('A2').font = { bold: true, size: 10 };
-  sheet.mergeCells('A2:F2');
+  sheet.getCell('A2').value = formatMainSheetScopeHeader(scopeName, isNational);
+  sheet.getCell('A2').font = {
+    name: 'Calibri',
+    bold: true,
+    size: 10.5,
+    color: { argb: 'FF000000' },
+  };
+  sheet.getCell('A2').alignment = {
+    horizontal: 'left',
+    vertical: 'middle',
+    wrapText: true,
+  };
+  sheet.mergeCells('A2:F3');
+  for (let rowIdx = 2; rowIdx <= 3; rowIdx++) {
+    for (let col = 1; col <= 6; col++) {
+      const c = sheet.getRow(rowIdx).getCell(col);
+      c.fill = FILL.metaBand;
+      c.border = THIN_BORDER;
+    }
+  }
+
   sheet.getCell('G2').value = 'Mois';
-  sheet.getCell('G2').font = { bold: true };
-  sheet.getCell('G2').alignment = { horizontal: 'center' };
+  sheet.getCell('G2').font = {
+    name: 'Calibri',
+    bold: true,
+    size: 10,
+    color: { argb: 'FF000000' },
+  };
+  sheet.getCell('G2').alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.getCell('G2').fill = FILL.blueHead;
+  sheet.getCell('G2').border = THIN_BORDER;
+
   sheet.getCell('H2').value = monthName.toLocaleUpperCase('fr-MA');
-  sheet.getCell('H2').font = { bold: true };
+  sheet.getCell('H2').font = {
+    name: 'Calibri',
+    bold: true,
+    size: 10,
+    color: { argb: 'FF000000' },
+  };
+  sheet.getCell('H2').alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.getCell('H2').fill = FILL.metaBand;
+  sheet.getCell('H2').border = THIN_BORDER;
+  sheet.mergeCells('H2:J2');
+  for (let col = 8; col <= 10; col++) {
+    sheet.getRow(2).getCell(col).fill = FILL.metaBand;
+    sheet.getRow(2).getCell(col).border = THIN_BORDER;
+  }
+  sheet.getRow(2).height = 21;
 
   sheet.getCell('G3').value = 'Année';
-  sheet.getCell('G3').font = { bold: true };
-  sheet.getCell('G3').alignment = { horizontal: 'center' };
+  sheet.getCell('G3').font = {
+    name: 'Calibri',
+    bold: true,
+    size: 10,
+    color: { argb: 'FF000000' },
+  };
+  sheet.getCell('G3').alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.getCell('G3').fill = FILL.blueHead;
+  sheet.getCell('G3').border = THIN_BORDER;
+
   sheet.getCell('H3').value = year;
-  sheet.getCell('H3').font = { bold: true };
+  sheet.getCell('H3').font = {
+    name: 'Calibri',
+    bold: true,
+    size: 10,
+    color: { argb: 'FF000000' },
+  };
+  sheet.getCell('H3').alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.mergeCells('H3:J3');
+  for (let col = 8; col <= 10; col++) {
+    sheet.getRow(3).getCell(col).fill = FILL.metaBand;
+    sheet.getRow(3).getCell(col).border = THIN_BORDER;
+  }
+  sheet.getRow(3).height = 21;
+  sheet.getRow(4).height = 8;
 
   let r = 5;
 
   const addSectionTitle = (text: string, opts?: { green?: boolean; span?: number }) => {
     const row = sheet.getRow(r);
     row.getCell(1).value = text;
-    row.getCell(1).font = { bold: true, size: opts?.green ? 10 : 11 };
+    row.getCell(1).font = {
+      name: 'Calibri',
+      bold: true,
+      size: opts?.green ? 10.5 : 11,
+      color: { argb: 'FF000000' },
+    };
+    row.getCell(1).alignment = { vertical: 'middle', wrapText: true };
     if (opts?.green) {
       const span = opts.span ?? 6;
       sheet.mergeCells(r, 1, r, span);
@@ -207,7 +340,9 @@ function buildMainCanevasSheet(
         row.getCell(c).fill = FILL.greenBanner;
         row.getCell(c).border = THIN_BORDER;
       }
-      row.height = 22;
+      row.height = 24;
+    } else {
+      row.height = 21;
     }
     r += 1;
   };
@@ -412,14 +547,28 @@ function buildMainCanevasSheet(
   renderMatrixTable('I.A.7', 0, FILL.totalRow);
   r += 1;
 
-  // === I.B : Points de vente (TABLEAU MODIFIÉ EN ROUGE) ===
+  // === I.B : Points de vente (police noire lisible et uniforme) ===
   addSectionTitle(labelAt('A64'));
   addSectionTitle(labelAt('A65'));
-  const redFont: Partial<ExcelJS.Font> = {
+  const ib1HeaderFont: Partial<ExcelJS.Font> = {
+    name: 'Calibri',
+    size: 10,
     bold: true,
-    color: { argb: 'FFC00000' },
+    color: { argb: 'FF000000' },
+  };
+  const ib1LabelFont: Partial<ExcelJS.Font> = {
+    name: 'Calibri',
+    size: 10,
+    bold: true,
+    color: { argb: 'FF000000' },
+  };
+  const ib1ValueFont: Partial<ExcelJS.Font> = {
+    name: 'Calibri',
+    size: 10,
+    color: { argb: 'FF000000' },
   };
   const ib1GroupRow = sheet.getRow(r);
+  ib1GroupRow.height = 24;
   ib1GroupRow.getCell(2).value = 'Points de vente (PV) contrôlés';
   sheet.mergeCells(r, 2, r, 3);
   ib1GroupRow.getCell(5).value = 'Produits contrôlés';
@@ -427,14 +576,14 @@ function buildMainCanevasSheet(
   for (const col of [2, 3, 5, 6, 7]) {
     const c = ib1GroupRow.getCell(col);
     c.fill = FILL.greyHead;
-    c.font = redFont;
-    c.alignment = { horizontal: 'center', vertical: 'middle' };
+    c.font = ib1HeaderFont;
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     c.border = THIN_BORDER;
   }
   r += 1;
 
   const ib1HeadRow = sheet.getRow(r);
-  ib1HeadRow.height = 28;
+  ib1HeadRow.height = 30;
   const ib1Headers: [number, string][] = [
     [1, labelAt('C67')],
     [2, labelAt('D67')],
@@ -447,7 +596,7 @@ function buildMainCanevasSheet(
     const c = ib1HeadRow.getCell(col);
     c.value = txt;
     c.fill = FILL.greyHead;
-    c.font = redFont;
+    c.font = ib1HeaderFont;
     c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     c.border = THIN_BORDER;
   }
@@ -456,22 +605,36 @@ function buildMainCanevasSheet(
   const ib1Start = r;
   for (let srcRow = 68; srcRow <= 78; srcRow++) {
     const row = sheet.getRow(r);
+    row.height = 21;
     row.getCell(2).value = labelAt('D' + srcRow);
-    row.getCell(2).font = redFont;
+    row.getCell(2).font = ib1LabelFont;
+    row.getCell(2).alignment = {
+      horizontal: 'left',
+      vertical: 'middle',
+      wrapText: true,
+    };
     row.getCell(2).border = THIN_BORDER;
     row.getCell(3).value = intOrNull(data['E' + srcRow]);
+    row.getCell(3).font = ib1ValueFont;
     row.getCell(3).numFmt = '#,##0';
     row.getCell(3).alignment = { horizontal: 'right', vertical: 'middle' };
     row.getCell(3).border = THIN_BORDER;
 
     row.getCell(5).value = labelAt('F' + srcRow);
-    row.getCell(5).font = redFont;
+    row.getCell(5).font = ib1LabelFont;
+    row.getCell(5).alignment = {
+      horizontal: 'left',
+      vertical: 'middle',
+      wrapText: true,
+    };
     row.getCell(5).border = THIN_BORDER;
     row.getCell(6).value = intOrNull(data['G' + srcRow]);
+    row.getCell(6).font = ib1ValueFont;
     row.getCell(6).numFmt = '#,##0';
     row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
     row.getCell(6).border = THIN_BORDER;
     row.getCell(7).value = intOrNull(data['H' + srcRow]);
+    row.getCell(7).font = ib1ValueFont;
     row.getCell(7).numFmt = '#,##0';
     row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
     row.getCell(7).border = THIN_BORDER;
@@ -484,7 +647,12 @@ function buildMainCanevasSheet(
   sortiesCell.value = intOrNull(data['C68']);
   sortiesCell.numFmt = '#,##0';
   sortiesCell.alignment = { horizontal: 'center', vertical: 'middle' };
-  sortiesCell.font = { bold: true };
+  sortiesCell.font = {
+    name: 'Calibri',
+    size: 11,
+    bold: true,
+    color: { argb: 'FF000000' },
+  };
   addNote(labelAt('A161'));
   addNote(labelAt('A162'));
   r += 1;
@@ -1127,6 +1295,7 @@ async function buildExcelWorkbook(
     scopeLabel: string;
     statusLabel: string;
     totalServiceCount: number;
+    isNational?: boolean;
     services: ConsolidatedServiceItem[];
   },
 ) {
@@ -1135,47 +1304,131 @@ async function buildExcelWorkbook(
   workbook.calcProperties.fullCalcOnLoad = true;
 
   // Feuille 1 : Rapport DPA nouveau canevas (100 % fidèle au nouveau canevas officiel)
-  buildMainCanevasSheet(workbook, year, monthName, data, details, scopeName);
+  buildMainCanevasSheet(
+    workbook,
+    year,
+    monthName,
+    data,
+    details,
+    scopeName,
+    consolidatedMeta?.isNational,
+  );
 
   // Feuille 2 : Indicateurs DPA
   appendDpaIndicatorsSheet(workbook, monthName, year, data, details);
+  const dpaSheet = workbook.getWorksheet('Indicateurs DPA');
+  if (dpaSheet) {
+    dpaSheet.pageSetup = {
+      orientation: 'landscape',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      paperSize: 9,
+      margins: {
+        left: 0.35,
+        right: 0.35,
+        top: 0.45,
+        bottom: 0.45,
+        header: 0.25,
+        footer: 0.25,
+      },
+    };
+  }
 
   if (consolidatedMeta) {
-    const summary = workbook.addWorksheet('Périmètre consolidé');
+    const summary = workbook.addWorksheet('Périmètre consolidé', {
+      views: [{ state: 'frozen', ySplit: 1, showGridLines: true }],
+      pageSetup: {
+        orientation: 'landscape',
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 0,
+        paperSize: 9,
+      },
+    });
     summary.columns = [
-      { header: 'Direction régionale', width: 28 },
-      { header: 'Division vétérinaire', width: 28 },
-      { header: 'Service vétérinaire', width: 40 },
-      { header: 'Type', width: 18 },
-      { header: 'Statut', width: 16 },
+      { header: 'Direction régionale', width: 30 },
+      { header: 'Division vétérinaire', width: 30 },
+      { header: 'Service vétérinaire', width: 42 },
+      { header: 'Type', width: 20 },
+      { header: 'Statut', width: 18 },
     ];
-    summary.getRow(1).font = { bold: true };
-    summary.views = [{ state: 'frozen', ySplit: 1 }];
+    const headRow = summary.getRow(1);
+    headRow.height = 26;
+    for (let col = 1; col <= 5; col++) {
+      const c = headRow.getCell(col);
+      c.fill = FILL.tealHead;
+      c.font = {
+        name: 'Calibri',
+        bold: true,
+        size: 10.5,
+        color: { argb: 'FFFFFFFF' },
+      };
+      c.alignment = {
+        horizontal: col === 5 ? 'center' : 'left',
+        vertical: 'middle',
+        wrapText: true,
+      };
+      c.border = THIN_BORDER;
+    }
     const sorted = [...consolidatedMeta.services].sort(
       (a, b) =>
         a.regionName.localeCompare(b.regionName, 'fr') ||
         a.serviceName.localeCompare(b.serviceName, 'fr'),
     );
-    for (const item of sorted) {
-      summary.addRow([
+    sorted.forEach((item, idx) => {
+      const row = summary.addRow([
         item.regionName,
         item.divisionName,
         item.serviceName,
         item.serviceKind === 'FRONTALIER'
           ? 'Service frontalier'
           : 'Service provincial',
-        item.status,
+        formatReportStatus(item.status, item.revokedByRole),
       ]);
-    }
+      row.height = 20;
+      for (let col = 1; col <= 5; col++) {
+        const c = row.getCell(col);
+        c.font = {
+          name: 'Calibri',
+          size: 10,
+          bold: col === 5,
+          color: { argb: 'FF000000' },
+        };
+        c.alignment = {
+          horizontal: col === 5 ? 'center' : 'left',
+          vertical: 'middle',
+          wrapText: true,
+        };
+        if (idx % 2 === 1) c.fill = FILL.zebraRow;
+        c.border = LIGHT_BORDER;
+      }
+    });
     summary.addRow([]);
-    summary.addRow([
+    const footerRow = summary.addRow([
       'Périmètre',
       consolidatedMeta.scopeLabel,
       'Filtre d’état',
       consolidatedMeta.statusLabel,
       `${sorted.length}/${consolidatedMeta.totalServiceCount} services`,
     ]);
-    summary.getRow(summary.rowCount).font = { bold: true };
+    footerRow.height = 24;
+    for (let col = 1; col <= 5; col++) {
+      const c = footerRow.getCell(col);
+      c.fill = FILL.tealSub;
+      c.font = {
+        name: 'Calibri',
+        bold: true,
+        size: 10,
+        color: { argb: 'FF000000' },
+      };
+      c.alignment = {
+        horizontal: col === 5 ? 'center' : 'left',
+        vertical: 'middle',
+        wrapText: true,
+      };
+      c.border = THIN_BORDER;
+    }
   }
   return new Uint8Array((await workbook.xlsx.writeBuffer()) as ArrayBuffer);
 }
@@ -1201,7 +1454,7 @@ async function buildPdfDocument(
         item.serviceName,
         item.regionName,
         item.serviceKind === 'FRONTALIER' ? 'Frontalier' : 'Provincial',
-        item.status,
+        formatReportStatus(item.status, item.revokedByRole),
       ]),
     );
   }
@@ -1307,7 +1560,7 @@ export async function exportReport(report: Report, type: 'pdf' | 'xlsx') {
               ? 'Service frontalier'
               : 'Service provincial') +
             ' · ' +
-            report.status,
+            formatReportStatus(report.status, report.revokedByRole),
           data,
           details,
         );
@@ -1326,6 +1579,8 @@ export async function exportConsolidatedReport(
   const title = `Rapport mensuel consolidé · ${month} ${input.year}`;
   const safeSlug = input.filenameSlug.replace(/[^A-Za-z0-9_]/g, '') || 'TOTAL';
   const filename = `e-Reporting_${safeSlug}_${input.year}_${String(input.month).padStart(2, '0')}.${type}`;
+  const isNational =
+    input.isNational ?? /^périmètre national/i.test(input.scopeLabel.trim());
   const bytes =
     type === 'xlsx'
       ? await buildExcelWorkbook(
@@ -1338,6 +1593,7 @@ export async function exportConsolidatedReport(
             scopeLabel: input.scopeLabel,
             statusLabel: input.statusLabel,
             totalServiceCount: input.totalServiceCount,
+            isNational,
             services: input.services,
           },
         )

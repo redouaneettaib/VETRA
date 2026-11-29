@@ -267,12 +267,19 @@ function createInitialState(): PreviewState {
           createdAt: stamp,
           updatedAt: stamp,
         });
+        const isRevoked = planned.status === 'REVOQUE';
+        const revokerId =
+          serviceIndex % 2 === 0 ? 'usr-div-casa' : 'usr-direction';
         events.push({
           id: `evt-${seq++}`,
-          userId: authorId,
+          userId: isRevoked ? revokerId : authorId,
           reportId: id,
-          action: planned.status === 'VALIDE' ? 'valider' : 'CREATION',
-          oldStatus: null,
+          action: isRevoked
+            ? 'revoquer'
+            : planned.status === 'VALIDE'
+              ? 'valider'
+              : 'CREATION',
+          oldStatus: isRevoked ? 'SOUMIS' : null,
           newStatus: planned.status,
           reason: planned.reason,
           createdAt: stamp,
@@ -429,8 +436,19 @@ export function previewHydrateService(service: PreviewService) {
 export function previewHydrateReport(report: PreviewReport) {
   const store = getPreviewStore();
   const service = store.services.find((s) => s.id === report.serviceId)!;
+  let revokedByRole: string | null = null;
+  if (report.status === 'REVOQUE') {
+    const revEvents = store.events
+      .filter((e) => e.reportId === report.id && e.action === 'revoquer')
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    if (revEvents[0]) {
+      const actor = store.users.find((u) => u.id === revEvents[0].userId);
+      revokedByRole = actor?.role ?? null;
+    }
+  }
   return {
     ...report,
+    revokedByRole,
     service: previewHydrateService(service),
   };
 }

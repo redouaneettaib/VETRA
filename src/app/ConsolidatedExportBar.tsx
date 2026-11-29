@@ -1,37 +1,42 @@
 'use client';
 
-import { Sigma } from 'lucide-react';
+import { Lock, Sigma } from 'lucide-react';
+import { evaluateConsolidatedGate } from '@/lib/consolidated-export';
 import ReportEmail from './ReportEmail';
 import ReportShare from './ReportShare';
 
 export default function ConsolidatedExportBar({
+  role,
   year,
   month,
   monthLabel,
   scopeLabel,
-  statusFilter,
   regionId = '',
-  includedCount,
+  validatedCount,
   totalServiceCount,
 }: {
+  role: string;
   year: number;
   month: number;
   monthLabel: string;
   scopeLabel: string;
-  statusFilter: string;
   regionId?: string;
-  includedCount: number;
+  validatedCount: number;
   totalServiceCount: number;
 }) {
-  const effectiveStatus =
-    statusFilter === 'NON INTRODUIT' ? null : statusFilter || 'TOUS';
-  const canExport = Boolean(effectiveStatus) && includedCount > 0;
+  const gate = evaluateConsolidatedGate({
+    role,
+    validatedCount,
+    totalServiceCount,
+    regionFiltered: Boolean(regionId),
+  });
+  const canExport = gate.allowed;
 
   const params = new URLSearchParams({
     scope: 'total',
     year: String(year),
     month: String(month),
-    status: effectiveStatus || 'TOUS',
+    status: 'VALIDE',
   });
   if (regionId) {
     params.set('regionId', regionId);
@@ -41,23 +46,26 @@ export default function ConsolidatedExportBar({
   const pdfUrl = `/api/export?${query}&type=pdf`;
   const emailEndpoint = `/api/export/email?${query}`;
 
-  const statusQualifier =
-    statusFilter === 'VALIDE'
-      ? ' · Validés uniquement'
-      : statusFilter === 'SOUMIS'
-        ? ' · En validation uniquement'
-        : '';
-
-  const reportTitle = `Total consolidé ${month}/${year} · ${scopeLabel}${statusQualifier}`;
+  const reportTitle = `Total consolidé ${month}/${year} · ${scopeLabel} · Validés`;
+  const lockedTitle =
+    gate.reason ||
+    'Tous les rapports du périmètre doivent être validés avant d’exploiter le total consolidé.';
 
   return (
     <section
-      className="vetra-consolidated-bar mb-4"
+      className={
+        'vetra-consolidated-bar mb-4' + (canExport ? '' : ' is-locked')
+      }
       aria-label="Exportation et envoi du rapport consolidé"
     >
       <div className="vetra-consolidated-info">
-        <span className="vetra-consolidated-icon" aria-hidden="true">
-          <Sigma size={19} />
+        <span
+          className={
+            'vetra-consolidated-icon' + (canExport ? '' : ' is-locked')
+          }
+          aria-hidden="true"
+        >
+          {canExport ? <Sigma size={19} /> : <Lock size={18} />}
         </span>
         <div className="vetra-consolidated-copy">
           <div className="vetra-consolidated-heading-row">
@@ -70,30 +78,23 @@ export default function ConsolidatedExportBar({
                 (canExport ? ' is-ready' : ' is-empty')
               }
             >
-              {includedCount}/{totalServiceCount}{' '}
-              {includedCount > 1 ? 'rapports' : 'rapport'}
+              {gate.validatedCount}/{gate.totalServiceCount}{' '}
+              {gate.validatedCount > 1 ? 'validés' : 'validé'}
             </span>
           </div>
           <p className="vetra-consolidated-meta">
-            {statusFilter === 'NON INTRODUIT' ? (
+            {canExport ? (
               <>
-                <strong>{scopeLabel}</strong> · Aucun rapport saisi dans le
-                filtre « Non introduits ». Sélectionnez « Tous », « Introduits
-                », « En validation » ou « Validés » pour consolider.
-              </>
-            ) : includedCount === 0 ? (
-              <>
-                <strong>{scopeLabel}</strong> · Aucun rapport saisi pour{' '}
-                {monthLabel} {year}
-                {statusQualifier}.
+                <strong>{scopeLabel}</strong> · {monthLabel} {year} · Somme
+                consolidée de l’ensemble des {gate.totalServiceCount}{' '}
+                {gate.totalServiceCount > 1
+                  ? 'services vétérinaires validés'
+                  : 'service vétérinaire validé'}
               </>
             ) : (
               <>
-                <strong>{scopeLabel}</strong> · {monthLabel} {year}
-                {statusQualifier} · Somme des indicateurs de {includedCount}{' '}
-                {includedCount > 1
-                  ? 'services vétérinaires'
-                  : 'service vétérinaire'}
+                <strong>{scopeLabel}</strong> · {monthLabel} {year} ·{' '}
+                {gate.reason}
               </>
             )}
           </p>
@@ -102,7 +103,9 @@ export default function ConsolidatedExportBar({
 
       <div className="vetra-consolidated-actions">
         <span className="vetra-consolidated-actions-label">
-          Exporter / envoyer le total
+          {canExport
+            ? 'Exporter / envoyer le total'
+            : 'Validation complète requise'}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
           {canExport ? (
@@ -126,7 +129,7 @@ export default function ConsolidatedExportBar({
             <button
               type="button"
               disabled
-              title="Aucun rapport saisi à télécharger"
+              title={lockedTitle}
               aria-label="Télécharger le total consolidé en Excel (XLSX)"
               className="vetra-action-icon vetra-action-excel"
             >
@@ -161,7 +164,7 @@ export default function ConsolidatedExportBar({
             <button
               type="button"
               disabled
-              title="Aucun rapport saisi à télécharger"
+              title={lockedTitle}
               aria-label="Télécharger le total consolidé en PDF"
               className="vetra-action-icon vetra-action-pdf"
             >

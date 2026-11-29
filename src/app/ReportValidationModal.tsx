@@ -180,30 +180,37 @@ export default function ReportValidationModal({
               <span>Retour à l’écran d’accueil</span>
             </button>
 
-            <div className="vetra-val-export-row">
-              <button
-                type="button"
-                className="vetra-val-btn-ghost"
-                onClick={() => {
-                  setPaused(true);
-                  onDownload(success.reportId, 'xlsx');
-                }}
-              >
-                <FileSpreadsheet size={15} aria-hidden="true" />
-                <span>Exporter Excel</span>
-              </button>
-              <button
-                type="button"
-                className="vetra-val-btn-ghost"
-                onClick={() => {
-                  setPaused(true);
-                  onDownload(success.reportId, 'pdf');
-                }}
-              >
-                <FileText size={15} aria-hidden="true" />
-                <span>Exporter PDF</span>
-              </button>
-            </div>
+            {isFinalApproval ? (
+              <div className="vetra-val-export-row">
+                <button
+                  type="button"
+                  className="vetra-val-btn-ghost"
+                  onClick={() => {
+                    setPaused(true);
+                    onDownload(success.reportId, 'xlsx');
+                  }}
+                >
+                  <FileSpreadsheet size={15} aria-hidden="true" />
+                  <span>Exporter Excel</span>
+                </button>
+                <button
+                  type="button"
+                  className="vetra-val-btn-ghost"
+                  onClick={() => {
+                    setPaused(true);
+                    onDownload(success.reportId, 'pdf');
+                  }}
+                >
+                  <FileText size={15} aria-hidden="true" />
+                  <span>Exporter PDF</span>
+                </button>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 text-center">
+                L’exploitation (Excel / PDF) sera activée dès la validation
+                définitive du rapport.
+              </p>
+            )}
           </div>
 
           <div className="vetra-val-countdown" aria-live="polite">

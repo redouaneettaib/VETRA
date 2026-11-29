@@ -29,7 +29,74 @@ export type ConsolidatedServiceItem = {
   divisionName: string;
   regionName: string;
   status: string;
+  revokedByRole?: string | null;
 };
+
+export type ConsolidatedValidationGate = {
+  allowed: boolean;
+  validatedCount: number;
+  totalServiceCount: number;
+  missingCount: number;
+  reason: string | null;
+};
+
+/**
+ * Vérifie si l'exploitation du Total consolidé est autorisée :
+ * - CHEF_SERVICE : son rapport doit être validé (1/1).
+ * - CHEF_DIVISION / DIRECTEUR_REGIONAL : tous les rapports de la région doivent être validés.
+ * - DIRECTION_CENTRALE / ADMIN_NATIONAL : tous les rapports du périmètre (toutes régions
+ *   confondues en vue nationale, ou toute la région si filtrée) doivent être validés.
+ */
+export function evaluateConsolidatedGate(input: {
+  role: string;
+  validatedCount: number;
+  totalServiceCount: number;
+  regionFiltered?: boolean;
+}): ConsolidatedValidationGate {
+  const { role, validatedCount, totalServiceCount, regionFiltered } = input;
+  const safeTotal = Math.max(0, totalServiceCount);
+  const safeValidated = Math.max(0, Math.min(validatedCount, safeTotal));
+  const missingCount = Math.max(0, safeTotal - safeValidated);
+
+  if (safeTotal <= 0) {
+    return {
+      allowed: false,
+      validatedCount: 0,
+      totalServiceCount: 0,
+      missingCount: 0,
+      reason: 'Aucun service vétérinaire dans ce périmètre.',
+    };
+  }
+
+  if (safeValidated === safeTotal) {
+    return {
+      allowed: true,
+      validatedCount: safeValidated,
+      totalServiceCount: safeTotal,
+      missingCount: 0,
+      reason: null,
+    };
+  }
+
+  const scopeDesc =
+    role === 'CHEF_SERVICE'
+      ? 'Votre rapport'
+      : role === 'CHEF_DIVISION' || role === 'DIRECTEUR_REGIONAL'
+        ? 'Tous les rapports de la région'
+        : regionFiltered
+          ? 'Tous les rapports de la direction régionale sélectionnée'
+          : 'Tous les rapports (toutes régions confondues)';
+  const verb =
+    role === 'CHEF_SERVICE' ? 'doit être validé' : 'doivent être validés';
+
+  return {
+    allowed: false,
+    validatedCount: safeValidated,
+    totalServiceCount: safeTotal,
+    missingCount,
+    reason: `${scopeDesc} ${verb} avant d’exploiter le total consolidé (${safeValidated}/${safeTotal} validés).`,
+  };
+}
 
 export type AggregatedReportData = {
   data: Record<string, unknown>;
@@ -186,6 +253,7 @@ export function describeConsolidatedScope(input: {
 
   let scopeLabel: string;
   let filenameSlug: string;
+  let isNational = false;
 
   if (role === 'DIRECTEUR_REGIONAL') {
     const name = regionName || 'Direction régionale';
@@ -201,6 +269,7 @@ export function describeConsolidatedScope(input: {
   } else {
     scopeLabel = 'Périmètre national · Ensemble des directions régionales';
     filenameSlug = 'TOTAL_NATIONAL';
+    isNational = true;
   }
 
   const statusLabel =
@@ -226,5 +295,6 @@ export function describeConsolidatedScope(input: {
     subtitle,
     filenameSlug,
     emailSubject,
+    isNational,
   };
 }

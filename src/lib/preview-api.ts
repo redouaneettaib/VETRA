@@ -18,7 +18,7 @@ import { exportAnalysis } from './reporting-export';
 import { exportConsolidatedReport, exportReport } from './exports';
 import {
   describeConsolidatedScope,
-  filterReportsForConsolidation,
+  evaluateConsolidatedGate,
   parseConsolidatedParams,
 } from './consolidated-export';
 import {
@@ -1092,16 +1092,21 @@ export async function handlePreviewRoute(
           r.year === parsed.year &&
           r.month === parsed.month,
       );
-      const includedReports = filterReportsForConsolidation(
-        rawReports,
-        parsed.status,
-      );
-      if (!includedReports.length) {
+      const validatedReports = rawReports.filter((r) => r.status === 'VALIDE');
+      const gate = evaluateConsolidatedGate({
+        role: u.role,
+        validatedCount: validatedReports.length,
+        totalServiceCount: eligibleServices.length,
+        regionFiltered: Boolean(parsed.regionId),
+      });
+      if (!gate.allowed) {
         return fail(
-          'Aucun rapport saisi à consolider pour ce périmètre et ce filtre.',
-          404,
+          gate.reason ||
+            'Tous les rapports du périmètre doivent être validés avant d’exploiter le total consolidé.',
+          409,
         );
       }
+      const includedReports = validatedReports;
       const serviceById = new Map(eligibleServices.map((s) => [s.id, s]));
       const includedServices = includedReports
         .map((r) => {
@@ -1114,6 +1119,7 @@ export async function handlePreviewRoute(
             divisionName: s.division.name,
             regionName: s.division.region.name,
             status: r.status,
+            revokedByRole: null,
           };
         })
         .filter((item): item is NonNullable<typeof item> => item !== null);
@@ -1121,7 +1127,7 @@ export async function handlePreviewRoute(
         role: u.role,
         year: parsed.year,
         month: parsed.month,
-        statusFilter: parsed.status,
+        statusFilter: 'VALIDE',
         includedCount: includedReports.length,
         totalServiceCount: eligibleServices.length,
         regionFilterName:
@@ -1140,6 +1146,7 @@ export async function handlePreviewRoute(
         filenameSlug: meta.filenameSlug,
         statusLabel: meta.statusLabel,
         totalServiceCount: eligibleServices.length,
+        isNational: meta.isNational,
         reports: includedReports,
         services: includedServices,
       };
@@ -1165,6 +1172,12 @@ export async function handlePreviewRoute(
     const report = store.reports.find((r) => r.id === String(id));
     if (!report || !scope.includes(report.serviceId)) {
       return fail('Accès refusé', 403);
+    }
+    if (u.role === 'CHEF_SERVICE' && report.status !== 'VALIDE') {
+      return fail(
+        'L’exploitation de ce rapport n’est autorisée qu’après sa validation définitive.',
+        403,
+      );
     }
     const hydrated = previewHydrateReport(report);
     if (recipient) {

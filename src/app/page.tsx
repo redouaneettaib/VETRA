@@ -85,6 +85,7 @@ import {
   rubricParentTitles,
 } from '@/lib/canevas';
 import { months } from '@/lib/analytics';
+import { formatReportStatus, revocationOriginLabel } from '@/lib/status';
 
 type Any = Record<string, any>;
 type Tab = 'dashboard' | 'saisie' | 'rapports' | 'reporting' | 'veille' | 'admin';
@@ -282,9 +283,7 @@ export default function Home() {
   });
   const canConsolidate =
     !!me && me.user.role !== 'CHEF_SERVICE';
-  const consolidatedIncludedCount = validationReports.filter(
-    ({ report }: { report: Any }) => !!report,
-  ).length;
+  const consolidatedValidatedCount = validationCounts.VALIDE ?? 0;
   const consolidatedScopeLabel = (() => {
     if (!me) return '';
     if (centralScope) {
@@ -910,6 +909,12 @@ export default function Home() {
               month={month}
               identity={me.user.id}
               selected={regionFilter}
+              userRole={me.user.role}
+              reportByService={reportByService}
+              onOpenService={(serviceId) => {
+                setService(serviceId);
+                setTab('saisie');
+              }}
               onSelect={(id) => {
                 setRegionFilter(id);
                 setStatusFilter('TOUS');
@@ -938,29 +943,33 @@ export default function Home() {
                             : (reportByService.get(s.id)?.status ||
                                 'NON INTRODUIT') === statusFilter),
                       )
-                      .map((s: Any) => (
-                        <tr key={s.id}>
-                          <td>{s.name}</td>
-                          <td>
-                            {
-                              org.regions.find(
-                                (r: Any) => r.id === s.division.regionId,
-                              )?.name
-                            }
-                          </td>
-                          <td>
-                            <span
-                              className={
-                                'badge ' +
-                                (reportByService.get(s.id)?.status || '')
+                      .map((s: Any) => {
+                        const rowReport = reportByService.get(s.id);
+                        return (
+                          <tr key={s.id}>
+                            <td>{s.name}</td>
+                            <td>
+                              {
+                                org.regions.find(
+                                  (r: Any) => r.id === s.division.regionId,
+                                )?.name
                               }
-                            >
-                              {reportByService.get(s.id)?.status ||
-                                'NON INTRODUIT'}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                            <td>
+                              <span
+                                className={
+                                  'badge ' + (rowReport?.status || '')
+                                }
+                              >
+                                {formatReportStatus(
+                                  rowReport?.status,
+                                  rowReport?.revokedByRole,
+                                )}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
                   </tbody>
                 </table>
               </div>
@@ -1069,7 +1078,9 @@ export default function Home() {
                   ) : (
                     <CircleDashed size={14} aria-hidden="true" />
                   )}
-                  <span>{current?.status || 'NON INTRODUIT'}</span>
+                  <span>
+                    {formatReportStatus(current?.status, current?.revokedByRole)}
+                  </span>
                 </span>
               </div>
             </div>
@@ -1080,7 +1091,14 @@ export default function Home() {
               >
                 <RotateCcw size={15} className="shrink-0" aria-hidden="true" />
                 <span>
-                  <strong>Motif de révocation :</strong> {current.reason}
+                  <strong>
+                    Motif de révocation
+                    {current.revokedByRole
+                      ? ` ${revocationOriginLabel(current.revokedByRole)}`
+                      : ''}{' '}
+                    :
+                  </strong>{' '}
+                  {current.reason}
                 </span>
               </div>
             )}
@@ -1718,55 +1736,74 @@ export default function Home() {
                   )}
                 </div>
 
-                {current && (
-                  <div
-                    className="vetra-saisie-dock-exports"
-                    aria-label="Exporter ou partager ce rapport"
-                  >
-                    <button
-                      type="button"
-                      title="Télécharger en Excel (XLSX)"
-                      aria-label="Télécharger en Excel (XLSX)"
-                      className="vetra-action-icon vetra-action-excel"
-                      onClick={() => download(current.id, 'xlsx')}
+                {current && (() => {
+                  const canExportCurrent =
+                    me.user.role !== 'CHEF_SERVICE' ||
+                    current.status === 'VALIDE';
+                  const lockedHint =
+                    'Exploitation autorisée uniquement après validation définitive du rapport';
+                  return (
+                    <div
+                      className="vetra-saisie-dock-exports"
+                      aria-label="Exporter ou partager ce rapport"
                     >
-                      <img
-                        src="/icons/excel.png"
-                        alt=""
-                        width={22}
-                        height={22}
-                        className="vetra-brand-icon"
-                        referrerPolicy="no-referrer"
+                      <button
+                        type="button"
+                        disabled={!canExportCurrent}
+                        title={
+                          canExportCurrent
+                            ? 'Télécharger en Excel (XLSX)'
+                            : lockedHint
+                        }
+                        aria-label="Télécharger en Excel (XLSX)"
+                        className="vetra-action-icon vetra-action-excel"
+                        onClick={() => download(current.id, 'xlsx')}
+                      >
+                        <img
+                          src="/icons/excel.png"
+                          alt=""
+                          width={22}
+                          height={22}
+                          className="vetra-brand-icon"
+                          referrerPolicy="no-referrer"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canExportCurrent}
+                        title={
+                          canExportCurrent
+                            ? 'Télécharger en PDF (Acrobat Reader)'
+                            : lockedHint
+                        }
+                        aria-label="Télécharger en PDF (Acrobat Reader)"
+                        className="vetra-action-icon vetra-action-pdf"
+                        onClick={() => download(current.id, 'pdf')}
+                      >
+                        <img
+                          src="/icons/acrobat.png"
+                          alt=""
+                          width={22}
+                          height={22}
+                          className="vetra-brand-icon"
+                          referrerPolicy="no-referrer"
+                        />
+                      </button>
+                      <ReportEmail
+                        key={current.id}
+                        endpoint={`/api/export/email?id=${encodeURIComponent(current.id)}`}
+                        title={`Rapport ${current.month}/${current.year} · ${selectedService?.name ?? ''}`}
+                        disabled={!canExportCurrent}
                       />
-                    </button>
-                    <button
-                      type="button"
-                      title="Télécharger en PDF (Acrobat Reader)"
-                      aria-label="Télécharger en PDF (Acrobat Reader)"
-                      className="vetra-action-icon vetra-action-pdf"
-                      onClick={() => download(current.id, 'pdf')}
-                    >
-                      <img
-                        src="/icons/acrobat.png"
-                        alt=""
-                        width={22}
-                        height={22}
-                        className="vetra-brand-icon"
-                        referrerPolicy="no-referrer"
+                      <ReportShare
+                        key={current.id + current.updatedAt}
+                        url={`/api/export?id=${encodeURIComponent(current.id)}&type=pdf`}
+                        title={`Rapport ${current.month}/${current.year} · ${selectedService?.name ?? ''}`}
+                        disabled={!canExportCurrent}
                       />
-                    </button>
-                    <ReportEmail
-                      key={current.id}
-                      endpoint={`/api/export/email?id=${encodeURIComponent(current.id)}`}
-                      title={`Rapport ${current.month}/${current.year} · ${selectedService?.name ?? ''}`}
-                    />
-                    <ReportShare
-                      key={current.id + current.updatedAt}
-                      url={`/api/export?id=${encodeURIComponent(current.id)}&type=pdf`}
-                      title={`Rapport ${current.month}/${current.year} · ${selectedService?.name ?? ''}`}
-                    />
-                  </div>
-                )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -1866,13 +1903,13 @@ export default function Home() {
             </div>
             {canConsolidate && (
               <ConsolidatedExportBar
+                role={me.user.role}
                 year={year}
                 month={month}
                 monthLabel={months[month - 1] || ''}
                 scopeLabel={consolidatedScopeLabel}
-                statusFilter={validationStatusFilter}
                 regionId={centralScope ? validationRegionFilter : ''}
-                includedCount={consolidatedIncludedCount}
+                validatedCount={consolidatedValidatedCount}
                 totalServiceCount={validationServices.length}
               />
             )}
@@ -1903,13 +1940,18 @@ export default function Home() {
                           : pct > 0
                             ? 'is-low'
                             : 'is-zero';
+                    const canExportRow =
+                      me.user.role !== 'CHEF_SERVICE' ||
+                      r?.status === 'VALIDE';
+                    const lockedRowHint =
+                      'Exploitation autorisée uniquement après validation définitive du rapport';
                     return (
                     <tr key={s.id}>
                       <td>{org.regions.find((x: Any) => x.id === s.division.regionId)?.name}</td>
                       <td>{s.name}</td>
                       <td>
                         <span className={'badge ' + (r?.status || '')}>
-                          {r?.status || 'NON INTRODUIT'}
+                          {formatReportStatus(r?.status, r?.revokedByRole)}
                         </span>
                       </td>
                       <td>
@@ -1941,7 +1983,12 @@ export default function Home() {
                           </button>
                           <button
                             type="button"
-                            title="Télécharger en Excel (XLSX)"
+                            disabled={!canExportRow}
+                            title={
+                              canExportRow
+                                ? 'Télécharger en Excel (XLSX)'
+                                : lockedRowHint
+                            }
                             aria-label="Télécharger en Excel (XLSX)"
                             className="vetra-action-icon vetra-action-excel"
                             onClick={() => download(r.id, 'xlsx')}
@@ -1957,7 +2004,12 @@ export default function Home() {
                           </button>
                           <button
                             type="button"
-                            title="Télécharger en PDF (Acrobat Reader)"
+                            disabled={!canExportRow}
+                            title={
+                              canExportRow
+                                ? 'Télécharger en PDF (Acrobat Reader)'
+                                : lockedRowHint
+                            }
                             aria-label="Télécharger en PDF (Acrobat Reader)"
                             className="vetra-action-icon vetra-action-pdf"
                             onClick={() => download(r.id, 'pdf')}
@@ -1974,10 +2026,12 @@ export default function Home() {
                           <ReportEmail
                             endpoint={`/api/export/email?id=${encodeURIComponent(r.id)}`}
                             title={`Rapport ${r.month}/${r.year} · ${s.name}`}
+                            disabled={!canExportRow}
                           />
                           <ReportShare
                             url={`/api/export?id=${encodeURIComponent(r.id)}&type=pdf`}
                             title={`Rapport ${r.month}/${r.year} · ${s.name}`}
+                            disabled={!canExportRow}
                           />
                           {me.user.role === 'CHEF_DIVISION' &&
                             r.status === 'SOUMIS' && (
