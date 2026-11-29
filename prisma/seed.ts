@@ -4,49 +4,13 @@ import {
   OFFICIAL_DCSP_SERVICES,
   OFFICIAL_VETERINARY_SERVICES,
   PRESENTATION_SERVICES,
-  REGION_NAMES,
 } from '../src/lib/demo-presentation';
-import { defaultRubricsForKind, rubricIds } from '../src/lib/forms';
+import { ensureOfficialCatalogSynced } from '../src/lib/org-sync';
 
 const db = new PrismaClient();
 
 async function main() {
-  const divisionByRegionName = new Map<string, string>();
-  for (const name of REGION_NAMES) {
-    const region = await db.region.upsert({
-      where: { name },
-      create: { name },
-      update: {},
-    });
-    const division = await db.division.upsert({
-      where: { regionId: region.id },
-      create: { name: 'Division vétérinaire — ' + name, regionId: region.id },
-      update: {},
-    });
-    divisionByRegionName.set(name, division.id);
-  }
-
-  for (const seed of PRESENTATION_SERVICES) {
-    const divisionId = divisionByRegionName.get(seed.regionName);
-    if (!divisionId) continue;
-    const service = await db.service.upsert({
-      where: { divisionId_name: { divisionId, name: seed.name } },
-      create: { name: seed.name, kind: seed.kind, divisionId },
-      update: {},
-    });
-    const enabledSet = new Set(defaultRubricsForKind(seed.kind));
-    for (const rubricId of rubricIds) {
-      await db.rubricRight.upsert({
-        where: { serviceId_rubricId: { serviceId: service.id, rubricId } },
-        create: {
-          serviceId: service.id,
-          rubricId,
-          enabled: enabledSet.has(rubricId),
-        },
-        update: {},
-      });
-    }
-  }
+  await ensureOfficialCatalogSynced(db);
 
   const email = process.env.SEED_ADMIN_EMAIL || 'admin@vetra.local';
   const pw = process.env.SEED_ADMIN_PASSWORD;

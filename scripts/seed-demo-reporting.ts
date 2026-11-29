@@ -1,13 +1,11 @@
 /**
  * Jeu de données de présentation Direction Générale pour VETRA.
  *
- * - Initialise les 12 régions, 12 divisions et 43 services vétérinaires (3 à 4
- *   services par direction régionale) pour obtenir des pourcentages régionaux
- *   intermédiaires réalistes (25 %, 33 %, 50 %, 67 %, 75 %, 100 %) sur la carte
- *   du Maroc et dans le reporting officiel.
- * - Crée un compte fictif « Chef de service » pour un service vétérinaire de
- *   chacune des 12 régions (mot de passe lu depuis DEMO_USER_PASSWORD ou
- *   SEED_ADMIN_PASSWORD, jamais codé en dur).
+ * - Synchronise les 12 régions, 12 divisions et 76 services vétérinaires officiels
+ *   (71 SV territoriaux + 5 SV frontaliers relevant des DCSP).
+ * - Crée les comptes fictifs « Chef de service » et les 5 comptes « Directeur DCSP »
+ *   (rattachés hiérarchiquement à leur Directeur régional) si DEMO_USER_PASSWORD ou
+ *   SEED_ADMIN_PASSWORD (12 caractères min.) est défini en variable d'environnement.
  * - Complète à 100 % (VALIDE) tous les 12 mois de 2025 ainsi que les mois
  *   d'août et d'octobre de l'année en cours pour tous les services actifs.
  * - Génère des taux régionaux intermédiaires et variés sur les autres mois de
@@ -25,14 +23,12 @@ import {
   isFullReportingPeriod,
   planDemoReport,
   PRESENTATION_CHEF_ACCOUNTS,
+  PRESENTATION_DCSP_DIRECTORS,
   PRESENTATION_SERVICES,
-  REGION_NAMES,
 } from '../src/lib/demo-presentation';
-import {
-  defaultRubricsForKind,
-  effectiveRubrics,
-  rubricIds,
-} from '../src/lib/forms';
+import { effectiveRubrics } from '../src/lib/forms';
+import { ensureOfficialCatalogSynced } from '../src/lib/org-sync';
+import { provinceKey, regionKey } from '../src/lib/regional-progress';
 
 const db = new PrismaClient();
 const overwrite = process.env.DEMO_OVERWRITE === 'true';
@@ -53,58 +49,29 @@ async function main() {
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1;
 
-  // 1. S'assurer que les 12 régions et 12 divisions existent
-  const regionByName = new Map<string, { id: string; name: string }>();
-  const divisionByRegionId = new Map<string, { id: string; name: string }>();
-  for (const name of REGION_NAMES) {
-    const region = await db.region.upsert({
-      where: { name },
-      create: { name },
-      update: {},
-    });
-    const division = await db.division.upsert({
-      where: { regionId: region.id },
-      create: { name: `Division vétérinaire — ${name}`, regionId: region.id },
-      update: {},
-    });
-    regionByName.set(name, region);
-    divisionByRegionId.set(region.id, division);
-  }
+  // 1 & 2. Synchroniser les 12 régions, 12 divisions et 76 services officiels (71 SV + 5 DCSP)
+  const beforeCount = await db.service.count();
+  await ensureOfficialCatalogSynced(db);
+  const allServices = await db.service.findMany({
+    include: { rights: true, division: { include: { region: true } } },
+    orderBy: [{ division: { region: { name: 'asc' } } }, { name: 'asc' }],
+  });
+  const servicesCreated = Math.max(0, allServices.length - beforeCount);
 
-  // 2. S'assurer que les 43 services vétérinaires (3 à 4 par région) existent
-  let servicesCreated = 0;
-  const serviceIdBySeedId = new Map<string, string>();
+  const serviceBySeedId = new Map<string, (typeof allServices)[number]>();
   for (const seed of PRESENTATION_SERVICES) {
-    const region = regionByName.get(seed.regionName)!;
-    const division = divisionByRegionId.get(region.id)!;
-    let service = await db.service.findUnique({
-      where: {
-        divisionId_name: { divisionId: division.id, name: seed.name },
-      },
-      include: { rights: true },
-    });
-    if (!service) {
-      const enabled = new Set(defaultRubricsForKind(seed.kind));
-      service = await db.service.create({
-        data: {
-          name: seed.name,
-          kind: seed.kind,
-          divisionId: division.id,
-          rights: {
-            create: rubricIds.map((rubricId) => ({
-              rubricId,
-              enabled: enabled.has(rubricId),
-            })),
-          },
-        },
-        include: { rights: true },
-      });
-      servicesCreated++;
-    }
-    serviceIdBySeedId.set(seed.id, service.id);
+    const rk = regionKey(seed.regionName);
+    const nameKey = provinceKey(seed.name);
+    const match = allServices.find(
+      (s) =>
+        regionKey(s.division.region.name) === rk &&
+        s.kind === seed.kind &&
+        provinceKey(s.name) === nameKey,
+    );
+    if (match) serviceBySeedId.set(seed.id, match);
   }
 
-  // 3. Créer les comptes fictifs Chef de service pour les 12 régions (si mot de passe fourni en env)
+  // 3. Créer les comptes fictifs Chef de service et Directeurs DCSP (si mot de passe fourni en env)
   const rawPassword =
     process.env.DEMO_USER_PASSWORD?.trim() ||
     process.env.SEED_ADMIN_PASSWORD?.trim() ||
@@ -114,10 +81,8 @@ async function main() {
   if (rawPassword.length >= 12) {
     const passwordHash = await bcrypt.hash(rawPassword, 12);
     for (const acc of PRESENTATION_CHEF_ACCOUNTS) {
-      const region = regionByName.get(acc.regionName)!;
-      const division = divisionByRegionId.get(region.id)!;
-      const serviceId = serviceIdBySeedId.get(acc.serviceId);
-      if (!serviceId) continue;
+      const targetService = serviceBySeedId.get(acc.serviceId);
+      if (!targetService) continue;
       const existingUser = await db.user.findUnique({
         where: { email: acc.email },
         select: { id: true },
@@ -136,24 +101,48 @@ async function main() {
           passwordHash,
           verified: true,
           active: true,
-          regionId: region.id,
-          divisionId: division.id,
-          serviceId,
+          regionId: targetService.division.regionId,
+          divisionId: targetService.divisionId,
+          serviceId: targetService.id,
+        },
+      });
+      usersCreated++;
+    }
+    for (const dir of PRESENTATION_DCSP_DIRECTORS) {
+      const targetService = serviceBySeedId.get(dir.serviceId);
+      if (!targetService) continue;
+      const existingUser = await db.user.findUnique({
+        where: { email: dir.email },
+        select: { id: true },
+      });
+      if (existingUser) {
+        usersSkipped++;
+        continue;
+      }
+      await db.user.create({
+        data: {
+          name: dir.name,
+          firstName: dir.firstName,
+          email: dir.email,
+          phone: dir.phone,
+          role: 'DIRECTEUR_DCSP',
+          passwordHash,
+          verified: true,
+          active: true,
+          regionId: targetService.division.regionId,
+          divisionId: targetService.divisionId,
+          serviceId: targetService.id,
         },
       });
       usersCreated++;
     }
   } else {
     console.warn(
-      'Attention : définissez DEMO_USER_PASSWORD (12 caractères min.) pour créer les comptes fictifs des 12 régions.',
+      'Attention : définissez DEMO_USER_PASSWORD (12 caractères min.) pour créer les comptes fictifs.',
     );
   }
 
-  // 4. Charger tous les services présents en base et regrouper par région
-  const allServices = await db.service.findMany({
-    include: { rights: true, division: { include: { region: true } } },
-    orderBy: [{ division: { region: { name: 'asc' } } }, { name: 'asc' }],
-  });
+  // 4. Compter les régions couvertes
   const regionCount = new Set(
     allServices.map((service) => service.division.regionId),
   ).size;

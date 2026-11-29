@@ -38,6 +38,7 @@ import {
   parseConsolidatedParams,
 } from '@/lib/consolidated-export';
 import { ensureDcspDemoReportsNormalized } from '@/lib/demo-dcsp';
+import { ensureOfficialCatalogSynced } from '@/lib/org-sync';
 import { isPreviewMode } from '@/lib/preview-store';
 import { handlePreviewRoute } from '@/lib/preview-api';
 export const runtime = 'nodejs';
@@ -410,6 +411,9 @@ async function handle(
     return Response.json({ ok: true });
   }
   if (!u || !u.active) return fail('Connexion requise', 401);
+  if (path !== 'password/change' && path !== 'canevas') {
+    await ensureOfficialCatalogSynced(db);
+  }
   if (path === 'password/change' && method === 'POST') {
     const { currentPassword, password } = body;
     if (

@@ -322,6 +322,7 @@ export default function Home() {
     return 'Périmètre autorisé';
   })();
   const [adminRole, setAdminRole] = useState('CHEF_SERVICE');
+  const [adminServiceId, setAdminServiceId] = useState('');
   const [editingService, setEditingService] = useState('');
   const isFinalizedReport =
     current?.status === 'VALIDE' || current?.status === 'SOUMIS';
@@ -2091,41 +2092,154 @@ export default function Home() {
               </div>
             )}
 
-            {adminSection === 'organisation' && (
-              <div className="panel">
-                <h2 className="font-bold mb-3">Organisation nationale</h2>
-                <div className="grid md:grid-cols-3 gap-3">
-                  {[
-                    {
-                      label: 'Directions régionales',
-                      value: org.regions.length,
-                      hint: 'Couverture nationale',
-                    },
-                    {
-                      label: 'Divisions vétérinaires',
-                      value: org.divisions.length,
-                      hint: 'Une division par direction régionale',
-                    },
-                    {
-                      label: 'Services vétérinaires',
-                      value: org.services.length,
-                      hint: `${org.services.filter((s: Any) => s.kind === 'PROVINCIAL').length} territoriaux · ${org.services.filter((s: Any) => s.kind === 'FRONTALIER').length} frontaliers (DCSP)`,
-                    },
-                  ].map((item) => (
-                    <div
-                      key={item.label}
-                      className="bg-slate-100 rounded-lg p-4"
-                    >
-                      {item.label}
-                      <b className="block text-3xl">{item.value}</b>
-                      <span className="text-xs text-slate-600 mt-1 block">
-                        {item.hint}
-                      </span>
+            {adminSection === 'organisation' &&
+              (() => {
+                const provincialServices = org.services.filter(
+                  (s: Any) => s.kind === 'PROVINCIAL',
+                );
+                const dcspServices = org.services.filter(
+                  (s: Any) => s.kind === 'FRONTALIER',
+                );
+                const dcspDirectors = org.users.filter(
+                  (u: Any) => u.role === 'DIRECTEUR_DCSP' && u.active,
+                );
+                return (
+                  <div className="space-y-4">
+                    <div className="panel">
+                      <h2 className="font-bold mb-3">Organisation nationale</h2>
+                      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        {[
+                          {
+                            label: 'Directions régionales',
+                            value: org.regions.length,
+                            hint: 'Couverture nationale',
+                          },
+                          {
+                            label: 'Divisions vétérinaires',
+                            value: org.divisions.length,
+                            hint: 'Une division par direction régionale',
+                          },
+                          {
+                            label: 'DCSP',
+                            value: dcspServices.length,
+                            hint: `Contrôle aux frontières · ${dcspDirectors.length} profil(s) Directeur actif(s)`,
+                          },
+                          {
+                            label: 'Services vétérinaires',
+                            value: org.services.length,
+                            hint: `${provincialServices.length} territoriaux · ${dcspServices.length} frontaliers (DCSP)`,
+                          },
+                        ].map((item) => (
+                          <div
+                            key={item.label}
+                            className="bg-slate-100 rounded-lg p-4"
+                          >
+                            {item.label}
+                            <b className="block text-3xl">{item.value}</b>
+                            <span className="text-xs text-slate-600 mt-1 block">
+                              {item.hint}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  ))}
-                </div>
-              </div>
-            )}
+
+                    <div className="panel">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                          <h3 className="font-bold">
+                            Directions de Contrôle Sanitaire et Phytosanitaire
+                            (DCSP)
+                          </h3>
+                          <p className="text-xs text-slate-600">
+                            Chaque Directeur DCSP dispose du droit de visualiser
+                            le reporting de sa Direction et est rattaché
+                            hiérarchiquement au Directeur régional.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="scroll">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Service vétérinaire frontalier (DCSP)</th>
+                              <th>Direction régionale de rattachement</th>
+                              <th>Profil Directeur DCSP</th>
+                              <th>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {dcspServices.map((dcsp: Any) => {
+                              const regionName =
+                                org.regions.find(
+                                  (r: Any) => r.id === dcsp.division?.regionId,
+                                )?.name ?? '—';
+                              const director = org.users.find(
+                                (u: Any) =>
+                                  u.role === 'DIRECTEUR_DCSP' &&
+                                  u.serviceId === dcsp.id,
+                              );
+                              return (
+                                <tr key={dcsp.id}>
+                                  <td className="font-medium text-navy">
+                                    {dcsp.name}
+                                  </td>
+                                  <td className="text-slate-700">
+                                    DR {regionName}
+                                  </td>
+                                  <td>
+                                    {director ? (
+                                      <span className="text-xs">
+                                        <b className="text-navy block">
+                                          {director.firstName} {director.name}
+                                        </b>
+                                        <span className="text-slate-600">
+                                          {director.email}
+                                        </span>
+                                      </span>
+                                    ) : (
+                                      <span className="text-xs text-amber-700 font-medium">
+                                        Non attribué
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td>
+                                    {director ? (
+                                      <button
+                                        type="button"
+                                        className="btn alt text-xs py-1 px-2.5"
+                                        onClick={() => {
+                                          setEditingUserId(director.id);
+                                          setAdminSection('comptes');
+                                        }}
+                                      >
+                                        Gérer le profil
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="btn green text-xs py-1 px-2.5"
+                                        onClick={() => {
+                                          setEditingUserId('');
+                                          setAdminRole('DIRECTEUR_DCSP');
+                                          setAdminServiceId(dcsp.id);
+                                          setAdminSection('comptes');
+                                        }}
+                                      >
+                                        Créer le profil DCSP
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             {adminSection === 'services' && (
               <div className="panel">
                 <h2 className="font-bold mb-3">Gestion des services</h2>
@@ -2269,6 +2383,7 @@ export default function Home() {
                         : { action: 'user', ...d });
                       form.reset();
                       setEditingUserId('');
+                      setAdminServiceId('');
                       await reload();
                       tell(editingUser ? 'Compte mis à jour' : 'Utilisateur créé');
                     } catch (e: any) {
@@ -2332,7 +2447,10 @@ export default function Home() {
                     name="role"
                     aria-label="Profil"
                     value={adminRole}
-                    onChange={(e) => setAdminRole(e.target.value)}
+                    onChange={(e) => {
+                      setAdminRole(e.target.value);
+                      setAdminServiceId('');
+                    }}
                   >
                     {[
                       'ADMIN_NATIONAL',
@@ -2379,6 +2497,8 @@ export default function Home() {
                   </select>
                   <select
                     name="serviceId"
+                    value={adminServiceId}
+                    onChange={(e) => setAdminServiceId(e.target.value)}
                     aria-label={
                       adminRole === 'DIRECTEUR_DCSP'
                         ? 'DCSP de rattachement'
