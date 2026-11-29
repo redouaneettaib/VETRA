@@ -37,100 +37,35 @@ export type PresentationChefAccountSeed = {
 };
 
 /**
- * 43 services vétérinaires répartis sur les 12 directions régionales (3 à 4
- * services par région) afin de permettre de véritables pourcentages régionaux
- * intermédiaires (25 %, 33 %, 50 %, 67 %, 75 %, 100 %) sur la carte du Maroc
- * et dans le reporting officiel.
+ * Liste officielle ONSSA des 71 Services Vétérinaires territoriaux (colonne « SV »)
+ * répartis sur les 12 Directions Régionales :
+ * - Provinces sans SV exclues : Rehamna, Inezgane-Aït Melloul, Tarfaya.
+ * - Exception Casablanca-Settat : Médiouna et Nouaceur sont regroupées dans le
+ *   Service vétérinaire provincial de Médiouna-Nouaceur (fusionné sur la carte).
  */
-export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
-  // Casablanca-Settat (4)
-  {
-    id: 'srv-dcsp-casa',
-    name: 'Service vétérinaire de la DCSP de Casablanca',
-    kind: 'FRONTALIER',
-    regionName: 'Casablanca-Settat',
-  },
-  {
-    id: 'srv-pref-casa',
-    name: 'Service vétérinaire préfectoral de Casablanca',
-    kind: 'PROVINCIAL',
-    regionName: 'Casablanca-Settat',
-  },
-  {
-    id: 'srv-el-jadida',
-    name: "Service vétérinaire d'El Jadida",
-    kind: 'PROVINCIAL',
-    regionName: 'Casablanca-Settat',
-  },
-  {
-    id: 'srv-mohammedia',
-    name: 'Service vétérinaire provincial de Mohammedia',
-    kind: 'PROVINCIAL',
-    regionName: 'Casablanca-Settat',
-  },
-
-  // Rabat-Salé-Kénitra (4)
-  {
-    id: 'srv-kenitra',
-    name: 'Service vétérinaire provincial de Kénitra',
-    kind: 'PROVINCIAL',
-    regionName: 'Rabat-Salé-Kénitra',
-  },
-  {
-    id: 'srv-rabat',
-    name: 'Service vétérinaire préfectoral de Rabat',
-    kind: 'PROVINCIAL',
-    regionName: 'Rabat-Salé-Kénitra',
-  },
-  {
-    id: 'srv-sale',
-    name: 'Service vétérinaire préfectoral de Salé',
-    kind: 'PROVINCIAL',
-    regionName: 'Rabat-Salé-Kénitra',
-  },
-  {
-    id: 'srv-khemisset',
-    name: 'Service vétérinaire provincial de Khémisset',
-    kind: 'PROVINCIAL',
-    regionName: 'Rabat-Salé-Kénitra',
-  },
-
-  // Fès-Meknès (4)
-  {
-    id: 'srv-fes',
-    name: 'Service vétérinaire provincial de Fès',
-    kind: 'PROVINCIAL',
-    regionName: 'Fès-Meknès',
-  },
-  {
-    id: 'srv-meknes',
-    name: 'Service vétérinaire préfectoral de Meknès',
-    kind: 'PROVINCIAL',
-    regionName: 'Fès-Meknès',
-  },
-  {
-    id: 'srv-taza',
-    name: 'Service vétérinaire provincial de Taza',
-    kind: 'PROVINCIAL',
-    regionName: 'Fès-Meknès',
-  },
-  {
-    id: 'srv-ifrane',
-    name: 'Service vétérinaire provincial d’Ifrane',
-    kind: 'PROVINCIAL',
-    regionName: 'Fès-Meknès',
-  },
-
-  // Tanger-Tétouan-Al Hoceïma (4)
+export const OFFICIAL_VETERINARY_SERVICES: readonly PresentationServiceSeed[] = [
+  // 1- Tanger-Tétouan-Al Hoceïma (8 SV)
   {
     id: 'srv-tanger',
-    name: 'Service vétérinaire provincial de Tanger',
+    name: 'Service vétérinaire préfectoral de Tanger-Assilah',
+    kind: 'PROVINCIAL',
+    regionName: 'Tanger-Tétouan-Al Hoceïma',
+  },
+  {
+    id: 'srv-mdiq-fnideq',
+    name: 'Service vétérinaire préfectoral de M’Diq-Fnideq',
     kind: 'PROVINCIAL',
     regionName: 'Tanger-Tétouan-Al Hoceïma',
   },
   {
     id: 'srv-tetouan',
     name: 'Service vétérinaire provincial de Tétouan',
+    kind: 'PROVINCIAL',
+    regionName: 'Tanger-Tétouan-Al Hoceïma',
+  },
+  {
+    id: 'srv-fahs-anjra',
+    name: 'Service vétérinaire provincial de Fahs-Anjra',
     kind: 'PROVINCIAL',
     regionName: 'Tanger-Tétouan-Al Hoceïma',
   },
@@ -146,60 +81,26 @@ export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
     kind: 'PROVINCIAL',
     regionName: 'Tanger-Tétouan-Al Hoceïma',
   },
-
-  // Marrakech-Safi (4)
   {
-    id: 'srv-marrakech',
-    name: 'Service vétérinaire préfectoral de Marrakech',
+    id: 'srv-chefchaouen',
+    name: 'Service vétérinaire provincial de Chefchaouen',
     kind: 'PROVINCIAL',
-    regionName: 'Marrakech-Safi',
+    regionName: 'Tanger-Tétouan-Al Hoceïma',
   },
   {
-    id: 'srv-safi',
-    name: 'Service vétérinaire provincial de Safi',
+    id: 'srv-ouazzane',
+    name: 'Service vétérinaire provincial d’Ouazzane',
     kind: 'PROVINCIAL',
-    regionName: 'Marrakech-Safi',
-  },
-  {
-    id: 'srv-essaouira',
-    name: 'Service vétérinaire provincial d’Essaouira',
-    kind: 'PROVINCIAL',
-    regionName: 'Marrakech-Safi',
-  },
-  {
-    id: 'srv-kelaa',
-    name: 'Service vétérinaire provincial d’El Kelâa des Sraghna',
-    kind: 'PROVINCIAL',
-    regionName: 'Marrakech-Safi',
+    regionName: 'Tanger-Tétouan-Al Hoceïma',
   },
 
-  // Souss-Massa (4)
+  // 2- L’Oriental (8 SV)
   {
-    id: 'srv-agadir',
-    name: 'Service vétérinaire préfectoral d’Agadir',
+    id: 'srv-oujda',
+    name: 'Service vétérinaire préfectoral d’Oujda-Angad',
     kind: 'PROVINCIAL',
-    regionName: 'Souss-Massa',
+    regionName: 'L’Oriental',
   },
-  {
-    id: 'srv-taroudant',
-    name: 'Service vétérinaire provincial de Taroudant',
-    kind: 'PROVINCIAL',
-    regionName: 'Souss-Massa',
-  },
-  {
-    id: 'srv-tiznit',
-    name: 'Service vétérinaire provincial de Tiznit',
-    kind: 'PROVINCIAL',
-    regionName: 'Souss-Massa',
-  },
-  {
-    id: 'srv-inezgane',
-    name: 'Service vétérinaire provincial d’Inezgane-Aït Melloul',
-    kind: 'PROVINCIAL',
-    regionName: 'Souss-Massa',
-  },
-
-  // L’Oriental (4)
   {
     id: 'srv-nador',
     name: 'Service vétérinaire provincial de Nador',
@@ -207,8 +108,14 @@ export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
     regionName: 'L’Oriental',
   },
   {
-    id: 'srv-oujda',
-    name: 'Service vétérinaire préfectoral d’Oujda-Angad',
+    id: 'srv-driouch',
+    name: 'Service vétérinaire provincial de Driouch',
+    kind: 'PROVINCIAL',
+    regionName: 'L’Oriental',
+  },
+  {
+    id: 'srv-jerada',
+    name: 'Service vétérinaire provincial de Jerada',
     kind: 'PROVINCIAL',
     regionName: 'L’Oriental',
   },
@@ -224,8 +131,120 @@ export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
     kind: 'PROVINCIAL',
     regionName: 'L’Oriental',
   },
+  {
+    id: 'srv-guercif',
+    name: 'Service vétérinaire provincial de Guercif',
+    kind: 'PROVINCIAL',
+    regionName: 'L’Oriental',
+  },
+  {
+    id: 'srv-figuig',
+    name: 'Service vétérinaire provincial de Figuig',
+    kind: 'PROVINCIAL',
+    regionName: 'L’Oriental',
+  },
 
-  // Béni Mellal-Khénifra (3)
+  // 3- Fès-Meknès (9 SV)
+  {
+    id: 'srv-fes',
+    name: 'Service vétérinaire préfectoral de Fès',
+    kind: 'PROVINCIAL',
+    regionName: 'Fès-Meknès',
+  },
+  {
+    id: 'srv-meknes',
+    name: 'Service vétérinaire préfectoral de Meknès',
+    kind: 'PROVINCIAL',
+    regionName: 'Fès-Meknès',
+  },
+  {
+    id: 'srv-el-hajeb',
+    name: 'Service vétérinaire provincial d’El Hajeb',
+    kind: 'PROVINCIAL',
+    regionName: 'Fès-Meknès',
+  },
+  {
+    id: 'srv-ifrane',
+    name: 'Service vétérinaire provincial d’Ifrane',
+    kind: 'PROVINCIAL',
+    regionName: 'Fès-Meknès',
+  },
+  {
+    id: 'srv-moulay-yacoub',
+    name: 'Service vétérinaire provincial de Moulay Yacoub',
+    kind: 'PROVINCIAL',
+    regionName: 'Fès-Meknès',
+  },
+  {
+    id: 'srv-sefrou',
+    name: 'Service vétérinaire provincial de Sefrou',
+    kind: 'PROVINCIAL',
+    regionName: 'Fès-Meknès',
+  },
+  {
+    id: 'srv-boulemane',
+    name: 'Service vétérinaire provincial de Boulemane',
+    kind: 'PROVINCIAL',
+    regionName: 'Fès-Meknès',
+  },
+  {
+    id: 'srv-taounate',
+    name: 'Service vétérinaire provincial de Taounate',
+    kind: 'PROVINCIAL',
+    regionName: 'Fès-Meknès',
+  },
+  {
+    id: 'srv-taza',
+    name: 'Service vétérinaire provincial de Taza',
+    kind: 'PROVINCIAL',
+    regionName: 'Fès-Meknès',
+  },
+
+  // 4- Rabat-Salé-Kénitra (7 SV)
+  {
+    id: 'srv-rabat',
+    name: 'Service vétérinaire préfectoral de Rabat',
+    kind: 'PROVINCIAL',
+    regionName: 'Rabat-Salé-Kénitra',
+  },
+  {
+    id: 'srv-sale',
+    name: 'Service vétérinaire préfectoral de Salé',
+    kind: 'PROVINCIAL',
+    regionName: 'Rabat-Salé-Kénitra',
+  },
+  {
+    id: 'srv-skhirat-temara',
+    name: 'Service vétérinaire préfectoral de Skhirat-Témara',
+    kind: 'PROVINCIAL',
+    regionName: 'Rabat-Salé-Kénitra',
+  },
+  {
+    id: 'srv-kenitra',
+    name: 'Service vétérinaire provincial de Kénitra',
+    kind: 'PROVINCIAL',
+    regionName: 'Rabat-Salé-Kénitra',
+  },
+  {
+    id: 'srv-khemisset',
+    name: 'Service vétérinaire provincial de Khémisset',
+    kind: 'PROVINCIAL',
+    regionName: 'Rabat-Salé-Kénitra',
+  },
+  {
+    id: 'srv-sidi-kacem',
+    name: 'Service vétérinaire provincial de Sidi Kacem',
+    kind: 'PROVINCIAL',
+    regionName: 'Rabat-Salé-Kénitra',
+  },
+  {
+    id: 'srv-sidi-slimane',
+    name: 'Service vétérinaire provincial de Sidi Slimane',
+    kind: 'PROVINCIAL',
+    regionName: 'Rabat-Salé-Kénitra',
+  },
+
+  // 5- Béni Mellal-Khénifra (5 SV)
   {
     id: 'srv-benimellal',
     name: 'Service vétérinaire provincial de Béni Mellal',
@@ -233,8 +252,14 @@ export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
     regionName: 'Béni Mellal-Khénifra',
   },
   {
-    id: 'srv-khouribga',
-    name: 'Service vétérinaire provincial de Khouribga',
+    id: 'srv-azilal',
+    name: 'Service vétérinaire provincial d’Azilal',
+    kind: 'PROVINCIAL',
+    regionName: 'Béni Mellal-Khénifra',
+  },
+  {
+    id: 'srv-fquih-bensaleh',
+    name: 'Service vétérinaire provincial de Fquih Bensaleh',
     kind: 'PROVINCIAL',
     regionName: 'Béni Mellal-Khénifra',
   },
@@ -244,8 +269,108 @@ export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
     kind: 'PROVINCIAL',
     regionName: 'Béni Mellal-Khénifra',
   },
+  {
+    id: 'srv-khouribga',
+    name: 'Service vétérinaire provincial de Khouribga',
+    kind: 'PROVINCIAL',
+    regionName: 'Béni Mellal-Khénifra',
+  },
 
-  // Drâa-Tafilalet (3)
+  // 6- Casablanca-Settat (8 SV territoriaux : Médiouna et Nouaceur regroupées)
+  {
+    id: 'srv-pref-casa',
+    name: 'Service vétérinaire préfectoral de Casablanca',
+    kind: 'PROVINCIAL',
+    regionName: 'Casablanca-Settat',
+  },
+  {
+    id: 'srv-mohammedia',
+    name: 'Service vétérinaire préfectoral de Mohammedia',
+    kind: 'PROVINCIAL',
+    regionName: 'Casablanca-Settat',
+  },
+  {
+    id: 'srv-el-jadida',
+    name: 'Service vétérinaire provincial d’El Jadida',
+    kind: 'PROVINCIAL',
+    regionName: 'Casablanca-Settat',
+  },
+  {
+    id: 'srv-mediouna-nouaceur',
+    name: 'Service vétérinaire provincial de Médiouna-Nouaceur',
+    kind: 'PROVINCIAL',
+    regionName: 'Casablanca-Settat',
+  },
+  {
+    id: 'srv-berrechid',
+    name: 'Service vétérinaire provincial de Berrechid',
+    kind: 'PROVINCIAL',
+    regionName: 'Casablanca-Settat',
+  },
+  {
+    id: 'srv-benslimane',
+    name: 'Service vétérinaire provincial de Benslimane',
+    kind: 'PROVINCIAL',
+    regionName: 'Casablanca-Settat',
+  },
+  {
+    id: 'srv-settat',
+    name: 'Service vétérinaire provincial de Settat',
+    kind: 'PROVINCIAL',
+    regionName: 'Casablanca-Settat',
+  },
+  {
+    id: 'srv-sidi-bennour',
+    name: 'Service vétérinaire provincial de Sidi Bennour',
+    kind: 'PROVINCIAL',
+    regionName: 'Casablanca-Settat',
+  },
+
+  // 7- Marrakech-Safi (7 SV — Rehamna sans SV)
+  {
+    id: 'srv-marrakech',
+    name: 'Service vétérinaire préfectoral de Marrakech',
+    kind: 'PROVINCIAL',
+    regionName: 'Marrakech-Safi',
+  },
+  {
+    id: 'srv-chichaoua',
+    name: 'Service vétérinaire provincial de Chichaoua',
+    kind: 'PROVINCIAL',
+    regionName: 'Marrakech-Safi',
+  },
+  {
+    id: 'srv-al-haouz',
+    name: 'Service vétérinaire provincial d’Al Haouz',
+    kind: 'PROVINCIAL',
+    regionName: 'Marrakech-Safi',
+  },
+  {
+    id: 'srv-kelaa',
+    name: 'Service vétérinaire provincial d’El Kelâa des Sraghna',
+    kind: 'PROVINCIAL',
+    regionName: 'Marrakech-Safi',
+  },
+  {
+    id: 'srv-essaouira',
+    name: 'Service vétérinaire provincial d’Essaouira',
+    kind: 'PROVINCIAL',
+    regionName: 'Marrakech-Safi',
+  },
+  {
+    id: 'srv-safi',
+    name: 'Service vétérinaire provincial de Safi',
+    kind: 'PROVINCIAL',
+    regionName: 'Marrakech-Safi',
+  },
+  {
+    id: 'srv-youssoufia',
+    name: 'Service vétérinaire provincial de Youssoufia',
+    kind: 'PROVINCIAL',
+    regionName: 'Marrakech-Safi',
+  },
+
+  // 8- Drâa-Tafilalet (5 SV)
   {
     id: 'srv-errachidia',
     name: 'Service vétérinaire provincial d’Errachidia',
@@ -264,11 +389,61 @@ export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
     kind: 'PROVINCIAL',
     regionName: 'Drâa-Tafilalet',
   },
+  {
+    id: 'srv-tinghir',
+    name: 'Service vétérinaire provincial de Tinghir',
+    kind: 'PROVINCIAL',
+    regionName: 'Drâa-Tafilalet',
+  },
+  {
+    id: 'srv-zagora',
+    name: 'Service vétérinaire provincial de Zagora',
+    kind: 'PROVINCIAL',
+    regionName: 'Drâa-Tafilalet',
+  },
 
-  // Guelmim-Oued Noun (3)
+  // 9- Souss-Massa (5 SV — Inezgane-Aït Melloul sans SV)
+  {
+    id: 'srv-agadir',
+    name: 'Service vétérinaire préfectoral d’Agadir Ida-Ou-Tanane',
+    kind: 'PROVINCIAL',
+    regionName: 'Souss-Massa',
+  },
+  {
+    id: 'srv-chtouka-ait-baha',
+    name: 'Service vétérinaire provincial de Chtouka-Aït Baha',
+    kind: 'PROVINCIAL',
+    regionName: 'Souss-Massa',
+  },
+  {
+    id: 'srv-taroudant',
+    name: 'Service vétérinaire provincial de Taroudant',
+    kind: 'PROVINCIAL',
+    regionName: 'Souss-Massa',
+  },
+  {
+    id: 'srv-tiznit',
+    name: 'Service vétérinaire provincial de Tiznit',
+    kind: 'PROVINCIAL',
+    regionName: 'Souss-Massa',
+  },
+  {
+    id: 'srv-tata',
+    name: 'Service vétérinaire provincial de Tata',
+    kind: 'PROVINCIAL',
+    regionName: 'Souss-Massa',
+  },
+
+  // 10- Guelmim-Oued Noun (4 SV)
   {
     id: 'srv-guelmim',
     name: 'Service vétérinaire provincial de Guelmim',
+    kind: 'PROVINCIAL',
+    regionName: 'Guelmim-Oued Noun',
+  },
+  {
+    id: 'srv-sidiifni',
+    name: 'Service vétérinaire provincial de Sidi Ifni',
     kind: 'PROVINCIAL',
     regionName: 'Guelmim-Oued Noun',
   },
@@ -279,13 +454,13 @@ export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
     regionName: 'Guelmim-Oued Noun',
   },
   {
-    id: 'srv-sidiifni',
-    name: 'Service vétérinaire provincial de Sidi Ifni',
+    id: 'srv-assa-zag',
+    name: 'Service vétérinaire provincial d’Assa-Zag',
     kind: 'PROVINCIAL',
     regionName: 'Guelmim-Oued Noun',
   },
 
-  // Laâyoune-Sakia El Hamra (3)
+  // 11- Laâyoune-Sakia El Hamra (3 SV — Tarfaya sans SV)
   {
     id: 'srv-laayoune',
     name: 'Service vétérinaire provincial de Laâyoune',
@@ -305,13 +480,7 @@ export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
     regionName: 'Laâyoune-Sakia El Hamra',
   },
 
-  // Dakhla-Oued Ed-Dahab (3)
-  {
-    id: 'srv-dakhla',
-    name: 'Service vétérinaire provincial de Dakhla',
-    kind: 'PROVINCIAL',
-    regionName: 'Dakhla-Oued Ed-Dahab',
-  },
+  // 12- Dakhla-Oued Ed-Dahab (2 SV)
   {
     id: 'srv-ouededdahab',
     name: 'Service vétérinaire provincial d’Oued Ed-Dahab',
@@ -324,6 +493,20 @@ export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
     kind: 'PROVINCIAL',
     regionName: 'Dakhla-Oued Ed-Dahab',
   },
+];
+
+/**
+ * Ensemble des services initialisés dans le mode aperçu : les 71 services
+ * vétérinaires territoriaux officiels + le poste frontalier DCSP de Casablanca.
+ */
+export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
+  {
+    id: 'srv-dcsp-casa',
+    name: 'Service vétérinaire de la DCSP de Casablanca',
+    kind: 'FRONTALIER',
+    regionName: 'Casablanca-Settat',
+  },
+  ...OFFICIAL_VETERINARY_SERVICES,
 ];
 
 /**
@@ -437,7 +620,7 @@ export const PRESENTATION_CHEF_ACCOUNTS: readonly PresentationChefAccountSeed[] 
       name: 'Lahlou',
       email: 'sv.dakhla@vetra.local',
       phone: '0528 93 11 58',
-      serviceId: 'srv-dakhla',
+      serviceId: 'srv-ouededdahab',
       regionName: 'Dakhla-Oued Ed-Dahab',
     },
     {

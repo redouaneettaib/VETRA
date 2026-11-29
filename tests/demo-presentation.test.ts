@@ -18,20 +18,43 @@ import { regionalProgress } from '../src/lib/regional-progress';
 import { getPreviewStore } from '../src/lib/preview-store';
 
 describe('Jeu de données de présentation Direction Générale (12 régions)', () => {
-  it('représente les 12 directions régionales avec 3 à 4 services et un compte Chef de service chacune', () => {
+  it('représente les 12 directions régionales avec les 71 services vétérinaires officiels (Médiouna-Nouaceur fusionnés, sans Rehamna/Inezgane/Tarfaya) et un compte Chef de service chacune', async () => {
+    const { OFFICIAL_VETERINARY_SERVICES } = await import(
+      '../src/lib/demo-presentation'
+    );
     expect(REGION_NAMES).toHaveLength(12);
-    const servicesPerRegion = new Map<string, number>();
-    for (const s of PRESENTATION_SERVICES) {
-      servicesPerRegion.set(
+    expect(OFFICIAL_VETERINARY_SERVICES).toHaveLength(71);
+    const officialPerRegion = new Map<string, number>();
+    for (const s of OFFICIAL_VETERINARY_SERVICES) {
+      officialPerRegion.set(
         s.regionName,
-        (servicesPerRegion.get(s.regionName) ?? 0) + 1,
+        (officialPerRegion.get(s.regionName) ?? 0) + 1,
       );
     }
+    expect(Object.fromEntries(officialPerRegion)).toEqual({
+      'Tanger-Tétouan-Al Hoceïma': 8,
+      'L’Oriental': 8,
+      'Fès-Meknès': 9,
+      'Rabat-Salé-Kénitra': 7,
+      'Béni Mellal-Khénifra': 5,
+      'Casablanca-Settat': 8,
+      'Marrakech-Safi': 7,
+      'Drâa-Tafilalet': 5,
+      'Souss-Massa': 5,
+      'Guelmim-Oued Noun': 4,
+      'Laâyoune-Sakia El Hamra': 3,
+      'Dakhla-Oued Ed-Dahab': 2,
+    });
+    const allNames = PRESENTATION_SERVICES.map((s) => s.name);
+    expect(allNames.some((n) => /Médiouna-Nouaceur/i.test(n))).toBe(true);
+    expect(allNames.some((n) => /Rehamna/i.test(n))).toBe(false);
+    expect(allNames.some((n) => /Inezgane/i.test(n))).toBe(false);
+    expect(allNames.some((n) => /Tarfaya/i.test(n))).toBe(false);
+
     const coveredAccountRegions = new Set(
       PRESENTATION_CHEF_ACCOUNTS.map((a) => a.regionName),
     );
     for (const region of REGION_NAMES) {
-      expect(servicesPerRegion.get(region) ?? 0).toBeGreaterThanOrEqual(3);
       expect(coveredAccountRegions.has(region)).toBe(true);
     }
     const emails = PRESENTATION_CHEF_ACCOUNTS.map((a) => a.email);

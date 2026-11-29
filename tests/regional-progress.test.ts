@@ -120,6 +120,26 @@ describe('Progression régionale', () => {
       if (!matched) unmatched.push(`${svc.regionName} :: ${svc.name}`);
     }
     expect(unmatched).toEqual([]);
+
+    // Vérifie la fusion géométrique de Médiouna et Nouaceur sur Casablanca-Settat
+    const casaGeo = provincesData['MA-06'];
+    expect(casaGeo.provinces).toHaveLength(8);
+    expect(
+      casaGeo.provinces.some(
+        (p) => p.code === 'MA-06-355-385' && p.name === 'Médiouna-Nouaceur',
+      ),
+    ).toBe(true);
+    expect(
+      casaGeo.provinces.some(
+        (p) => p.code === 'MA-06-355' || p.code === 'MA-06-385',
+      ),
+    ).toBe(false);
+    expect(
+      matchServiceToProvince(
+        'Service vétérinaire provincial de Médiouna-Nouaceur',
+        casaGeo.provinces,
+      ),
+    ).toBe('MA-06-355-385');
   });
 });
 
