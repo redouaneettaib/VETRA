@@ -691,13 +691,32 @@ input:disabled {
   background: #dbeafe;
   border-color: #2563eb;
 }
-.vetra-action-whatsapp {
+.vetra-action-share {
+  color: #0f766e;
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+.vetra-action-share:hover:not(:disabled) {
+  background: #ccfbf1;
+  border-color: #0d9488;
+}
+.vetra-action-validate {
+  color: #15803d;
   background: #f0fdf4;
   border-color: #bbf7d0;
 }
-.vetra-action-whatsapp:hover:not(:disabled) {
+.vetra-action-validate:hover:not(:disabled) {
   background: #dcfce7;
-  border-color: #22c55e;
+  border-color: #16a34a;
+}
+.vetra-action-revoke {
+  color: #b91c1c;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.vetra-action-revoke:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #dc2626;
 }
 .vetra-brand-icon {
   width: 22px;
@@ -1186,6 +1205,12 @@ input:disabled {
 }
 .vetra-scope-field.is-service {
   flex: 1.65 1 20rem;
+}
+.vetra-scope-bar.is-reporting .vetra-scope-field {
+  flex: 1 1 11rem;
+}
+.vetra-scope-bar.is-reporting .vetra-scope-field.is-service {
+  flex: 2.2 1 20rem;
 }
 .vetra-scope-field:hover {
   border-color: #b8cedf;
@@ -2545,6 +2570,10 @@ input:disabled {
   filter: brightness(0.83);
   stroke: #142d46;
   stroke-width: 2px;
+}
+.vetra-province-unassigned {
+  cursor: default;
+  transition: opacity 0.15s ease;
 }
 .vetra-region-zoom-card {
   display: flex;

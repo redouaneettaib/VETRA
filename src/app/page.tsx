@@ -19,10 +19,6 @@ import {
   Users,
   KeyRound,
   Mail,
-  Sparkles,
-  ShieldAlert,
-  MessageSquareText,
-  Radar,
   MapPin,
   ChevronDown,
   Clock3,
@@ -63,7 +59,6 @@ import AdminPasswordReset from './AdminPasswordReset';
 import AdminResetRequests, {
   type PendingResetRequest,
 } from './AdminResetRequests';
-import CentralAiHub, { type CentralAiSection } from './CentralAiHub';
 import RubricIcon from './RubricIcon';
 import RegionalMap from './RegionalMap';
 import ReportNotifications from './ReportNotifications';
@@ -88,7 +83,7 @@ import { months } from '@/lib/analytics';
 import { formatReportStatus, revocationOriginLabel } from '@/lib/status';
 
 type Any = Record<string, any>;
-type Tab = 'dashboard' | 'saisie' | 'rapports' | 'reporting' | 'veille' | 'admin';
+type Tab = 'dashboard' | 'saisie' | 'rapports' | 'reporting' | 'admin';
 async function api(path: string, data?: Any) {
   const r = await fetch('/api/' + path, {
     method: data ? 'POST' : 'GET',
@@ -111,7 +106,6 @@ export default function Home() {
     [canevas, setCanevas] = useState<Any>({ rubrics: [], rows: [] }),
     [reports, setReports] = useState<Any[]>([]),
     [tab, setTab] = useState<Tab>('dashboard'),
-    [aiSection, setAiSection] = useState<CentralAiSection>('summary'),
     [month, setMonth] = useState(new Date().getMonth() + 1),
     [year, setYear] = useState(new Date().getFullYear()),
     [service, setService] = useState(''),
@@ -518,7 +512,6 @@ export default function Home() {
     saisie: 'Saisie mensuelle',
     rapports: 'Rapports et validation',
     reporting: 'Reporting officiel',
-    veille: 'Veille & Analyse IA',
     admin: 'Administration',
   };
   const nav: [Tab, React.ReactNode][] = [
@@ -526,9 +519,6 @@ export default function Home() {
     ['saisie', <ClipboardList size={18} />],
     ['rapports', <ShieldCheck size={18} />],
     ['reporting', <BarChart3 size={18} />],
-    ...(me.user.role === 'DIRECTION_CENTRALE'
-      ? ([['veille', <Sparkles size={18} />]] as [Tab, React.ReactNode][])
-      : []),
     ...(me.user.role === 'ADMIN_NATIONAL'
       ? ([['admin', <Settings size={18} />]] as [Tab, React.ReactNode][])
       : []),
@@ -822,83 +812,6 @@ export default function Home() {
                 </button>
               ))}
             </div>
-            {me.user.role === 'DIRECTION_CENTRALE' && (
-              <div className="panel space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-bold text-navy flex items-center gap-2">
-                      <Sparkles
-                        size={17}
-                        className="text-teal"
-                        aria-hidden="true"
-                      />
-                      Veille sanitaire &amp; Analyse IA — Direction centrale
-                    </h2>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Accès rapide aux outils d’aide à la décision sur le
-                      périmètre national ({months[month - 1]} {year}).
-                    </p>
-                  </div>
-                </div>
-                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  {(
-                    [
-                      {
-                        id: 'summary',
-                        label: 'Synthèse exécutive',
-                        hint: 'Note nationale consolidée',
-                        Icon: FileText,
-                      },
-                      {
-                        id: 'anomalies',
-                        label: 'Contrôle anomalies',
-                        hint: 'Audit qualité des rapports',
-                        Icon: ShieldAlert,
-                      },
-                      {
-                        id: 'qa',
-                        label: 'Assistant analytique',
-                        hint: 'Questions en français / arabe',
-                        Icon: MessageSquareText,
-                      },
-                      {
-                        id: 'signals',
-                        label: 'Signaux faibles',
-                        hint: 'Veille sanitaire sur 6 mois',
-                        Icon: Radar,
-                      },
-                    ] as Array<{
-                      id: CentralAiSection;
-                      label: string;
-                      hint: string;
-                      Icon: typeof FileText;
-                    }>
-                  ).map(({ id, label, hint, Icon }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className="text-left rounded-xl border border-slate-200 hover:border-teal hover:bg-slate-50 px-3.5 py-3 transition-colors flex items-start gap-2.5"
-                      onClick={() => {
-                        setAiSection(id);
-                        setTab('veille');
-                      }}
-                    >
-                      <span className="rounded-lg bg-emerald-50 text-teal p-2 shrink-0">
-                        <Icon size={17} aria-hidden="true" />
-                      </span>
-                      <span className="min-w-0">
-                        <strong className="block text-sm text-navy">
-                          {label}
-                        </strong>
-                        <span className="block text-xs text-slate-600">
-                          {hint}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
             <RegionalMap
               regions={org.regions}
               services={org.services.filter(
@@ -2037,12 +1950,14 @@ export default function Home() {
                             r.status === 'SOUMIS' && (
                               <button
                                 type="button"
-                                className="btn green"
+                                title="Valider définitivement le rapport"
+                                aria-label="Valider définitivement le rapport"
+                                className="vetra-action-icon vetra-action-validate"
                                 onClick={() =>
                                   requestWorkflowAction(r.id, 'valider')
                                 }
                               >
-                                Valider
+                                <BadgeCheck size={19} aria-hidden="true" />
                               </button>
                             )}
                           {((me.user.role === 'CHEF_DIVISION' &&
@@ -2051,12 +1966,14 @@ export default function Home() {
                               ['SOUMIS', 'VALIDE'].includes(r.status))) && (
                             <button
                               type="button"
-                              className="btn red"
+                              title="Révoquer le rapport"
+                              aria-label="Révoquer le rapport"
+                              className="vetra-action-icon vetra-action-revoke"
                               onClick={() =>
                                 requestWorkflowAction(r.id, 'revoquer')
                               }
                             >
-                              Révoquer
+                              <RotateCcw size={19} aria-hidden="true" />
                             </button>
                           )}
                         </div> : <span className="text-sm text-slate-500">En attente de saisie</span>}
@@ -2073,7 +1990,6 @@ export default function Home() {
           <Reporting
             initialYear={year}
             initialMonth={month}
-            isCentralDirector={me.user.role === 'DIRECTION_CENTRALE'}
             services={org.services
               .map((item: Any) => ({
                 id: item.id,
@@ -2083,18 +1999,6 @@ export default function Home() {
                 ),
               }))
               .filter((item: Any) => item.region)}
-          />
-        )}
-        {tab === 'veille' && me.user.role === 'DIRECTION_CENTRALE' && (
-          <CentralAiHub
-            key={aiSection}
-            year={year}
-            month={month}
-            initialSection={aiSection}
-            onOpenReport={(serviceId) => {
-              setService(serviceId);
-              setTab('saisie');
-            }}
           />
         )}
         {tab === 'admin' && me.user.role === 'ADMIN_NATIONAL' && (

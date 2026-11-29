@@ -1,8 +1,17 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Building2, ChevronDown, ChevronUp, MapPin, ShieldCheck } from 'lucide-react';
-import geography from '@/lib/regions-maroc.json';
 import {
+  Building2,
+  ChevronDown,
+  ChevronUp,
+  MapPin,
+  ShieldCheck,
+} from 'lucide-react';
+import geography from '@/lib/regions-maroc.json';
+import provincesByRegion from '@/lib/provinces-maroc.json';
+import { reportCompletionPercent } from '@/lib/forms';
+import {
+  matchServiceToProvince,
   officialRegionRank,
   previousPeriod,
   regionalProgress,
@@ -16,13 +25,32 @@ import { formatReportStatus } from '@/lib/status';
 export type RegionalMapServiceItem = RegionalService & {
   id: string;
   name?: string;
-  kind?: string;
+  kind: string;
+  rights?: { rubricId: string; enabled: boolean }[];
 };
 
 export type RegionalMapReportSummary = {
   status?: string | null;
   revokedByRole?: string | null;
+  data?: unknown;
 };
+
+type ProvinceFeature = {
+  code: string;
+  name: string;
+  cx: number;
+  cy: number;
+  path: string;
+};
+
+type RegionProvincesMap = {
+  id: string;
+  name: string;
+  viewBox: string;
+  provinces: ProvinceFeature[];
+};
+
+const PROVINCE_MAPS = provincesByRegion as Record<string, RegionProvincesMap>;
 
 const palette = ['#ffffff', '#d1eadd', '#8eccac', '#399f75', '#0f654c'];
 const scale = (rate: number) =>
@@ -43,47 +71,12 @@ const frenchMonth = (year: number, month: number) =>
     timeZone: 'UTC',
   }).format(new Date(Date.UTC(year, month - 1, 1)));
 
-function computePathViewBox(pathData: string): string {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  const matcher = /(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g;
-  let match: RegExpExecArray | null;
-  while ((match = matcher.exec(pathData)) !== null) {
-    const x = Number(match[1]);
-    const y = Number(match[2]);
-    if (Number.isFinite(x) && Number.isFinite(y)) {
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    }
+function findRegionProvinceMap(regionName: string): RegionProvincesMap | null {
+  const target = regionKey(regionName);
+  for (const entry of Object.values(PROVINCE_MAPS)) {
+    if (regionKey(entry.name) === target) return entry;
   }
-  if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
-    return geography.viewBox;
-  }
-  const width = Math.max(10, maxX - minX);
-  const height = Math.max(10, maxY - minY);
-  const padX = width * 0.14;
-  const padY = height * 0.14;
-  return `${(minX - padX).toFixed(1)} ${(minY - padY).toFixed(1)} ${(width + padX * 2).toFixed(1)} ${(height + padY * 2).toFixed(1)}`;
-}
-
-function statusDotColor(status?: string | null): string {
-  switch (status) {
-    case 'VALIDE':
-      return '#0f654c';
-    case 'SOUMIS':
-      return '#d97706';
-    case 'REVOQUE':
-      return '#dc2626';
-    case 'BROUILLON':
-    case 'CORRIGE':
-      return '#6d28d9';
-    default:
-      return '#cbd5e1';
-  }
+  return null;
 }
 
 export default function RegionalMap({
@@ -116,6 +109,8 @@ export default function RegionalMap({
     userRole === 'DIRECTION_CENTRALE' ||
     userRole === 'ADMIN_NATIONAL';
 
+  const [selectedProvince, setSelectedProvince] = useState('');
+  const [hoveredProvince, setHoveredProvince] = useState('');
   const [history, setHistory] = useState<{
     key: string;
     ids: Set<string> | null;
@@ -184,7 +179,7 @@ export default function RegionalMap({
     updateScrollState();
     window.addEventListener('resize', updateScrollState);
     return () => window.removeEventListener('resize', updateScrollState);
-  }, [rowCount, updateScrollState]);
+  }, [rowCount, selectedProvince, updateScrollState]);
 
   useEffect(() => {
     if (!selected || !showNationalMap) return;
@@ -201,256 +196,418 @@ export default function RegionalMap({
     el.scrollBy({ top: direction * step, behavior: 'smooth' });
   };
 
-  // === VUE DÉCOUPAGE RÉGIONAL (Directeur régional, Chef de division, Chef de service) ===
+  // === VUE DÉCOUPAGE PAR PROVINCES DE LA RÉGION (Chef de division / Directeur régional / Chef de service) ===
   if (!showNationalMap) {
     const activeRow = rows[0] ?? null;
     const activeRegionName =
       activeRow?.name || regions[0]?.name || 'Direction régionale';
-    const geoRegion = geography.regions.find(
-      (r) => regionKey(r.name) === regionKey(activeRegionName),
-    );
-    const regionalViewBox = geoRegion
-      ? computePathViewBox(geoRegion.path)
-      : geography.viewBox;
+    const provinceMap = findRegionProvinceMap(activeRegionName);
 
-    const sortedServices = [...services].sort((a, b) => {
-      const aBorder = a.kind === 'FRONTALIER' ? 1 : 0;
-      const bBorder = b.kind === 'FRONTALIER' ? 1 : 0;
-      if (aBorder !== bBorder) return aBorder - bBorder;
-      return (a.name || a.id).localeCompare(b.name || b.id, 'fr');
-    });
+    if (provinceMap) {
+      const servicesWithMeta = [...services]
+        .map((srv) => {
+          const rep = reportByService?.get(srv.id);
+          const pct = reportCompletionPercent(
+            rep ? { status: rep.status ?? undefined, data: rep.data } : null,
+            srv.rights || [],
+            srv.kind || 'PROVINCIAL',
+          );
+          const provCode = matchServiceToProvince(
+            srv.name || '',
+            provinceMap.provinces,
+          );
+          const provName =
+            provinceMap.provinces.find((p) => p.code === provCode)?.name ??
+            null;
+          return {
+            service: srv,
+            report: rep,
+            pct,
+            provCode,
+            provName,
+          };
+        })
+        .sort((a, b) => {
+          const aBorder = a.service.kind === 'FRONTALIER' ? 1 : 0;
+          const bBorder = b.service.kind === 'FRONTALIER' ? 1 : 0;
+          if (aBorder !== bBorder) return aBorder - bBorder;
+          return (a.service.name || a.service.id).localeCompare(
+            b.service.name || b.service.id,
+            'fr',
+          );
+        });
 
-    const provincialCount = sortedServices.filter(
-      (s) => s.kind !== 'FRONTALIER',
-    ).length;
-    const borderCount = sortedServices.filter(
-      (s) => s.kind === 'FRONTALIER',
-    ).length;
-    const validatedCount = sortedServices.filter(
-      (s) => reportByService?.get(s.id)?.status === 'VALIDE',
-    ).length;
-    const rate = activeRow?.rate ?? 0;
+      const byProvinceCode = new Map<string, typeof servicesWithMeta>();
+      for (const item of servicesWithMeta) {
+        if (!item.provCode) continue;
+        const arr = byProvinceCode.get(item.provCode) ?? [];
+        arr.push(item);
+        byProvinceCode.set(item.provCode, arr);
+      }
 
-    return (
-      <section className="panel vetra-map-panel">
-        <header className="flex flex-wrap justify-between items-start gap-2">
-          <div>
-            <h2 className="flex items-center gap-2 text-lg font-bold text-navy">
-              <MapPin className="text-teal" size={20} /> Découpage territorial —{' '}
-              {activeRegionName}
-            </h2>
-            <p className="text-sm text-slate-600 mt-1">
-              Services vétérinaires de la région · {frenchMonth(year, month)}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-900 tabular-nums">
-              <ShieldCheck size={14} aria-hidden="true" />
-              {validatedCount}/{sortedServices.length} validés
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 tabular-nums">
-              <Building2 size={14} aria-hidden="true" />
-              {activeRow?.current ?? recorded.size}/{sortedServices.length}{' '}
-              saisis ({rate} %)
-            </span>
-          </div>
-        </header>
+      const avgCompletion = servicesWithMeta.length
+        ? Math.round(
+            servicesWithMeta.reduce((acc, item) => acc + item.pct, 0) /
+              servicesWithMeta.length,
+          )
+        : 0;
+      const validatedCount = servicesWithMeta.filter(
+        (item) => item.report?.status === 'VALIDE',
+      ).length;
+      const hasUnassignedProvince = provinceMap.provinces.some(
+        (p) => !(byProvinceCode.get(p.code)?.length),
+      );
 
-        <div className="vetra-map-layout">
-          <div className="vetra-region-zoom-card">
-            {geoRegion ? (
-              <svg
-                viewBox={regionalViewBox}
-                className="vetra-region-zoom-svg"
-                role="img"
-                aria-label={`Découpage géographique de la région ${activeRegionName} : ${activeRow?.current ?? 0} sur ${sortedServices.length} rapports saisis (${rate} %)`}
-              >
-                <path
-                  d={geoRegion.path}
-                  fill={scale(rate)}
-                  stroke="#0f654c"
-                  strokeWidth={2.2}
-                  vectorEffect="non-scaling-stroke"
-                  fillRule="evenodd"
-                >
-                  <title>
-                    {activeRegionName} ({geoRegion.id}) · {rate} % saisis ·{' '}
-                    {validatedCount}/{sortedServices.length} validés
-                  </title>
-                </path>
-              </svg>
-            ) : (
-              <div className="flex h-48 items-center justify-center text-sm text-slate-500">
-                Contour cartographique non disponible pour cette région.
-              </div>
-            )}
+      const focusedCode = hoveredProvince || selectedProvince;
+      const focusedProvince = focusedCode
+        ? provinceMap.provinces.find((p) => p.code === focusedCode)
+        : null;
+      const focusedItems = focusedCode
+        ? byProvinceCode.get(focusedCode) ?? []
+        : [];
+      const focusedPct = focusedItems.length
+        ? Math.round(
+            focusedItems.reduce((acc, i) => acc + i.pct, 0) /
+              focusedItems.length,
+          )
+        : null;
 
-            <div className="vetra-region-zoom-meta">
-              <div className="flex items-center justify-between gap-2">
-                <strong className="text-sm text-navy truncate">
-                  {activeRegionName}
-                </strong>
-                {geoRegion && (
-                  <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[11px] font-bold text-slate-700">
-                    {geoRegion.id}
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                <span>
-                  {provincialCount} provincial{provincialCount > 1 ? 'aux' : ''}
-                  {borderCount > 0
-                    ? ` · ${borderCount} frontalier${borderCount > 1 ? 's' : ''}`
-                    : ''}
-                </span>
-                {activeRow?.delta != null && (
-                  <span
-                    className={
-                      'font-semibold tabular-nums ' +
-                      (activeRow.delta > 0
-                        ? 'text-emerald-700'
-                        : activeRow.delta < 0
-                          ? 'text-rose-700'
-                          : 'text-slate-600')
-                    }
-                  >
-                    {activeRow.delta > 0 ? '+' : ''}
-                    {activeRow.delta} pts vs{' '}
-                    {frenchMonth(previousYear, previousMonth)}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
+      const visibleServices = selectedProvince
+        ? servicesWithMeta.filter((item) => item.provCode === selectedProvince)
+        : servicesWithMeta;
 
-          <div className="min-w-0">
-            <div className="vetra-region-header">
-              <div className="min-w-0">
-                <h3 className="font-bold text-sm text-navy">
-                  Découpage par service vétérinaire (provinces &amp; postes)
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {sortedServices.length} service
-                  {sortedServices.length > 1 ? 's' : ''} rattaché
-                  {sortedServices.length > 1 ? 's' : ''} · cliquez pour
-                  consulter le rapport
-                </p>
-              </div>
-              {scrollState.hasOverflow && (
-                <div
-                  className="vetra-region-scroll-controls"
-                  aria-label="Défilement de la liste des services"
-                >
-                  <button
-                    type="button"
-                    className="vetra-region-scroll-btn"
-                    aria-label="Services précédents"
-                    title="Monter dans la liste"
-                    disabled={!scrollState.canUp}
-                    onClick={() => scrollListBy(-1)}
-                  >
-                    <ChevronUp size={16} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="vetra-region-scroll-btn"
-                    aria-label="Services suivants"
-                    title="Descendre dans la liste"
-                    disabled={!scrollState.canDown}
-                    onClick={() => scrollListBy(1)}
-                  >
-                    <ChevronDown size={16} aria-hidden="true" />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {sortedServices.length === 0 ? (
-              <p className="text-sm text-slate-600 py-4">
-                Aucun service dans ce périmètre régional.
+      return (
+        <section className="panel vetra-map-panel">
+          <header className="flex flex-wrap justify-between items-start gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-lg font-bold text-navy">
+                <MapPin className="text-teal" size={20} /> Découpage provincial
+                — {activeRegionName}
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">
+                Évolution de la complétude des services par province ·{' '}
+                {frenchMonth(year, month)}
               </p>
-            ) : (
-              <div className="vetra-region-scroll-wrap">
-                <ul
-                  ref={listRef}
-                  className="vetra-region-list"
-                  aria-label="Services vétérinaires de la région"
-                  onScroll={updateScrollState}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {selectedProvince && (
+                <button
+                  type="button"
+                  className="btn alt text-xs py-1 px-2.5"
+                  onClick={() => setSelectedProvince('')}
                 >
-                  {sortedServices.map((srv, index) => {
-                    const rep = reportByService?.get(srv.id);
-                    const rawStatus = rep?.status || null;
-                    const displayStatus = formatReportStatus(
-                      rawStatus,
-                      rep?.revokedByRole,
-                    );
-                    return (
-                      <li key={srv.id}>
-                        <button
-                          type="button"
-                          onClick={() => onOpenService?.(srv.id)}
-                          title={`Consulter ${srv.name || srv.id}`}
-                        >
-                          <span className="vetra-region-item-main">
-                            <span
-                              className="vetra-region-rank"
-                              aria-hidden="true"
-                            >
-                              {String(index + 1).padStart(2, '0')}
-                            </span>
-                            <i
-                              className="vetra-region-dot"
-                              aria-hidden="true"
-                              style={{ background: statusDotColor(rawStatus) }}
-                            />
-                            <span className="min-w-0">
-                              <strong className="block truncate">
-                                {srv.name || srv.id}
-                              </strong>
-                              <small>
-                                {srv.kind === 'FRONTALIER'
-                                  ? 'Service frontalier (DCSP)'
-                                  : 'Service provincial / préfectoral'}
-                              </small>
-                            </span>
-                          </span>
-                          <span className="shrink-0">
-                            <span className={'badge ' + (rawStatus || '')}>
-                              {displayStatus}
-                            </span>
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
+                  Toutes les provinces
+                </button>
+              )}
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-900 tabular-nums">
+                <ShieldCheck size={14} aria-hidden="true" />
+                {validatedCount}/{servicesWithMeta.length} validés
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 tabular-nums">
+                <Building2 size={14} aria-hidden="true" />
+                Complétude moyenne : {avgCompletion} %
+              </span>
+            </div>
+          </header>
+
+          <div className="vetra-map-layout">
+            <div className="vetra-region-zoom-card">
+              <svg
+                viewBox={provinceMap.viewBox}
+                className="vetra-region-zoom-svg"
+                role="group"
+                aria-label={`Carte des provinces de la région ${activeRegionName}`}
+              >
+                {provinceMap.provinces.map((prov) => {
+                  const items = byProvinceCode.get(prov.code) ?? [];
+                  const hasServices = items.length > 0;
+                  const pct = hasServices
+                    ? Math.round(
+                        items.reduce((acc, i) => acc + i.pct, 0) / items.length,
+                      )
+                    : null;
+                  const isSelected = selectedProvince === prov.code;
+                  const label = hasServices
+                    ? `${prov.name} : ${pct} % de complétude (${items
+                        .map(
+                          (i) =>
+                            `${i.service.name ?? i.service.id} · ${i.pct} % · ${formatReportStatus(i.report?.status, i.report?.revokedByRole)}`,
+                        )
+                        .join(' ; ')})`
+                    : `${prov.name} : aucun service rattaché dans ce périmètre`;
+
+                  return (
+                    <path
+                      key={prov.code}
+                      d={prov.path}
+                      fill={hasServices && pct !== null ? scale(pct) : '#f1f5f9'}
+                      stroke={
+                        isSelected
+                          ? '#142d46'
+                          : hasServices
+                            ? '#475569'
+                            : '#94a3b8'
+                      }
+                      strokeWidth={isSelected ? 2.2 : 1.1}
+                      strokeDasharray={hasServices ? undefined : '3 2'}
+                      vectorEffect="non-scaling-stroke"
+                      fillRule="evenodd"
+                      role={hasServices ? 'button' : undefined}
+                      tabIndex={hasServices ? 0 : undefined}
+                      aria-label={label}
+                      aria-pressed={hasServices ? isSelected : undefined}
+                      className={
+                        hasServices
+                          ? 'vetra-region-shape'
+                          : 'vetra-province-unassigned'
+                      }
+                      onMouseEnter={() => setHoveredProvince(prov.code)}
+                      onMouseLeave={() => setHoveredProvince('')}
+                      onClick={
+                        hasServices
+                          ? () =>
+                              setSelectedProvince((cur) =>
+                                cur === prov.code ? '' : prov.code,
+                              )
+                          : undefined
+                      }
+                      onKeyDown={
+                        hasServices
+                          ? (event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                setSelectedProvince((cur) =>
+                                  cur === prov.code ? '' : prov.code,
+                                );
+                              }
+                            }
+                          : undefined
+                      }
+                    >
+                      <title>{label}</title>
+                    </path>
+                  );
+                })}
+              </svg>
+
+              <div className="vetra-region-zoom-meta">
+                <div className="flex items-center justify-between gap-2 min-h-[1.35rem]">
+                  {focusedProvince ? (
+                    <>
+                      <strong className="text-sm text-navy truncate">
+                        {focusedProvince.name}
+                      </strong>
+                      <span className="text-xs font-bold tabular-nums text-teal shrink-0">
+                        {focusedPct !== null
+                          ? `${focusedPct} % de complétude`
+                          : 'Aucun service rattaché'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-sm text-navy truncate">
+                        {activeRegionName} ({provinceMap.provinces.length}{' '}
+                        provinces / préfectures)
+                      </strong>
+                      <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 shrink-0">
+                        {provinceMap.id}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-x-3 gap-y-1 justify-center text-xs text-slate-600 pt-1">
+                  {['0 %', '1–49 %', '50–74 %', '75–99 %', '100 %'].map(
+                    (lbl, index) => (
+                      <span
+                        key={lbl}
+                        className="inline-flex items-center gap-1"
+                      >
+                        <i
+                          className="h-3 w-3 rounded-sm border border-slate-300"
+                          style={{ background: palette[index] }}
+                        />{' '}
+                        {lbl}
+                      </span>
+                    ),
+                  )}
+                  {hasUnassignedProvince && (
+                    <span className="inline-flex items-center gap-1">
+                      <i
+                        className="h-3 w-3 rounded-sm border border-dashed border-slate-400"
+                        style={{ background: '#f1f5f9' }}
+                      />{' '}
+                      Sans service
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="vetra-region-header">
+                <div className="min-w-0">
+                  <h3 className="font-bold text-sm text-navy">
+                    {selectedProvince
+                      ? `Services · ${
+                          provinceMap.provinces.find(
+                            (p) => p.code === selectedProvince,
+                          )?.name ?? 'Province sélectionnée'
+                        }`
+                      : 'Complétude des services vétérinaires de la région'}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {visibleServices.length} service
+                    {visibleServices.length > 1 ? 's' : ''} · cliquez pour
+                    consulter le rapport
+                  </p>
+                </div>
                 {scrollState.hasOverflow && (
-                  <div className="vetra-region-scroll-footer">
+                  <div
+                    className="vetra-region-scroll-controls"
+                    aria-label="Défilement de la liste des services"
+                  >
                     <button
                       type="button"
-                      className="vetra-region-scroll-hint"
-                      onClick={() => scrollListBy(scrollState.canDown ? 1 : -1)}
+                      className="vetra-region-scroll-btn"
+                      aria-label="Services précédents"
+                      title="Monter dans la liste"
+                      disabled={!scrollState.canUp}
+                      onClick={() => scrollListBy(-1)}
                     >
-                      {scrollState.canDown ? (
-                        <>
-                          <ChevronDown size={14} aria-hidden="true" />
-                          Voir les autres services de la région
-                        </>
-                      ) : (
-                        <>
-                          <ChevronUp size={14} aria-hidden="true" />
-                          Revenir en haut de la liste
-                        </>
-                      )}
+                      <ChevronUp size={16} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="vetra-region-scroll-btn"
+                      aria-label="Services suivants"
+                      title="Descendre dans la liste"
+                      disabled={!scrollState.canDown}
+                      onClick={() => scrollListBy(1)}
+                    >
+                      <ChevronDown size={16} aria-hidden="true" />
                     </button>
                   </div>
                 )}
               </div>
-            )}
+
+              {visibleServices.length === 0 ? (
+                <p className="text-sm text-slate-600 py-4">
+                  Aucun service dans cette sélection.
+                </p>
+              ) : (
+                <div className="vetra-region-scroll-wrap">
+                  <ul
+                    ref={listRef}
+                    className="vetra-region-list"
+                    aria-label="Complétude des services vétérinaires"
+                    onScroll={updateScrollState}
+                  >
+                    {visibleServices.map(
+                      ({ service: srv, report: rep, pct, provName }, index) => {
+                        const rawStatus = rep?.status || null;
+                        const displayStatus = formatReportStatus(
+                          rawStatus,
+                          rep?.revokedByRole,
+                        );
+                        return (
+                          <li key={srv.id}>
+                            <button
+                              type="button"
+                              onClick={() => onOpenService?.(srv.id)}
+                              title={`Consulter ${srv.name || srv.id} (${pct} %)`}
+                            >
+                              <span className="vetra-region-item-main">
+                                <span
+                                  className="vetra-region-rank"
+                                  aria-hidden="true"
+                                >
+                                  {String(index + 1).padStart(2, '0')}
+                                </span>
+                                <i
+                                  className="vetra-region-dot"
+                                  aria-hidden="true"
+                                  style={{ background: scale(pct) }}
+                                />
+                                <span className="min-w-0">
+                                  <strong className="block truncate">
+                                    {srv.name || srv.id}
+                                  </strong>
+                                  <small className="flex items-center gap-1.5 flex-wrap">
+                                    <span>
+                                      {provName ? `${provName} · ` : ''}
+                                      {srv.kind === 'FRONTALIER'
+                                        ? 'Frontalier'
+                                        : 'Provincial'}
+                                    </span>
+                                    <span
+                                      className={'badge ' + (rawStatus || '')}
+                                      style={{
+                                        fontSize: '0.66rem',
+                                        padding: '0.06rem 0.38rem',
+                                      }}
+                                    >
+                                      {displayStatus}
+                                    </span>
+                                  </small>
+                                </span>
+                              </span>
+                              <span className="text-right tabular-nums shrink-0">
+                                <strong>{pct} %</strong>
+                                <span
+                                  className="block mt-1 h-1.5 w-14 rounded-full bg-slate-200 overflow-hidden"
+                                  aria-hidden="true"
+                                >
+                                  <span
+                                    className="block h-full rounded-full"
+                                    style={{
+                                      width: `${pct}%`,
+                                      background:
+                                        pct === 0 ? '#cbd5e1' : scale(pct),
+                                    }}
+                                  />
+                                </span>
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      },
+                    )}
+                  </ul>
+                  {scrollState.hasOverflow && (
+                    <div className="vetra-region-scroll-footer">
+                      <button
+                        type="button"
+                        className="vetra-region-scroll-hint"
+                        onClick={() =>
+                          scrollListBy(scrollState.canDown ? 1 : -1)
+                        }
+                      >
+                        {scrollState.canDown ? (
+                          <>
+                            <ChevronDown size={14} aria-hidden="true" />
+                            Voir les autres services de la région
+                          </>
+                        ) : (
+                          <>
+                            <ChevronUp size={14} aria-hidden="true" />
+                            Revenir en haut de la liste
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      </section>
-    );
+          <p className="text-xs text-slate-500">
+            Découpage administratif provincial (RGPH 2024) — Reporting DPA
+            (e-Reporting). Cliquez sur une province pour filtrer ses services.
+          </p>
+        </section>
+      );
+    }
   }
 
   // === VUE CARTE NATIONALE DU MAROC (Direction centrale & Administrateur national) ===
@@ -494,9 +651,7 @@ export default function RegionalMap({
                   key={region.id}
                   d={region.path}
                   fill={row ? scale(row.rate) : 'transparent'}
-                  stroke={
-                    row?.id === selected ? '#142d46' : '#94a3b8'
-                  }
+                  stroke={row?.id === selected ? '#142d46' : '#94a3b8'}
                   strokeWidth={row && row.id === selected ? 2 : 1.1}
                   vectorEffect="non-scaling-stroke"
                   fillRule="evenodd"
@@ -527,21 +682,17 @@ export default function RegionalMap({
             })}
           </svg>
           <div className="flex flex-wrap gap-x-3 gap-y-1 justify-center text-xs text-slate-600">
-            {[
-              '0 %',
-              '1–49 %',
-              '50–74 %',
-              '75–99 %',
-              '100 %',
-            ].map((label, index) => (
-              <span key={label} className="inline-flex items-center gap-1">
-                <i
-                  className="h-3 w-3 rounded-sm border border-slate-300"
-                  style={{ background: palette[index] }}
-                />{' '}
-                {label}
-              </span>
-            ))}
+            {['0 %', '1–49 %', '50–74 %', '75–99 %', '100 %'].map(
+              (label, index) => (
+                <span key={label} className="inline-flex items-center gap-1">
+                  <i
+                    className="h-3 w-3 rounded-sm border border-slate-300"
+                    style={{ background: palette[index] }}
+                  />{' '}
+                  {label}
+                </span>
+              ),
+            )}
           </div>
         </div>
         <div className="min-w-0">

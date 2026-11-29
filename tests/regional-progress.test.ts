@@ -93,5 +93,33 @@ describe('Progression régionale', () => {
     expect(officialRegionRank('Guelmim - Oued Noun')).toBe(12);
     expect(officialRegionRank('Autre région')).toBe(99);
   });
+  it('associe chaque service vétérinaire de présentation à sa province RGPH 2024', async () => {
+    const { matchServiceToProvince } = await import(
+      '../src/lib/regional-progress'
+    );
+    const provincesData = (await import('../src/lib/provinces-maroc.json'))
+      .default;
+    const { PRESENTATION_SERVICES } = await import(
+      '../src/lib/demo-presentation'
+    );
+    const regionsByKey = new Map(
+      Object.values(provincesData).map((region) => [
+        regionKey(region.name),
+        region,
+      ]),
+    );
+    expect(Object.keys(provincesData)).toHaveLength(12);
+    const unmatched: string[] = [];
+    for (const svc of PRESENTATION_SERVICES) {
+      const regionGeo = regionsByKey.get(regionKey(svc.regionName));
+      expect(regionGeo).toBeDefined();
+      const matched = matchServiceToProvince(
+        svc.name,
+        regionGeo?.provinces ?? [],
+      );
+      if (!matched) unmatched.push(`${svc.regionName} :: ${svc.name}`);
+    }
+    expect(unmatched).toEqual([]);
+  });
 });
 

@@ -3,11 +3,13 @@
 import { useEffect, useId, useState } from 'react';
 import {
   Activity,
+  BarChart3,
+  Calendar,
   CalendarDays,
-  Check,
-  Copy,
-  Loader2,
-  Sparkles,
+  ChevronDown,
+  Clock3,
+  FileBarChart2,
+  Layers,
 } from 'lucide-react';
 import {
   format,
@@ -213,12 +215,10 @@ export default function Reporting({
   services,
   initialYear,
   initialMonth,
-  isCentralDirector = false,
 }: {
   services: Service[];
   initialYear: number;
   initialMonth: number;
-  isCentralDirector?: boolean;
 }) {
   const [filters, setFilters] = useState<Filters>({
     year: initialYear,
@@ -231,26 +231,18 @@ export default function Reporting({
     rubrics: [],
     metric: '',
   });
-  const [yearInput, setYearInput] = useState(String(initialYear));
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState<{
     key: string;
     analysis: Analysis;
   } | null>(null);
-  const [metricSearch, setMetricSearch] = useState('');
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiError, setAiError] = useState('');
-  const [aiCopied, setAiCopied] = useState(false);
-  const [aiSummary, setAiSummary] = useState<{
-    key: string;
-    titre: string;
-    synthese: string;
-    faitsMarquants: string[];
-    pointsVigilance: string[];
-    recommandations: string[];
-    periodLabel: string;
-  } | null>(null);
+  const currentMaxYear = Math.max(initialYear, new Date().getFullYear()) + 1;
+  const minYear = Math.min(2020, initialYear - 5);
+  const yearOptions = Array.from(
+    { length: currentMaxYear - minYear + 1 },
+    (_, i) => currentMaxYear - i,
+  );
   const update = (changes: Partial<Filters>) =>
     setFilters((current) => ({ ...current, ...changes }));
   const catalog =
@@ -382,75 +374,111 @@ export default function Reporting({
           <CalendarDays size={19} />
           <h3 className="font-semibold">Période et périmètre</h3>
         </div>
-        <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
-          <label className="grid gap-1 text-sm font-medium">
-            Rapport
-            <select
-              value={filters.mode}
-              onChange={(e) => {
-                const mode = e.target.value as Filters['mode'];
-                update({ mode, trend: mode === 'year' ? 'years' : 'months' });
-              }}
-            >
-              <option value="month">Mensuel</option>
-              <option value="year">Annuel</option>
-            </select>
+        <div className="vetra-scope-bar is-reporting">
+          <label className="vetra-scope-field">
+            <span className="vetra-scope-icon is-service" aria-hidden="true">
+              <FileBarChart2 size={16} />
+            </span>
+            <span className="vetra-scope-body">
+              <span className="vetra-scope-label">Rapport</span>
+              <span className="vetra-scope-select-wrap">
+                <select
+                  aria-label="Type de rapport"
+                  className="vetra-scope-select"
+                  value={filters.mode}
+                  onChange={(e) => {
+                    const mode = e.target.value as Filters['mode'];
+                    update({ mode, trend: mode === 'year' ? 'years' : 'months' });
+                  }}
+                >
+                  <option value="month">Mensuel</option>
+                  <option value="year">Annuel</option>
+                </select>
+                <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
+              </span>
+            </span>
           </label>
-          <form
-            className="grid gap-1 text-sm font-medium"
-            onSubmit={(e) => {
-              e.preventDefault();
-              update({ year: Number(yearInput) });
-            }}
-          >
-            <label htmlFor="report-year">Année</label>
-            <div className="flex gap-1">
-              <input
-                id="report-year"
-                type="number"
-                required
-                min={1900}
-                max={9999}
-                className="min-w-0 w-full"
-                value={yearInput}
-                onChange={(e) => setYearInput(e.target.value)}
-              />
-              <button
-                className="btn alt"
-                disabled={Number(yearInput) === filters.year}
-              >
-                Appliquer
-              </button>
-            </div>
-          </form>
+
+          <span className="vetra-scope-divider" aria-hidden="true" />
+
+          <label className="vetra-scope-field">
+            <span className="vetra-scope-icon is-region" aria-hidden="true">
+              <Calendar size={16} />
+            </span>
+            <span className="vetra-scope-body">
+              <span className="vetra-scope-label">Année</span>
+              <span className="vetra-scope-select-wrap">
+                <select
+                  aria-label="Année"
+                  className="vetra-scope-select"
+                  value={filters.year}
+                  onChange={(e) => update({ year: Number(e.target.value) })}
+                >
+                  {yearOptions.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
+              </span>
+            </span>
+          </label>
+
           {filters.mode === 'month' && (
-            <label className="grid gap-1 text-sm font-medium">
-              Mois
-              <select
-                value={filters.month}
-                onChange={(e) => update({ month: Number(e.target.value) })}
-              >
-                {months.map((month, index) => (
-                  <option key={month} value={index + 1}>
-                    {month}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <>
+              <span className="vetra-scope-divider" aria-hidden="true" />
+              <label className="vetra-scope-field">
+                <span className="vetra-scope-icon is-region" aria-hidden="true">
+                  <CalendarDays size={16} />
+                </span>
+                <span className="vetra-scope-body">
+                  <span className="vetra-scope-label">Mois</span>
+                  <span className="vetra-scope-select-wrap">
+                    <select
+                      aria-label="Mois"
+                      className="vetra-scope-select"
+                      value={filters.month}
+                      onChange={(e) => update({ month: Number(e.target.value) })}
+                    >
+                      {months.map((month, index) => (
+                        <option key={month} value={index + 1}>
+                          {month}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
+                  </span>
+                </span>
+              </label>
+            </>
           )}
-          <label className="grid gap-1 text-sm font-medium">
-            Comparer
-            <select
-              value={filters.group}
-              onChange={(e) => {
-                setQuery('');
-                update({ group: e.target.value as Filters['group'], ids: [] });
-              }}
-            >
-              <option value="all">Périmètre global</option>
-              <option value="region">Régions</option>
-              <option value="service">Services</option>
-            </select>
+
+          <span className="vetra-scope-divider" aria-hidden="true" />
+
+          <label className="vetra-scope-field">
+            <span className="vetra-scope-icon is-service" aria-hidden="true">
+              <Layers size={16} />
+            </span>
+            <span className="vetra-scope-body">
+              <span className="vetra-scope-label">Comparer</span>
+              <span className="vetra-scope-select-wrap">
+                <select
+                  aria-label="Comparer"
+                  className="vetra-scope-select"
+                  value={filters.group}
+                  onChange={(e) => {
+                    setQuery('');
+                    update({ group: e.target.value as Filters['group'], ids: [] });
+                  }}
+                >
+                  <option value="all">Périmètre global</option>
+                  <option value="region">Régions</option>
+                  <option value="service">Services</option>
+                </select>
+                <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
+              </span>
+            </span>
           </label>
         </div>
         {filters.group !== 'all' && (
@@ -502,7 +530,6 @@ export default function Reporting({
                   type="checkbox"
                   checked={filters.rubrics.includes(id)}
                   onChange={() => {
-                    setMetricSearch('');
                     update({
                       rubrics: toggle(filters.rubrics, id),
                       metric: '',
@@ -541,227 +568,89 @@ export default function Reporting({
       {analysis && (
         <>
           <ReportingOverview analysis={analysis} />
-          {isCentralDirector && (
-            <article className="panel space-y-3 border-teal/30">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-bold text-navy flex items-center gap-2">
-                    <Sparkles
-                      size={17}
-                      className="text-teal"
-                      aria-hidden="true"
-                    />
-                    Synthèse exécutive IA (Direction centrale)
-                  </h3>
-                  <p className="text-xs text-slate-600">
-                    Génère une note institutionnelle correspondant exactement
-                    aux filtres actifs ci-dessus ({analysis.period}).
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {aiSummary?.key === key && (
-                    <button
-                      type="button"
-                      className="btn alt inline-flex items-center gap-1.5 text-sm"
-                      onClick={async () => {
-                        const text = [
-                          aiSummary.titre,
-                          `Période : ${aiSummary.periodLabel}`,
-                          '',
-                          aiSummary.synthese,
-                          '',
-                          'FAITS MARQUANTS :',
-                          ...aiSummary.faitsMarquants.map((f) => `- ${f}`),
-                          '',
-                          'POINTS DE VIGILANCE :',
-                          ...aiSummary.pointsVigilance.map((p) => `- ${p}`),
-                          '',
-                          'RECOMMANDATIONS :',
-                          ...aiSummary.recommandations.map((r) => `- ${r}`),
-                        ].join('\n');
-                        try {
-                          await navigator.clipboard.writeText(text);
-                          setAiCopied(true);
-                          setTimeout(() => setAiCopied(false), 2500);
-                        } catch {}
-                      }}
-                    >
-                      {aiCopied ? (
-                        <>
-                          <Check size={15} className="text-teal" />
-                          Copié
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={15} />
-                          Copier la note
-                        </>
-                      )}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn green inline-flex items-center gap-2 text-sm"
-                    disabled={aiBusy}
-                    onClick={async () => {
-                      setAiBusy(true);
-                      setAiError('');
-                      try {
-                        const res = await fetch('/api/ai/central', {
-                          method: 'POST',
-                          cache: 'no-store',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            action: 'summary',
-                            year: filters.year,
-                            month: filters.month,
-                            mode: filters.mode,
-                            group: filters.group,
-                            ids: filters.ids,
-                            rubrics: filters.rubrics,
-                          }),
-                        });
-                        const data = await res.json().catch(() => ({}));
-                        if (!res.ok)
-                          throw new Error(
-                            data.error || 'Erreur lors de la synthèse IA.',
-                          );
-                        setAiSummary({ key, ...data });
-                      } catch (err) {
-                        setAiError(
-                          err instanceof Error
-                            ? err.message
-                            : 'Erreur lors de la synthèse IA.',
-                        );
-                      } finally {
-                        setAiBusy(false);
-                      }
-                    }}
-                  >
-                    {aiBusy ? (
-                      <Loader2 size={15} className="animate-spin" />
-                    ) : (
-                      <Sparkles size={15} />
-                    )}
-                    {aiBusy ? 'Rédaction…' : 'Générer la note'}
-                  </button>
-                </div>
-              </div>
-              {aiError && (
-                <p
-                  role="alert"
-                  className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
-                >
-                  {aiError}
-                </p>
-              )}
-              {aiSummary?.key === key && (
-                <div className="space-y-3 border-t border-slate-100 pt-3">
-                  <h4 className="font-bold text-navy">{aiSummary.titre}</h4>
-                  <p className="text-sm text-slate-800 leading-relaxed">
-                    {aiSummary.synthese}
-                  </p>
-                  <div className="grid md:grid-cols-3 gap-3 text-sm">
-                    <div className="rounded-lg border border-slate-200 p-3 space-y-1.5">
-                      <strong className="text-navy text-xs uppercase">
-                        Faits marquants
-                      </strong>
-                      <ul className="list-disc pl-4 space-y-1 text-slate-700">
-                        {aiSummary.faitsMarquants.map((item, i) => (
-                          <li key={i}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-1.5">
-                      <strong className="text-amber-900 text-xs uppercase">
-                        Points de vigilance
-                      </strong>
-                      <ul className="list-disc pl-4 space-y-1 text-slate-700">
-                        {aiSummary.pointsVigilance.map((item, i) => (
-                          <li key={i}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 space-y-1.5">
-                      <strong className="text-emerald-900 text-xs uppercase">
-                        Recommandations
-                      </strong>
-                      <ul className="list-disc pl-4 space-y-1 text-slate-700">
-                        {aiSummary.recommandations.map((item, i) => (
-                          <li key={i}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </article>
-          )}
           <article className="panel space-y-4">
             <div className="flex gap-2 items-center">
               <Activity size={19} />
               <h3 className="font-semibold">Évolution des indicateurs</h3>
             </div>
-            <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
-              <label className="grid gap-1 text-sm font-medium">
-                Fréquence
-                <select
-                  value={filters.trend}
-                  onChange={(e) =>
-                    update({ trend: e.target.value as Filters['trend'] })
-                  }
-                >
-                  <option value="months">Mois de l’année</option>
-                  <option value="years">Évolution annuelle</option>
-                </select>
+            <div className="vetra-scope-bar is-reporting">
+              <label className="vetra-scope-field">
+                <span className="vetra-scope-icon is-service" aria-hidden="true">
+                  <Clock3 size={16} />
+                </span>
+                <span className="vetra-scope-body">
+                  <span className="vetra-scope-label">Fréquence</span>
+                  <span className="vetra-scope-select-wrap">
+                    <select
+                      aria-label="Fréquence"
+                      className="vetra-scope-select"
+                      value={filters.trend}
+                      onChange={(e) =>
+                        update({ trend: e.target.value as Filters['trend'] })
+                      }
+                    >
+                      <option value="months">Mois de l’année</option>
+                      <option value="years">Évolution annuelle</option>
+                    </select>
+                    <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
+                  </span>
+                </span>
               </label>
               {filters.trend === 'years' && (
-                <label className="grid gap-1 text-sm font-medium">
-                  Historique
-                  <select
-                    value={filters.span}
-                    onChange={(e) => update({ span: Number(e.target.value) })}
-                  >
-                    {[3, 5, 10].map((span) => (
-                      <option key={span} value={span}>
-                        {span} ans
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <>
+                  <span className="vetra-scope-divider" aria-hidden="true" />
+                  <label className="vetra-scope-field">
+                    <span className="vetra-scope-icon is-region" aria-hidden="true">
+                      <Calendar size={16} />
+                    </span>
+                    <span className="vetra-scope-body">
+                      <span className="vetra-scope-label">Historique</span>
+                      <span className="vetra-scope-select-wrap">
+                        <select
+                          aria-label="Historique"
+                          className="vetra-scope-select"
+                          value={filters.span}
+                          onChange={(e) => update({ span: Number(e.target.value) })}
+                        >
+                          {[3, 5, 10].map((span) => (
+                            <option key={span} value={span}>
+                              {span} ans
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
+                      </span>
+                    </span>
+                  </label>
+                </>
               )}
-              <label className="grid gap-1 min-w-0 text-sm font-medium">
-                Rechercher un indicateur
-                <input
-                  value={metricSearch}
-                  onChange={(e) => setMetricSearch(e.target.value)}
-                />
-              </label>
-              <label className="grid gap-1 min-w-0 text-sm font-medium">
-                Indicateur
-                <select
-                  className="w-full min-w-0"
-                  value={analysis.metric}
-                  disabled={!analysis.indicators.length}
-                  onChange={(e) => update({ metric: e.target.value })}
-                >
-                  {!analysis.metric && (
-                    <option value="">Aucun indicateur</option>
-                  )}
-                  {analysis.indicators
-                    .filter(
-                      (item) =>
-                        item.id === analysis.metric ||
-                        (item.rubric + ' ' + item.label)
-                          .toLocaleLowerCase('fr')
-                          .includes(metricSearch.toLocaleLowerCase('fr')),
-                    )
-                    .map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.rubric} · {item.label}
-                      </option>
-                    ))}
-                </select>
+              <span className="vetra-scope-divider" aria-hidden="true" />
+              <label className="vetra-scope-field is-service">
+                <span className="vetra-scope-icon is-region" aria-hidden="true">
+                  <BarChart3 size={16} />
+                </span>
+                <span className="vetra-scope-body">
+                  <span className="vetra-scope-label">Indicateur</span>
+                  <span className="vetra-scope-select-wrap">
+                    <select
+                      aria-label="Indicateur"
+                      className="vetra-scope-select"
+                      value={analysis.metric}
+                      disabled={!analysis.indicators.length}
+                      onChange={(e) => update({ metric: e.target.value })}
+                    >
+                      {!analysis.metric && (
+                        <option value="">Aucun indicateur</option>
+                      )}
+                      {analysis.indicators.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.rubric} · {item.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
+                  </span>
+                </span>
               </label>
             </div>
             {selectedMetric && (
@@ -835,50 +724,6 @@ export default function Reporting({
                 </article>
               );
             })()}
-          <div className="panel space-y-2">
-            <h3 className="font-semibold">Couverture par périmètre</h3>
-            <div className="scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Périmètre</th>
-                    <th>Validés</th>
-                    <th>Théoriques</th>
-                    <th>Couverture</th>
-                    <th>Période précédente</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {analysis.results.map((group) => {
-                    const target =
-                      group.services * (filters.mode === 'year' ? 12 : 1);
-                    return (
-                      <tr key={group.id}>
-                        <th scope="row">{group.name}</th>
-                        <td>{group.current.count}</td>
-                        <td>{target}</td>
-                        <td>
-                          {target
-                            ? format(
-                                Math.round(
-                                  (group.current.count / target) * 100,
-                                ),
-                                true,
-                              )
-                            : '—'}
-                        </td>
-                        <td>{group.previous.count}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <p className="text-sm text-slate-600">
-              Base théorique : un rapport par mois et par service actuellement
-              rattaché au périmètre.
-            </p>
-          </div>
           <div className="panel space-y-3">
             <h3 className="font-semibold">Rapports détaillés par rubrique</h3>
             <p className="text-sm text-slate-600">

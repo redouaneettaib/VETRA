@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { Download, ExternalLink } from 'lucide-react';
+import { Check, Copy, Download, Share2 } from 'lucide-react';
 
 export default function ReportShare({
   url,
@@ -20,12 +20,14 @@ export default function ReportShare({
     null,
   );
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   const message = `e-Reporting · Reporting DPA (ONSSA)\n${title}`;
   const currentFile = cached?.url === url ? cached.file : null;
 
   function openFallback(errMsg = '') {
     setError(errMsg);
+    setCopied(false);
     dialog.current?.showModal();
   }
 
@@ -79,27 +81,32 @@ export default function ReportShare({
     }
   }
 
+  async function copyReference() {
+    try {
+      await navigator.clipboard.writeText(message);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {}
+  }
+
   const label = busy
-    ? 'Préparation du partage WhatsApp…'
-    : ariaLabel || 'Partager le PDF via WhatsApp';
+    ? 'Préparation du partage…'
+    : ariaLabel || 'Partager le rapport (PDF)';
 
   return (
     <>
       <button
         type="button"
-        className="vetra-action-icon vetra-action-whatsapp"
-        title={disabled ? 'Aucun rapport saisi à partager' : label}
+        className="vetra-action-icon vetra-action-share"
+        title={disabled ? 'Exploitation non autorisée avant validation' : label}
         aria-label={label}
         disabled={disabled || busy}
         onClick={currentFile ? share : prepare}
       >
-        <img
-          src="/icons/whatsapp.png"
-          alt=""
-          width={22}
-          height={22}
-          className={`vetra-brand-icon${busy ? ' animate-pulse' : ''}`}
-          referrerPolicy="no-referrer"
+        <Share2
+          size={19}
+          aria-hidden="true"
+          className={busy ? 'animate-pulse' : undefined}
         />
       </button>
       <dialog
@@ -109,10 +116,12 @@ export default function ReportShare({
       >
         <div className="space-y-4">
           <h2 id={titleId} className="text-xl font-semibold text-navy">
-            Partager via WhatsApp
+            Partager le rapport
           </h2>
           <p className="text-sm text-slate-600">
-            <strong className="text-navy">{title}</strong> — Téléchargez le PDF puis joignez-le à votre conversation WhatsApp.
+            <strong className="text-navy">{title}</strong> — Téléchargez le
+            document PDF pour le transmettre via votre messagerie ou application
+            de partage.
           </p>
           {error && (
             <p role="alert" className="text-sm text-red-700">
@@ -122,20 +131,28 @@ export default function ReportShare({
           <div className="flex flex-wrap gap-2">
             <a
               href={url}
-              className="btn alt inline-flex items-center gap-2 text-sm"
+              className="btn green inline-flex items-center gap-2 text-sm"
             >
               <Download size={15} aria-hidden="true" />
               Télécharger le PDF
             </a>
-            <a
-              href={'https://wa.me/?text=' + encodeURIComponent(message)}
-              target="_blank"
-              rel="noreferrer"
-              className="btn green inline-flex items-center gap-2 text-sm"
+            <button
+              type="button"
+              className="btn alt inline-flex items-center gap-2 text-sm"
+              onClick={copyReference}
             >
-              <ExternalLink size={15} aria-hidden="true" />
-              Ouvrir WhatsApp
-            </a>
+              {copied ? (
+                <>
+                  <Check size={15} aria-hidden="true" className="text-teal" />
+                  Référence copiée
+                </>
+              ) : (
+                <>
+                  <Copy size={15} aria-hidden="true" />
+                  Copier la référence
+                </>
+              )}
+            </button>
           </div>
           <div className="flex justify-end">
             <button

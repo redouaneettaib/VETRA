@@ -328,7 +328,7 @@ export function previewAccounts(): PreviewAccountSummary[] {
       email: 'direction@vetra.local',
       label: 'Direction centrale',
       role: 'DIRECTION_CENTRALE',
-      detail: 'Tableau de bord, Reporting & Veille IA',
+      detail: 'Tableau de bord & Reporting officiel',
     },
     {
       email: 'admin@vetra.local',

@@ -188,7 +188,7 @@ export default function ConsolidatedExportBar({
             url={pdfUrl}
             title={reportTitle}
             disabled={!canExport}
-            ariaLabel="Partager le total consolidé via WhatsApp (PDF)"
+            ariaLabel="Partager le total consolidé (PDF)"
           />
         </div>
       </div>
