@@ -18,12 +18,18 @@ import { regionalProgress } from '../src/lib/regional-progress';
 import { getPreviewStore } from '../src/lib/preview-store';
 
 describe('Jeu de données de présentation Direction Générale (12 régions)', () => {
-  it('représente les 12 directions régionales avec les 71 services vétérinaires officiels (Médiouna-Nouaceur fusionnés, sans Rehamna/Inezgane/Tarfaya) et un compte Chef de service chacune', async () => {
-    const { OFFICIAL_VETERINARY_SERVICES } = await import(
-      '../src/lib/demo-presentation'
-    );
+  it('représente les 12 directions régionales avec 71 SV territoriaux + 5 SV frontaliers DCSP (76 services), 5 profils Directeurs DCSP et des comptes Chef de service', async () => {
+    const {
+      OFFICIAL_DCSP_SERVICES,
+      OFFICIAL_VETERINARY_SERVICES,
+      PRESENTATION_DCSP_DIRECTORS,
+    } = await import('../src/lib/demo-presentation');
     expect(REGION_NAMES).toHaveLength(12);
     expect(OFFICIAL_VETERINARY_SERVICES).toHaveLength(71);
+    expect(OFFICIAL_DCSP_SERVICES).toHaveLength(5);
+    expect(PRESENTATION_SERVICES).toHaveLength(76);
+    expect(PRESENTATION_DCSP_DIRECTORS).toHaveLength(5);
+
     const officialPerRegion = new Map<string, number>();
     for (const s of OFFICIAL_VETERINARY_SERVICES) {
       officialPerRegion.set(
@@ -45,6 +51,19 @@ describe('Jeu de données de présentation Direction Générale (12 régions)', 
       'Laâyoune-Sakia El Hamra': 3,
       'Dakhla-Oued Ed-Dahab': 2,
     });
+    expect(
+      OFFICIAL_DCSP_SERVICES.every((s) => s.kind === 'FRONTALIER'),
+    ).toBe(true);
+    expect(
+      OFFICIAL_DCSP_SERVICES.map((s) => s.regionName),
+    ).toEqual([
+      'Casablanca-Settat',
+      'Tanger-Tétouan-Al Hoceïma',
+      'Souss-Massa',
+      'L’Oriental',
+      'Dakhla-Oued Ed-Dahab',
+    ]);
+
     const allNames = PRESENTATION_SERVICES.map((s) => s.name);
     expect(allNames.some((n) => /Médiouna-Nouaceur/i.test(n))).toBe(true);
     expect(allNames.some((n) => /Rehamna/i.test(n))).toBe(false);
@@ -57,8 +76,24 @@ describe('Jeu de données de présentation Direction Générale (12 régions)', 
     for (const region of REGION_NAMES) {
       expect(coveredAccountRegions.has(region)).toBe(true);
     }
-    const emails = PRESENTATION_CHEF_ACCOUNTS.map((a) => a.email);
-    expect(new Set(emails).size).toBe(emails.length);
+    const allEmails = [
+      ...PRESENTATION_CHEF_ACCOUNTS.map((a) => a.email),
+      ...PRESENTATION_DCSP_DIRECTORS.map((a) => a.email),
+    ];
+    expect(new Set(allEmails).size).toBe(allEmails.length);
+
+    const store = getPreviewStore();
+    expect(store.services).toHaveLength(76);
+    const dcspUsers = store.users.filter((u) => u.role === 'DIRECTEUR_DCSP');
+    expect(dcspUsers).toHaveLength(5);
+    for (const dir of dcspUsers) {
+      expect(dir.serviceId).toBeTruthy();
+      expect(dir.regionId).toBeTruthy();
+      expect(dir.divisionId).toBeTruthy();
+      const srv = store.services.find((s) => s.id === dir.serviceId);
+      expect(srv?.kind).toBe('FRONTALIER');
+      expect(srv?.divisionId).toBe(dir.divisionId);
+    }
   });
 
   it('ne génère que des cellules éditables valides et strictement limitées aux rubriques complétées', () => {

@@ -1,7 +1,9 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import {
+  OFFICIAL_DCSP_SERVICES,
   OFFICIAL_VETERINARY_SERVICES,
+  PRESENTATION_SERVICES,
   REGION_NAMES,
 } from '../src/lib/demo-presentation';
 import { defaultRubricsForKind, rubricIds } from '../src/lib/forms';
@@ -24,7 +26,7 @@ async function main() {
     divisionByRegionName.set(name, division.id);
   }
 
-  for (const seed of OFFICIAL_VETERINARY_SERVICES) {
+  for (const seed of PRESENTATION_SERVICES) {
     const divisionId = divisionByRegionName.get(seed.regionName);
     if (!divisionId) continue;
     const service = await db.service.upsert({
@@ -66,7 +68,7 @@ async function main() {
     },
   });
   console.log(
-    `12 régions, 12 divisions, ${OFFICIAL_VETERINARY_SERVICES.length} services vétérinaires officiels et administrateur initialisés.`,
+    `12 régions, 12 divisions, ${OFFICIAL_VETERINARY_SERVICES.length} SV territoriaux + ${OFFICIAL_DCSP_SERVICES.length} SV frontaliers DCSP (${PRESENTATION_SERVICES.length} services) et administrateur initialisés.`,
   );
 }
 

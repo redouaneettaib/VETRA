@@ -589,7 +589,10 @@ async function handle(
               data: { name, divisionId, kind },
             });
             await tx.user.updateMany({
-              where: { serviceId: existing.id, role: 'CHEF_SERVICE' },
+              where: {
+                serviceId: existing.id,
+                role: { in: ['CHEF_SERVICE', 'DIRECTEUR_DCSP'] },
+              },
               data: { divisionId, regionId: division.regionId },
             });
             return updated;
@@ -658,12 +661,16 @@ async function handle(
       )
         return fail('Compte incomplet');
       const service =
-        role === 'CHEF_SERVICE'
+        role === 'CHEF_SERVICE' || role === 'DIRECTEUR_DCSP'
           ? await db.service.findUnique({
               where: { id: String(body.serviceId) },
               include: { division: true },
             })
           : null;
+      if (role === 'DIRECTEUR_DCSP' && (!service || service.kind !== 'FRONTALIER'))
+        return fail(
+          'Sélectionnez un service vétérinaire frontalier (DCSP) valide.',
+        );
       const division =
         role === 'CHEF_DIVISION'
           ? await db.division.findUnique({
@@ -676,6 +683,7 @@ async function handle(
           : null;
       if (
         (role === 'CHEF_SERVICE' && !service) ||
+        (role === 'DIRECTEUR_DCSP' && (!service || !division)) ||
         (role === 'CHEF_DIVISION' && !division) ||
         (role === 'DIRECTEUR_REGIONAL' && !region)
       )
@@ -1389,9 +1397,9 @@ async function handle(
     await ensureDcspDemoReportsNormalized(db);
     const params = req.nextUrl.searchParams;
     if (params.get('scope') === 'total') {
-      if (u.role === 'CHEF_SERVICE') {
+      if (u.role === 'CHEF_SERVICE' || u.role === 'DIRECTEUR_DCSP') {
         return fail(
-          'La consolidation multi-services est réservée aux directions et divisions.',
+          'La consolidation multi-services est réservée aux directions régionales, divisions et direction centrale.',
           403,
         );
       }
@@ -1555,7 +1563,10 @@ async function handle(
       (await allowedServices(u)).includes(reportRow.serviceId) === false
     )
       return fail('Accès refusé', 403);
-    if (u.role === 'CHEF_SERVICE' && reportRow.status !== 'VALIDE') {
+    if (
+      (u.role === 'CHEF_SERVICE' || u.role === 'DIRECTEUR_DCSP') &&
+      reportRow.status !== 'VALIDE'
+    ) {
       return fail(
         'L’exploitation de ce rapport n’est autorisée qu’après sa validation définitive.',
         403,

@@ -81,13 +81,17 @@ export function evaluateConsolidatedGate(input: {
   const scopeDesc =
     role === 'CHEF_SERVICE'
       ? 'Votre rapport'
-      : role === 'CHEF_DIVISION' || role === 'DIRECTEUR_REGIONAL'
-        ? 'Tous les rapports de la région'
-        : regionFiltered
-          ? 'Tous les rapports de la direction régionale sélectionnée'
-          : 'Tous les rapports (toutes régions confondues)';
+      : role === 'DIRECTEUR_DCSP'
+        ? 'Le rapport de votre DCSP'
+        : role === 'CHEF_DIVISION' || role === 'DIRECTEUR_REGIONAL'
+          ? 'Tous les rapports de la région'
+          : regionFiltered
+            ? 'Tous les rapports de la direction régionale sélectionnée'
+            : 'Tous les rapports (toutes régions confondues)';
   const verb =
-    role === 'CHEF_SERVICE' ? 'doit être validé' : 'doivent être validés';
+    role === 'CHEF_SERVICE' || role === 'DIRECTEUR_DCSP'
+      ? 'doit être validé'
+      : 'doivent être validés';
 
   return {
     allowed: false,
@@ -259,6 +263,10 @@ export function describeConsolidatedScope(input: {
     const name = regionName || 'Direction régionale';
     scopeLabel = `Direction régionale · ${name}`;
     filenameSlug = `TOTAL_DR_${sanitizeFilenamePart(name)}`;
+  } else if (role === 'DIRECTEUR_DCSP') {
+    const name = regionName || 'DCSP';
+    scopeLabel = `DCSP · ${name}`;
+    filenameSlug = `TOTAL_DCSP_${sanitizeFilenamePart(name)}`;
   } else if (role === 'CHEF_DIVISION') {
     const name = divisionName || regionName || 'Division vétérinaire';
     scopeLabel = `Division vétérinaire · ${name}`;

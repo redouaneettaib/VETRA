@@ -2,12 +2,14 @@ import type { Kind, Role, Status, User } from '@prisma/client';
 import {
   planDemoReport,
   PRESENTATION_CHEF_ACCOUNTS,
+  PRESENTATION_DCSP_DIRECTORS,
   PRESENTATION_SERVICES,
   REGION_NAMES,
 } from './demo-presentation';
 import { defaultRubricsForKind, effectiveRubrics, rubricIds } from './forms';
 
 export const PREVIEW_PASSWORD = 'VetraPreview2026!';
+const PREVIEW_STORE_VERSION = '2026-04-71sv-5dcsp-v2';
 
 /**
  * Mode aperçu autonome strictement réservé à l'environnement de prévisualisation
@@ -63,6 +65,7 @@ export type PreviewAccountSummary = {
 };
 
 type PreviewState = {
+  version: string;
   regions: PreviewRegion[];
   divisions: PreviewDivision[];
   services: PreviewService[];
@@ -133,6 +136,26 @@ function createInitialState(): PreviewState {
     };
   });
 
+  const dcspDirectorUsers: User[] = PRESENTATION_DCSP_DIRECTORS.map((dir) => {
+    const region = regionByName.get(dir.regionName)!;
+    const division = divisionByRegionId.get(region.id)!;
+    return {
+      id: dir.id,
+      name: dir.name,
+      firstName: dir.firstName,
+      email: dir.email,
+      phone: dir.phone,
+      role: 'DIRECTEUR_DCSP',
+      passwordHash: '',
+      verified: true,
+      regionId: region.id,
+      divisionId: division.id,
+      serviceId: dir.serviceId,
+      active: true,
+      createdAt: now,
+    };
+  });
+
   const users: User[] = [
     {
       id: 'usr-direction',
@@ -164,6 +187,7 @@ function createInitialState(): PreviewState {
       active: true,
       createdAt: now,
     },
+    ...dcspDirectorUsers,
     ...regionalChefUsers,
     {
       id: 'usr-div-casa',
@@ -301,6 +325,7 @@ function createInitialState(): PreviewState {
   });
 
   return {
+    version: PREVIEW_STORE_VERSION,
     regions,
     divisions,
     services,
@@ -316,7 +341,10 @@ function createInitialState(): PreviewState {
 const g = globalThis as unknown as { __vetraPreview?: PreviewState };
 
 export function getPreviewStore(): PreviewState {
-  if (!g.__vetraPreview) {
+  if (
+    !g.__vetraPreview ||
+    g.__vetraPreview.version !== PREVIEW_STORE_VERSION
+  ) {
     g.__vetraPreview = createInitialState();
   }
   return g.__vetraPreview;
@@ -360,6 +388,12 @@ export function previewAccounts(): PreviewAccountSummary[] {
       role: 'DIRECTEUR_REGIONAL',
       detail: 'Suivi & Reporting · Casablanca-Settat',
     },
+    ...PRESENTATION_DCSP_DIRECTORS.map((dir) => ({
+      email: dir.email,
+      label: `Directeur ${dir.directionName}`,
+      role: 'DIRECTEUR_DCSP' as Role,
+      detail: `Reporting DCSP · DR ${dir.regionName}`,
+    })),
   ];
 }
 
@@ -399,7 +433,7 @@ export function previewAllowedServices(user: User): string[] {
   if (user.role === 'ADMIN_NATIONAL' || user.role === 'DIRECTION_CENTRALE') {
     return store.services.map((s) => s.id);
   }
-  if (user.role === 'CHEF_SERVICE') {
+  if (user.role === 'CHEF_SERVICE' || user.role === 'DIRECTEUR_DCSP') {
     return user.serviceId ? [user.serviceId] : [];
   }
   if (user.role === 'CHEF_DIVISION') {

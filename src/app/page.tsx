@@ -47,6 +47,15 @@ const SUBSECTION_SHORT_LABELS: Record<string, string> = {
   'I.D': 'Foyers TIAC',
 };
 
+const ROLE_LABELS: Record<string, string> = {
+  ADMIN_NATIONAL: 'Administrateur national',
+  CHEF_SERVICE: 'Chef de service',
+  CHEF_DIVISION: 'Chef de division',
+  DIRECTEUR_DCSP: 'Directeur DCSP',
+  DIRECTEUR_REGIONAL: 'Directeur régional',
+  DIRECTION_CENTRALE: 'Direction centrale',
+};
+
 import CanevasTable from './CanevasTable';
 import Reporting from './Reporting';
 import ReportShare from './ReportShare';
@@ -276,7 +285,9 @@ export default function Home() {
     return report?.status === validationStatusFilter;
   });
   const canConsolidate =
-    !!me && me.user.role !== 'CHEF_SERVICE';
+    !!me &&
+    me.user.role !== 'CHEF_SERVICE' &&
+    me.user.role !== 'DIRECTEUR_DCSP';
   const consolidatedValidatedCount = validationCounts.VALIDE ?? 0;
   const consolidatedScopeLabel = (() => {
     if (!me) return '';
@@ -564,15 +575,22 @@ export default function Home() {
           <p className="font-semibold text-amber-300">
             {me.user.firstName} {me.user.name}
           </p>
-          {
-            {
-              ADMIN_NATIONAL: 'Administrateur national',
-              CHEF_SERVICE: 'Chef de service',
-              CHEF_DIVISION: 'Chef de division',
-              DIRECTEUR_REGIONAL: 'Directeur régional',
-              DIRECTION_CENTRALE: 'Direction centrale',
-            }[me.user.role as string]
-          }
+          <p>{ROLE_LABELS[me.user.role as string] ?? me.user.role}</p>
+          {me.user.role === 'DIRECTEUR_DCSP' && (
+            <p className="mt-1.5 text-xs text-slate-300 leading-snug">
+              {org.services.find((s: Any) => s.id === me.user.serviceId)?.name}
+              {(() => {
+                const parentRegion = org.regions.find(
+                  (r: Any) => r.id === me.user.regionId,
+                )?.name;
+                return parentRegion ? (
+                  <span className="block text-slate-400 mt-0.5">
+                    Rattaché au Directeur régional · {parentRegion}
+                  </span>
+                ) : null;
+              })()}
+            </p>
+          )}
         </div>
         <PasswordChange
           submit={api}
@@ -1651,7 +1669,8 @@ export default function Home() {
 
                 {current && (() => {
                   const canExportCurrent =
-                    me.user.role !== 'CHEF_SERVICE' ||
+                    (me.user.role !== 'CHEF_SERVICE' &&
+                      me.user.role !== 'DIRECTEUR_DCSP') ||
                     current.status === 'VALIDE';
                   const lockedHint =
                     'Exploitation autorisée uniquement après validation définitive du rapport';
@@ -1854,7 +1873,8 @@ export default function Home() {
                             ? 'is-low'
                             : 'is-zero';
                     const canExportRow =
-                      me.user.role !== 'CHEF_SERVICE' ||
+                      (me.user.role !== 'CHEF_SERVICE' &&
+                        me.user.role !== 'DIRECTEUR_DCSP') ||
                       r?.status === 'VALIDE';
                     const lockedRowHint =
                       'Exploitation autorisée uniquement après validation définitive du rapport';
@@ -2076,16 +2096,31 @@ export default function Home() {
                 <h2 className="font-bold mb-3">Organisation nationale</h2>
                 <div className="grid md:grid-cols-3 gap-3">
                   {[
-                    ['Directions régionales', org.regions.length],
-                    ['Divisions vétérinaires', org.divisions.length],
-                    ['Services', org.services.length],
-                  ].map(([k, v]) => (
+                    {
+                      label: 'Directions régionales',
+                      value: org.regions.length,
+                      hint: 'Couverture nationale',
+                    },
+                    {
+                      label: 'Divisions vétérinaires',
+                      value: org.divisions.length,
+                      hint: 'Une division par direction régionale',
+                    },
+                    {
+                      label: 'Services vétérinaires',
+                      value: org.services.length,
+                      hint: `${org.services.filter((s: Any) => s.kind === 'PROVINCIAL').length} territoriaux · ${org.services.filter((s: Any) => s.kind === 'FRONTALIER').length} frontaliers (DCSP)`,
+                    },
+                  ].map((item) => (
                     <div
-                      key={String(k)}
+                      key={item.label}
                       className="bg-slate-100 rounded-lg p-4"
                     >
-                      {k}
-                      <b className="block text-3xl">{v}</b>
+                      {item.label}
+                      <b className="block text-3xl">{item.value}</b>
+                      <span className="text-xs text-slate-600 mt-1 block">
+                        {item.hint}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -2303,10 +2338,15 @@ export default function Home() {
                       'ADMIN_NATIONAL',
                       'CHEF_SERVICE',
                       'CHEF_DIVISION',
+                      'DIRECTEUR_DCSP',
                       'DIRECTEUR_REGIONAL',
                       'DIRECTION_CENTRALE',
                     ].map((x) => (
-                      <option key={x}>{x}</option>
+                      <option key={x} value={x}>
+                        {x === 'DIRECTEUR_DCSP'
+                          ? 'Directeur DCSP (rattaché au Directeur régional)'
+                          : ROLE_LABELS[x] ?? x}
+                      </option>
                     ))}
                   </select>
                   <select
@@ -2314,6 +2354,7 @@ export default function Home() {
                     aria-label="Région de rattachement"
                     required={adminRole === 'DIRECTEUR_REGIONAL'}
                     hidden={adminRole !== 'DIRECTEUR_REGIONAL'}
+                    disabled={adminRole !== 'DIRECTEUR_REGIONAL'}
                   >
                     <option value="">Région</option>
                     {org.regions.map((x: Any) => (
@@ -2327,6 +2368,7 @@ export default function Home() {
                     aria-label="Division de rattachement"
                     required={adminRole === 'CHEF_DIVISION'}
                     hidden={adminRole !== 'CHEF_DIVISION'}
+                    disabled={adminRole !== 'CHEF_DIVISION'}
                   >
                     <option value="">Division</option>
                     {org.divisions.map((x: Any) => (
@@ -2337,16 +2379,47 @@ export default function Home() {
                   </select>
                   <select
                     name="serviceId"
-                    aria-label="Service de rattachement"
-                    required={adminRole === 'CHEF_SERVICE'}
-                    hidden={adminRole !== 'CHEF_SERVICE'}
+                    aria-label={
+                      adminRole === 'DIRECTEUR_DCSP'
+                        ? 'DCSP de rattachement'
+                        : 'Service de rattachement'
+                    }
+                    required={
+                      adminRole === 'CHEF_SERVICE' ||
+                      adminRole === 'DIRECTEUR_DCSP'
+                    }
+                    hidden={
+                      adminRole !== 'CHEF_SERVICE' &&
+                      adminRole !== 'DIRECTEUR_DCSP'
+                    }
+                    disabled={
+                      adminRole !== 'CHEF_SERVICE' &&
+                      adminRole !== 'DIRECTEUR_DCSP'
+                    }
                   >
-                    <option value="">Service</option>
-                    {org.services.map((x: Any) => (
-                      <option key={x.id} value={x.id}>
-                        {x.name}
-                      </option>
-                    ))}
+                    <option value="">
+                      {adminRole === 'DIRECTEUR_DCSP'
+                        ? 'Sélectionner une DCSP (rattachée au DR)'
+                        : 'Service'}
+                    </option>
+                    {org.services
+                      .filter(
+                        (x: Any) =>
+                          adminRole !== 'DIRECTEUR_DCSP' ||
+                          x.kind === 'FRONTALIER',
+                      )
+                      .map((x: Any) => {
+                        const regName = org.regions.find(
+                          (r: Any) => r.id === x.division?.regionId,
+                        )?.name;
+                        return (
+                          <option key={x.id} value={x.id}>
+                            {adminRole === 'DIRECTEUR_DCSP' && regName
+                              ? `${x.name} — DR ${regName}`
+                              : x.name}
+                          </option>
+                        );
+                      })}
                   </select>
                   </>}
                   <button className="btn" disabled={busy}>
@@ -2369,19 +2442,55 @@ export default function Home() {
                       <tr>
                         <th>Utilisateur</th>
                         <th>Profil</th>
+                        <th>Rattachement</th>
                         <th>État</th>
                         <th>Action</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {org.users.map((user: Any) => (
+                      {org.users.map((user: Any) => {
+                        const attachedService = user.serviceId
+                          ? org.services.find((s: Any) => s.id === user.serviceId)
+                          : null;
+                        const attachedDivision = user.divisionId
+                          ? org.divisions.find((d: Any) => d.id === user.divisionId)
+                          : null;
+                        const attachedRegion = user.regionId
+                          ? org.regions.find((r: Any) => r.id === user.regionId)
+                          : null;
+                        return (
                         <tr key={user.id}>
                           <td>
                             {user.firstName} {user.name}
                             <br />
                             {user.email}
                           </td>
-                          <td>{user.role}</td>
+                          <td>{ROLE_LABELS[user.role] ?? user.role}</td>
+                          <td className="text-xs text-slate-600">
+                            {user.role === 'DIRECTEUR_DCSP' ? (
+                              <>
+                                <span className="font-medium text-navy block">
+                                  {attachedService?.name ?? '—'}
+                                </span>
+                                {attachedRegion && (
+                                  <span>
+                                    Rattaché au Directeur régional ·{' '}
+                                    {attachedRegion.name}
+                                  </span>
+                                )}
+                              </>
+                            ) : user.role === 'CHEF_SERVICE' ? (
+                              attachedService?.name ?? '—'
+                            ) : user.role === 'CHEF_DIVISION' ? (
+                              attachedDivision?.name ?? '—'
+                            ) : user.role === 'DIRECTEUR_REGIONAL' ? (
+                              attachedRegion
+                                ? `Direction régionale · ${attachedRegion.name}`
+                                : '—'
+                            ) : (
+                              'Périmètre national'
+                            )}
+                          </td>
                           <td>{user.active ? 'Actif' : 'Désactivé'}</td>
                           <td>
                             <div className="flex flex-wrap gap-2">
@@ -2436,7 +2545,8 @@ export default function Home() {
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

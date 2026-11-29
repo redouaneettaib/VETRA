@@ -85,4 +85,34 @@ describe('Habilitations par profil et progression du workflow', () => {
       ),
     ).toBe(false);
   });
+
+  it('restreint chaque Directeur DCSP à son propre service frontalier et le rattache hiérarchiquement au Directeur Régional', async () => {
+    const { getPreviewStore, previewAllowedServices } = await import(
+      '../src/lib/preview-store'
+    );
+    const store = getPreviewStore();
+    const directors = store.users.filter((u) => u.role === 'DIRECTEUR_DCSP');
+    expect(directors).toHaveLength(5);
+
+    for (const dir of directors) {
+      const allowed = previewAllowedServices(dir);
+      expect(allowed).toEqual([dir.serviceId]);
+      const srv = store.services.find((s) => s.id === dir.serviceId);
+      expect(srv?.kind).toBe('FRONTALIER');
+      const div = store.divisions.find((d) => d.id === srv?.divisionId);
+      expect(div?.regionId).toBe(dir.regionId);
+
+      // Le Directeur Régional de la région parente voit le service DCSP rattaché à sa région
+      const drUser = {
+        ...dir,
+        id: 'test-dr-' + dir.regionId,
+        role: 'DIRECTEUR_REGIONAL' as const,
+        serviceId: null,
+        divisionId: null,
+      };
+      const drScope = previewAllowedServices(drUser);
+      expect(drScope).toContain(dir.serviceId);
+      expect(drScope.length).toBeGreaterThan(1);
+    }
+  });
 });

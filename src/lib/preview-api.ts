@@ -426,7 +426,10 @@ export async function handlePreviewRoute(
       srv.divisionId = divisionId;
       if (prevDivisionId !== divisionId) {
         for (const usr of store.users) {
-          if (usr.serviceId === srv.id && usr.role === 'CHEF_SERVICE') {
+          if (
+            usr.serviceId === srv.id &&
+            (usr.role === 'CHEF_SERVICE' || usr.role === 'DIRECTEUR_DCSP')
+          ) {
             usr.divisionId = division.id;
             usr.regionId = division.regionId;
           }
@@ -664,6 +667,7 @@ export async function handlePreviewRoute(
         'ADMIN_NATIONAL',
         'CHEF_SERVICE',
         'CHEF_DIVISION',
+        'DIRECTEUR_DCSP',
         'DIRECTEUR_REGIONAL',
         'DIRECTION_CENTRALE',
       ];
@@ -671,9 +675,14 @@ export async function handlePreviewRoute(
         return fail('Compte incomplet');
       }
       const srv =
-        role === 'CHEF_SERVICE'
+        role === 'CHEF_SERVICE' || role === 'DIRECTEUR_DCSP'
           ? store.services.find((s) => s.id === String(body.serviceId))
           : null;
+      if (role === 'DIRECTEUR_DCSP' && (!srv || srv.kind !== 'FRONTALIER')) {
+        return fail(
+          'Sélectionnez un service vétérinaire frontalier (DCSP) valide.',
+        );
+      }
       const div =
         role === 'CHEF_DIVISION'
           ? store.divisions.find((d) => d.id === String(body.divisionId))
@@ -686,6 +695,7 @@ export async function handlePreviewRoute(
           : null;
       if (
         (role === 'CHEF_SERVICE' && !srv) ||
+        (role === 'DIRECTEUR_DCSP' && (!srv || !div)) ||
         (role === 'CHEF_DIVISION' && !div) ||
         (role === 'DIRECTEUR_REGIONAL' && !reg)
       ) {
@@ -939,9 +949,19 @@ export async function handlePreviewRoute(
   }
 
   if (
-    method === 'GET' &&
-    (path === 'analytics' || path === 'analytics/export')
+    (method === 'GET' &&
+      (path === 'analytics' || path === 'analytics/export')) ||
+    (method === 'POST' && path === 'analytics/email')
   ) {
+    const isAnalyticsEmail = method === 'POST' && path === 'analytics/email';
+    let analyticsRecipient: string | null = null;
+    if (isAnalyticsEmail) {
+      const checked = previewRecipientAddress.safeParse(body.recipient);
+      if (!checked.success) {
+        return fail('Saisissez une seule adresse e-mail valide.');
+      }
+      analyticsRecipient = checked.data;
+    }
     const params = req.nextUrl.searchParams;
     let filters;
     try {
@@ -963,6 +983,25 @@ export async function handlePreviewRoute(
               filters.group === 'region' ? service.region.id : service.id,
             ),
           );
+    if (
+      filters.group !== 'all' &&
+      filters.ids.some(
+        (id) =>
+          !eligible.some(
+            (service) =>
+              (filters.group === 'region' ? service.region.id : service.id) ===
+              id,
+          ),
+      )
+    ) {
+      return fail('Périmètre non autorisé', 403);
+    }
+    if (analyticsRecipient && !mailConfigured()) {
+      return fail(
+        'Le service d’envoi d’e-mails de e-Reporting n’est pas configuré.',
+        503,
+      );
+    }
     const minYear = Math.max(
       1900,
       filters.year - (filters.trend === 'years' ? filters.span - 1 : 1),
@@ -980,6 +1019,13 @@ export async function handlePreviewRoute(
       reports.filter((r) => r.status === 'VALIDE'),
       reports,
     );
+    if (analyticsRecipient) {
+      return sendPreviewReportEmail(
+        analyticsRecipient,
+        `Reporting ${analysis.period}`,
+        await exportAnalysis(analysis, 'pdf'),
+      );
+    }
     if (path === 'analytics') {
       return Response.json(analysis, {
         headers: { 'Cache-Control': 'private, no-store' },
@@ -1044,9 +1090,9 @@ export async function handlePreviewRoute(
     }
     const params = req.nextUrl.searchParams;
     if (params.get('scope') === 'total') {
-      if (u.role === 'CHEF_SERVICE') {
+      if (u.role === 'CHEF_SERVICE' || u.role === 'DIRECTEUR_DCSP') {
         return fail(
-          'La consolidation multi-services est réservée aux directions et divisions.',
+          'La consolidation multi-services est réservée aux directions régionales, divisions et direction centrale.',
           403,
         );
       }
@@ -1173,7 +1219,10 @@ export async function handlePreviewRoute(
     if (!report || !scope.includes(report.serviceId)) {
       return fail('Accès refusé', 403);
     }
-    if (u.role === 'CHEF_SERVICE' && report.status !== 'VALIDE') {
+    if (
+      (u.role === 'CHEF_SERVICE' || u.role === 'DIRECTEUR_DCSP') &&
+      report.status !== 'VALIDE'
+    ) {
       return fail(
         'L’exploitation de ce rapport n’est autorisée qu’après sa validation définitive.',
         403,

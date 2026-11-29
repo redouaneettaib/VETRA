@@ -112,7 +112,8 @@ export async function allowedServices(user: User) {
     return (await db.service.findMany({ select: { id: true } })).map(
       (x) => x.id,
     );
-  if (user.role === 'CHEF_SERVICE') return user.serviceId ? [user.serviceId] : [];
+  if (user.role === 'CHEF_SERVICE' || user.role === 'DIRECTEUR_DCSP')
+    return user.serviceId ? [user.serviceId] : [];
   if (user.role === 'CHEF_DIVISION')
     return (
       await db.service.findMany({

@@ -281,12 +281,15 @@ export default function RegionalMap({
           <header className="flex flex-wrap justify-between items-start gap-2">
             <div>
               <h2 className="flex items-center gap-2 text-lg font-bold text-navy">
-                <MapPin className="text-teal" size={20} /> Découpage provincial
-                — {activeRegionName}
+                <MapPin className="text-teal" size={20} />{' '}
+                {userRole === 'DIRECTEUR_DCSP'
+                  ? `Périmètre DCSP — ${activeRegionName}`
+                  : `Découpage provincial — ${activeRegionName}`}
               </h2>
               <p className="text-sm text-slate-600 mt-1">
-                Évolution de la complétude des services par province ·{' '}
-                {frenchMonth(year, month)}
+                {userRole === 'DIRECTEUR_DCSP'
+                  ? `Rattaché hiérarchiquement au Directeur régional de ${activeRegionName} · ${frenchMonth(year, month)}`
+                  : `Évolution de la complétude des services par province · ${frenchMonth(year, month)}`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -454,7 +457,9 @@ export default function RegionalMap({
                             (p) => p.code === selectedProvince,
                           )?.name ?? 'Province sélectionnée'
                         }`
-                      : 'Complétude des services vétérinaires de la région'}
+                      : userRole === 'DIRECTEUR_DCSP'
+                        ? 'Service vétérinaire de votre DCSP'
+                        : 'Complétude des services vétérinaires de la région'}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {visibleServices.length} service

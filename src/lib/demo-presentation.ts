@@ -496,22 +496,126 @@ export const OFFICIAL_VETERINARY_SERVICES: readonly PresentationServiceSeed[] = 
 ];
 
 /**
- * Ensemble des services initialisés dans le mode aperçu : les 71 services
- * vétérinaires territoriaux officiels + le poste frontalier DCSP de Casablanca.
+ * Les 5 Services Vétérinaires frontaliers relevant des Directions de Contrôle
+ * Sanitaire et Phytosanitaire (DCSP) — Rubrique IV (Importation) uniquement.
+ * Chaque DCSP est hiérarchiquement rattachée à sa Direction Régionale ONSSA.
  */
-export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
+export const OFFICIAL_DCSP_SERVICES: readonly PresentationServiceSeed[] = [
   {
     id: 'srv-dcsp-casa',
     name: 'Service vétérinaire de la DCSP de Casablanca',
     kind: 'FRONTALIER',
     regionName: 'Casablanca-Settat',
   },
-  ...OFFICIAL_VETERINARY_SERVICES,
+  {
+    id: 'srv-dcsp-tanger',
+    name: 'Service vétérinaire de la DCSP de Tanger',
+    kind: 'FRONTALIER',
+    regionName: 'Tanger-Tétouan-Al Hoceïma',
+  },
+  {
+    id: 'srv-dcsp-agadir',
+    name: 'Service vétérinaire de la DCSP d’Agadir',
+    kind: 'FRONTALIER',
+    regionName: 'Souss-Massa',
+  },
+  {
+    id: 'srv-dcsp-nador',
+    name: 'Service vétérinaire de la DCSP de Nador',
+    kind: 'FRONTALIER',
+    regionName: 'L’Oriental',
+  },
+  {
+    id: 'srv-dcsp-ouededdahab',
+    name: 'Service vétérinaire de la DCSP d’Oued Eddahab',
+    kind: 'FRONTALIER',
+    regionName: 'Dakhla-Oued Ed-Dahab',
+  },
 ];
 
 /**
- * Un compte Chef de service fictif dédié pour chacune des 12 directions
- * régionales (plus le compte DCSP Casablanca pour la démonstration frontalière).
+ * Ensemble des 76 services vétérinaires officiels :
+ * - 71 services vétérinaires territoriaux (provinciaux / préfectoraux)
+ * - 5 services vétérinaires frontaliers relevant des DCSP
+ */
+export const PRESENTATION_SERVICES: readonly PresentationServiceSeed[] = [
+  ...OFFICIAL_DCSP_SERVICES,
+  ...OFFICIAL_VETERINARY_SERVICES,
+];
+
+export type PresentationDcspDirectorSeed = {
+  id: string;
+  firstName: string;
+  name: string;
+  email: string;
+  phone: string;
+  directionName: string;
+  serviceId: string;
+  regionName: RegionName;
+};
+
+/**
+ * Les 5 profils Directeurs DCSP, chacun disposant du droit de visualiser le
+ * reporting de sa Direction (poste frontalier) et rattaché hiérarchiquement
+ * au Directeur Régional de sa région.
+ */
+export const PRESENTATION_DCSP_DIRECTORS: readonly PresentationDcspDirectorSeed[] =
+  [
+    {
+      id: 'usr-dir-dcsp-casa',
+      firstName: 'KARIM',
+      name: 'BENNANI',
+      email: 'dir.dcsp.casa@vetra.local',
+      phone: '0522 30 41 00',
+      directionName: 'DCSP de Casablanca',
+      serviceId: 'srv-dcsp-casa',
+      regionName: 'Casablanca-Settat',
+    },
+    {
+      id: 'usr-dir-dcsp-tanger',
+      firstName: 'SALMA',
+      name: 'TAZI',
+      email: 'dir.dcsp.tanger@vetra.local',
+      phone: '0539 94 22 00',
+      directionName: 'DCSP de Tanger',
+      serviceId: 'srv-dcsp-tanger',
+      regionName: 'Tanger-Tétouan-Al Hoceïma',
+    },
+    {
+      id: 'usr-dir-dcsp-agadir',
+      firstName: 'YOUSSEF',
+      name: 'EL IDRISSI',
+      email: 'dir.dcsp.agadir@vetra.local',
+      phone: '0528 84 19 00',
+      directionName: 'DCSP d’Agadir',
+      serviceId: 'srv-dcsp-agadir',
+      regionName: 'Souss-Massa',
+    },
+    {
+      id: 'usr-dir-dcsp-nador',
+      firstName: 'AMINE',
+      name: 'BERRADA',
+      email: 'dir.dcsp.nador@vetra.local',
+      phone: '0536 60 48 00',
+      directionName: 'DCSP de Nador',
+      serviceId: 'srv-dcsp-nador',
+      regionName: 'L’Oriental',
+    },
+    {
+      id: 'usr-dir-dcsp-ouededdahab',
+      firstName: 'HANANE',
+      name: 'CHRAIBI',
+      email: 'dir.dcsp.ouededdahab@vetra.local',
+      phone: '0528 93 14 00',
+      directionName: 'DCSP d’Oued Eddahab',
+      serviceId: 'srv-dcsp-ouededdahab',
+      regionName: 'Dakhla-Oued Ed-Dahab',
+    },
+  ];
+
+/**
+ * Un compte Chef de service dédié pour chacune des 12 directions régionales
+ * ainsi que pour les 5 services vétérinaires frontaliers des DCSP.
  */
 export const PRESENTATION_CHEF_ACCOUNTS: readonly PresentationChefAccountSeed[] =
   [
@@ -523,6 +627,42 @@ export const PRESENTATION_CHEF_ACCOUNTS: readonly PresentationChefAccountSeed[] 
       phone: '0522 30 41 12',
       serviceId: 'srv-dcsp-casa',
       regionName: 'Casablanca-Settat',
+    },
+    {
+      id: 'usr-dcsp-tanger',
+      firstName: 'NABIL',
+      name: 'EL HADDAD',
+      email: 'dcsp.tanger@vetra.local',
+      phone: '0539 94 22 14',
+      serviceId: 'srv-dcsp-tanger',
+      regionName: 'Tanger-Tétouan-Al Hoceïma',
+    },
+    {
+      id: 'usr-dcsp-agadir',
+      firstName: 'SOUAD',
+      name: 'BOUZID',
+      email: 'dcsp.agadir@vetra.local',
+      phone: '0528 84 19 16',
+      serviceId: 'srv-dcsp-agadir',
+      regionName: 'Souss-Massa',
+    },
+    {
+      id: 'usr-dcsp-nador',
+      firstName: 'HAMID',
+      name: 'ZIANI',
+      email: 'dcsp.nador@vetra.local',
+      phone: '0536 60 48 18',
+      serviceId: 'srv-dcsp-nador',
+      regionName: 'L’Oriental',
+    },
+    {
+      id: 'usr-dcsp-ouededdahab',
+      firstName: 'KHALID',
+      name: 'MANSOUR',
+      email: 'dcsp.ouededdahab@vetra.local',
+      phone: '0528 93 14 20',
+      serviceId: 'srv-dcsp-ouededdahab',
+      regionName: 'Dakhla-Oued Ed-Dahab',
     },
     {
       id: 'usr-chef-casa',
