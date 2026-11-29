@@ -1,215 +1,34 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  Activity,
   BarChart3,
   Calendar,
   CalendarDays,
   ChevronDown,
-  Clock3,
+  ClipboardCheck,
   FileBarChart2,
   Layers,
+  LayoutDashboard,
+  Table2,
 } from 'lucide-react';
 import {
   format,
+  formatDeltaPct,
   months,
+  resolveGlobalScopeLabel,
   rubricLabels,
   type Analysis,
   type Filters,
   type Service,
 } from '@/lib/analytics';
-import { computeDpaIndicators } from '@/lib/dpa-indicators';
 import ReportShare from './ReportShare';
 import ReportEmail from './ReportEmail';
+import ReportingBiDashboard from './ReportingBiDashboard';
 import ReportingOverview from './ReportingOverview';
 import RubricIcon from './RubricIcon';
 
-const palette = [
-  '#027e77',
-  '#2455b5',
-  '#ad5809',
-  '#8840a4',
-  '#be3254',
-  '#4b7207',
-  '#456480',
-  '#6552c1',
-  '#a5381e',
-  '#036784',
-];
-const colorFor = (index: number) => palette[index % palette.length];
-const periodName = (label: string, monthly: boolean) =>
-  monthly ? label.slice(0, 3) : label;
-function Trend({ analysis }: { analysis: Analysis }) {
-  const titleId = useId();
-  const [focus, setFocus] = useState<number | null>(null);
-  const { results, periods, metric, indicators, filters } = analysis;
-  const field = indicators.find((item) => item.id === metric);
-  const values = results.flatMap((result) =>
-    result.trend.flatMap((point) => point.values[metric] ?? []),
-  );
-  if (!field || !values.length)
-    return (
-      <p className="py-8 text-slate-600">
-        Aucune donnée validée pour tracer cette évolution.
-      </p>
-    );
-  const maxValue = Math.max(0, ...values);
-  const tick = Math.pow(10, Math.floor(Math.log10(maxValue / 4 || 1)));
-  const step = Math.ceil(maxValue / 4 / tick) * tick || 1;
-  const max = field.percent ? 100 : step * 4;
-  const left = 83,
-    top = 21,
-    plotWidth = 710,
-    height = 220;
-  const x = (index: number) =>
-    left + (plotWidth * index) / Math.max(1, periods.length - 1);
-  const y = (value: number) => top + height - (height * value) / max;
-  return (
-    <>
-      <div className="overflow-x-auto">
-        <svg
-          className="min-w-[600px] w-full"
-          viewBox="0 0 822 276"
-          role="img"
-          aria-labelledby={titleId}
-        >
-          <title id={titleId}>
-            {field.label} · évolution{' '}
-            {filters.trend === 'months' ? 'mensuelle' : 'annuelle'}
-          </title>
-          {[0, 1, 2, 3, 4].map((grid) => (
-            <g key={grid}>
-              <line
-                x1={left}
-                x2={left + plotWidth}
-                y1={y((max * grid) / 4)}
-                y2={y((max * grid) / 4)}
-                stroke="#dbe5ea"
-              />
-              <text
-                x={left - 9}
-                y={y((max * grid) / 4) + 4}
-                textAnchor="end"
-                fill="#425a70"
-                fontSize={11}
-              >
-                {new Intl.NumberFormat('fr-FR', {
-                  notation: max >= 1e6 ? 'compact' : 'standard',
-                  maximumFractionDigits: 0,
-                }).format(Math.round((max * grid) / 4))}
-                {field.percent ? ' %' : ''}
-              </text>
-            </g>
-          ))}
-          {focus !== null && focus < periods.length && (
-            <line
-              x1={x(focus)}
-              x2={x(focus)}
-              y1={top}
-              y2={top + height}
-              stroke="#94a3b8"
-              strokeDasharray="4 4"
-            />
-          )}
-          {periods.map((period, index) => (
-            <text
-              key={period.label}
-              x={x(index)}
-              y={top + height + 21}
-              textAnchor="middle"
-              fontSize={11}
-              fill="#425a70"
-            >
-              {periodName(period.label, filters.trend === 'months')}
-            </text>
-          ))}
-          {results.map((result, series) =>
-            result.trend.map((point, index) => {
-              const current = point.values[metric],
-                previous = index
-                  ? result.trend[index - 1].values[metric]
-                  : null;
-              if (current == null) return null;
-              return (
-                <g
-                  key={result.id + '-' + index}
-                  onPointerEnter={() => setFocus(index)}
-                >
-                  {previous != null && (
-                    <line
-                      x1={x(index - 1)}
-                      y1={y(previous)}
-                      x2={x(index)}
-                      y2={y(current)}
-                      stroke={colorFor(series)}
-                      strokeWidth="2.5"
-                      strokeDasharray={
-                        series >= palette.length ? '5 3' : undefined
-                      }
-                    />
-                  )}
-                  <circle
-                    cx={x(index)}
-                    cy={y(current)}
-                    r={focus === index ? 5.5 : 3.5}
-                    fill={colorFor(series)}
-                    stroke="white"
-                  >
-                    <title>
-                      {result.name} · {periods[index].label} ·{' '}
-                      {format(current, field.percent)}
-                    </title>
-                  </circle>
-                </g>
-              );
-            }),
-          )}
-        </svg>
-      </div>
-      <ul className="flex flex-wrap gap-3 text-sm">
-        {results.map((group, index) => (
-          <li className="flex items-center gap-2" key={group.id}>
-            <span
-              className="inline-block w-3 h-3 rounded-full"
-              style={{ background: colorFor(index) }}
-            />
-            {group.name}
-          </li>
-        ))}
-      </ul>
-      <details className="border-t pt-3 mt-4">
-        <summary className="cursor-pointer font-medium text-teal">
-          Consulter les valeurs de la courbe
-        </summary>
-        <div className="scroll mt-3">
-          <table>
-            <thead>
-              <tr>
-                <th>Période</th>
-                {results.map((group) => (
-                  <th key={group.id}>{group.name}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {periods.map((period, index) => (
-                <tr key={period.label}>
-                  <th scope="row">{period.label}</th>
-                  {results.map((group) => (
-                    <td key={group.id}>
-                      {format(group.trend[index].values[metric], field.percent)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
-    </>
-  );
-}
+type BiTab = 'bi' | 'dpa' | 'suivi' | 'rubrics';
 
 export default function Reporting({
   services,
@@ -231,20 +50,27 @@ export default function Reporting({
     rubrics: [],
     metric: '',
   });
+  const [activeTab, setActiveTab] = useState<BiTab>('bi');
+  const [forcedCurveMode, setForcedCurveMode] = useState<'indicator' | null>(
+    null,
+  );
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState<{
     key: string;
     analysis: Analysis;
   } | null>(null);
+
   const currentMaxYear = Math.max(initialYear, new Date().getFullYear()) + 1;
   const minYear = Math.min(2020, initialYear - 5);
   const yearOptions = Array.from(
     { length: currentMaxYear - minYear + 1 },
     (_, i) => currentMaxYear - i,
   );
+
   const update = (changes: Partial<Filters>) =>
     setFilters((current) => ({ ...current, ...changes }));
+
   const catalog =
     filters.group === 'region'
       ? [
@@ -256,6 +82,7 @@ export default function Reporting({
           id: service.id,
           name: service.name + ' · ' + service.region.name,
         }));
+
   const params = new URLSearchParams({
     year: String(filters.year),
     month: String(filters.month),
@@ -268,6 +95,7 @@ export default function Reporting({
   filters.rubrics.forEach((id) => params.append('rubric', id));
   const key = params.toString();
   const canQuery = filters.group === 'all' || filters.ids.length > 0;
+
   useEffect(() => {
     setError('');
     if (!canQuery) return;
@@ -282,11 +110,12 @@ export default function Reporting({
           throw Error(payload.error || 'Impossible de charger le reporting.');
         if (!controller.signal.aborted) setResult({ key, analysis: payload });
       })
-      .catch((error) => {
-        if (!controller.signal.aborted) setError(error.message);
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(err.message);
       });
     return () => controller.abort();
   }, [key, canQuery]);
+
   const found = canQuery && result?.key === key ? result.analysis : null;
   const analysis = found
     ? {
@@ -296,6 +125,7 @@ export default function Reporting({
           : found.metric,
       }
     : null;
+
   const exportUrl = (type: string) =>
     '/api/analytics/export?' +
     key +
@@ -303,22 +133,37 @@ export default function Reporting({
     type +
     '&metric=' +
     encodeURIComponent(analysis?.metric ?? '');
-  const selectedMetric = analysis?.indicators.find(
-    (item) => item.id === analysis.metric,
-  );
+
   const toggle = (values: string[], id: string) =>
     values.includes(id)
       ? values.filter((item) => item !== id)
       : [...values, id];
+
+  const headerScopeLabel =
+    analysis?.bi.scopeLabel ?? resolveGlobalScopeLabel(services);
+  const headerPeriodLabel =
+    analysis?.period ??
+    (filters.mode === 'year'
+      ? String(filters.year)
+      : `${months[filters.month - 1]} ${filters.year}`);
+
+  const tabs: { id: BiTab; label: string; icon: typeof LayoutDashboard }[] = [
+    { id: 'bi', label: 'Tableau de bord BI', icon: LayoutDashboard },
+    { id: 'dpa', label: 'Indicateurs DPA', icon: BarChart3 },
+    { id: 'suivi', label: 'Suivi des transmissions', icon: ClipboardCheck },
+    { id: 'rubrics', label: 'Détail par rubrique', icon: Table2 },
+  ];
+
   return (
     <section className="space-y-5">
+      {/* Institutional BI Header with exact Service / Region / National Scope */}
       <div className="rounded-2xl bg-navy text-white px-5 py-6 md:px-8 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h2 className="text-2xl md:text-3xl font-bold">
+        <div className="min-w-0">
+          <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
             Analyse des activités vétérinaires
           </h2>
-          <p className="mt-2 text-blue-100">
-            Rapports validés dans votre périmètre
+          <p className="mt-1.5 text-sm md:text-base text-blue-100 font-medium">
+            {headerScopeLabel} · {headerPeriodLabel}
           </p>
         </div>
         {analysis && (
@@ -326,8 +171,8 @@ export default function Reporting({
             <a
               className="vetra-action-icon vetra-action-excel"
               href={exportUrl('xlsx')}
-              aria-label="Télécharger en Excel (XLSX)"
-              title="Télécharger en Excel (XLSX)"
+              aria-label="Télécharger le tableau de bord BI en Excel (XLSX)"
+              title="Télécharger le tableau de bord BI en Excel (XLSX)"
             >
               <img
                 src="/icons/excel.png"
@@ -341,8 +186,8 @@ export default function Reporting({
             <a
               className="vetra-action-icon vetra-action-pdf"
               href={exportUrl('pdf')}
-              aria-label="Télécharger en PDF (Acrobat Reader)"
-              title="Télécharger en PDF (Acrobat Reader)"
+              aria-label="Télécharger le dossier exécutif BI en PDF"
+              title="Télécharger le dossier exécutif BI en PDF"
             >
               <img
                 src="/icons/acrobat.png"
@@ -359,20 +204,22 @@ export default function Reporting({
                 '/api/analytics/export?',
                 '/api/analytics/email?',
               )}
-              title={`Reporting ${analysis.period}`}
+              title={`Reporting BI · ${analysis.bi.scopeLabel} · ${analysis.period}`}
             />
             <ReportShare
               key={exportUrl('pdf')}
               url={exportUrl('pdf')}
-              title={`Reporting ${analysis.period}`}
+              title={`Reporting BI · ${analysis.bi.scopeLabel} · ${analysis.period}`}
             />
           </div>
         )}
       </div>
+
+      {/* Period & Scope Slicer Bar */}
       <div className="panel space-y-4">
         <div className="flex items-center gap-2">
-          <CalendarDays size={19} />
-          <h3 className="font-semibold">Période et périmètre</h3>
+          <CalendarDays size={19} className="text-teal" />
+          <h3 className="font-semibold text-navy">Période et périmètre</h3>
         </div>
         <div className="vetra-scope-bar is-reporting">
           <label className="vetra-scope-field">
@@ -388,13 +235,20 @@ export default function Reporting({
                   value={filters.mode}
                   onChange={(e) => {
                     const mode = e.target.value as Filters['mode'];
-                    update({ mode, trend: mode === 'year' ? 'years' : 'months' });
+                    update({
+                      mode,
+                      trend: mode === 'year' ? 'years' : 'months',
+                    });
                   }}
                 >
                   <option value="month">Mensuel</option>
                   <option value="year">Annuel</option>
                 </select>
-                <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
+                <ChevronDown
+                  size={15}
+                  className="vetra-scope-chevron"
+                  aria-hidden="true"
+                />
               </span>
             </span>
           </label>
@@ -420,7 +274,11 @@ export default function Reporting({
                     </option>
                   ))}
                 </select>
-                <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
+                <ChevronDown
+                  size={15}
+                  className="vetra-scope-chevron"
+                  aria-hidden="true"
+                />
               </span>
             </span>
           </label>
@@ -429,7 +287,10 @@ export default function Reporting({
             <>
               <span className="vetra-scope-divider" aria-hidden="true" />
               <label className="vetra-scope-field">
-                <span className="vetra-scope-icon is-region" aria-hidden="true">
+                <span
+                  className="vetra-scope-icon is-region"
+                  aria-hidden="true"
+                >
                   <CalendarDays size={16} />
                 </span>
                 <span className="vetra-scope-body">
@@ -439,7 +300,9 @@ export default function Reporting({
                       aria-label="Mois"
                       className="vetra-scope-select"
                       value={filters.month}
-                      onChange={(e) => update({ month: Number(e.target.value) })}
+                      onChange={(e) =>
+                        update({ month: Number(e.target.value) })
+                      }
                     >
                       {months.map((month, index) => (
                         <option key={month} value={index + 1}>
@@ -447,7 +310,11 @@ export default function Reporting({
                         </option>
                       ))}
                     </select>
-                    <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
+                    <ChevronDown
+                      size={15}
+                      className="vetra-scope-chevron"
+                      aria-hidden="true"
+                    />
                   </span>
                 </span>
               </label>
@@ -469,18 +336,34 @@ export default function Reporting({
                   value={filters.group}
                   onChange={(e) => {
                     setQuery('');
-                    update({ group: e.target.value as Filters['group'], ids: [] });
+                    update({
+                      group: e.target.value as Filters['group'],
+                      ids: [],
+                    });
                   }}
                 >
-                  <option value="all">Périmètre global</option>
-                  <option value="region">Régions</option>
-                  <option value="service">Services</option>
+                  <option value="all">
+                    {services.length === 1
+                      ? services[0].name
+                      : 'Périmètre global'}
+                  </option>
+                  {services.length > 1 && (
+                    <option value="region">Régions</option>
+                  )}
+                  {services.length > 1 && (
+                    <option value="service">Services</option>
+                  )}
                 </select>
-                <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
+                <ChevronDown
+                  size={15}
+                  className="vetra-scope-chevron"
+                  aria-hidden="true"
+                />
               </span>
             </span>
           </label>
         </div>
+
         {filters.group !== 'all' && (
           <fieldset className="border rounded-xl p-3">
             <legend className="px-1 font-semibold text-sm">
@@ -519,6 +402,7 @@ export default function Reporting({
             </div>
           </fieldset>
         )}
+
         <details className="border rounded-xl p-3">
           <summary className="cursor-pointer font-semibold text-sm">
             Rubriques · {filters.rubrics.length || 'Toutes'}
@@ -550,6 +434,7 @@ export default function Reporting({
           )}
         </details>
       </div>
+
       {!canQuery && (
         <p className="panel">
           Sélectionnez les régions ou services à afficher.
@@ -562,324 +447,98 @@ export default function Reporting({
       )}
       {canQuery && !analysis && !error && (
         <p className="panel" role="status">
-          Chargement du reporting…
+          Chargement du reporting BI…
         </p>
       )}
+
       {analysis && (
         <>
-          <ReportingOverview analysis={analysis} />
-          <article className="panel space-y-4">
-            <div className="flex gap-2 items-center">
-              <Activity size={19} />
-              <h3 className="font-semibold">Évolution des indicateurs</h3>
-            </div>
-            <div className="vetra-scope-bar is-reporting">
-              <label className="vetra-scope-field">
-                <span className="vetra-scope-icon is-service" aria-hidden="true">
-                  <Clock3 size={16} />
-                </span>
-                <span className="vetra-scope-body">
-                  <span className="vetra-scope-label">Fréquence</span>
-                  <span className="vetra-scope-select-wrap">
-                    <select
-                      aria-label="Fréquence"
-                      className="vetra-scope-select"
-                      value={filters.trend}
-                      onChange={(e) =>
-                        update({ trend: e.target.value as Filters['trend'] })
-                      }
-                    >
-                      <option value="months">Mois de l’année</option>
-                      <option value="years">Évolution annuelle</option>
-                    </select>
-                    <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
-                  </span>
-                </span>
-              </label>
-              {filters.trend === 'years' && (
-                <>
-                  <span className="vetra-scope-divider" aria-hidden="true" />
-                  <label className="vetra-scope-field">
-                    <span className="vetra-scope-icon is-region" aria-hidden="true">
-                      <Calendar size={16} />
-                    </span>
-                    <span className="vetra-scope-body">
-                      <span className="vetra-scope-label">Historique</span>
-                      <span className="vetra-scope-select-wrap">
-                        <select
-                          aria-label="Historique"
-                          className="vetra-scope-select"
-                          value={filters.span}
-                          onChange={(e) => update({ span: Number(e.target.value) })}
-                        >
-                          {[3, 5, 10].map((span) => (
-                            <option key={span} value={span}>
-                              {span} ans
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
-                      </span>
-                    </span>
-                  </label>
-                </>
-              )}
-              <span className="vetra-scope-divider" aria-hidden="true" />
-              <label className="vetra-scope-field is-service">
-                <span className="vetra-scope-icon is-region" aria-hidden="true">
-                  <BarChart3 size={16} />
-                </span>
-                <span className="vetra-scope-body">
-                  <span className="vetra-scope-label">Indicateur</span>
-                  <span className="vetra-scope-select-wrap">
-                    <select
-                      aria-label="Indicateur"
-                      className="vetra-scope-select"
-                      value={analysis.metric}
-                      disabled={!analysis.indicators.length}
-                      onChange={(e) => update({ metric: e.target.value })}
-                    >
-                      {!analysis.metric && (
-                        <option value="">Aucun indicateur</option>
-                      )}
-                      {analysis.indicators.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.rubric} · {item.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown size={15} className="vetra-scope-chevron" aria-hidden="true" />
-                  </span>
-                </span>
-              </label>
-            </div>
-            {selectedMetric && (
-              <p className="font-medium text-sm">{selectedMetric.label}</p>
-            )}
-            <Trend key={key + analysis.metric} analysis={analysis} />
-          </article>
-          {selectedMetric &&
-            analysis.results.length > 1 &&
-            (() => {
-              const groups = analysis.results
-                .filter(
-                  (group) => group.current.values[analysis.metric] != null,
-                )
-                .sort(
-                  (a, b) =>
-                    b.current.values[analysis.metric]! -
-                    a.current.values[analysis.metric]!,
-                );
-              const ceiling = selectedMetric.percent
-                ? 100
-                : Math.max(
-                    1,
-                    ...groups.map(
-                      (group) => group.current.values[analysis.metric]!,
-                    ),
-                  );
+          {/* Power BI Report Page Switcher */}
+          <nav
+            aria-label="Pages du rapport BI"
+            className="flex flex-wrap items-center gap-1.5 rounded-xl bg-white border border-slate-200/90 p-1.5"
+          >
+            {tabs.map(({ id, label, icon: Icon }) => {
+              const active = activeTab === id;
               return (
-                <article className="panel space-y-3">
-                  <h3 className="font-semibold">
-                    Comparaison sur la période · {analysis.period}
-                  </h3>
-                  <p className="text-sm text-slate-600">
-                    {selectedMetric.label}
-                  </p>
-                  {!groups.length && (
-                    <p className="text-sm">
-                      Aucune valeur validée pour cet indicateur sur la période.
-                    </p>
-                  )}
-                  <ul className="space-y-3 max-h-96 overflow-y-auto">
-                    {groups.map((group) => {
-                      const value = group.current.values[analysis.metric]!;
-                      return (
-                        <li
-                          key={group.id}
-                          className="grid sm:grid-cols-[minmax(8rem,15rem)_1fr_7rem] gap-2 sm:items-center text-sm"
-                        >
-                          <span>{group.name}</span>
-                          <div
-                            aria-hidden="true"
-                            className="bg-slate-100 h-3 rounded-full overflow-hidden"
-                          >
-                            <div
-                              className="h-full rounded-full"
-                              style={{
-                                background: colorFor(
-                                  analysis.results.indexOf(group),
-                                ),
-                                width: `${(value / ceiling) * 100}%`,
-                              }}
-                            />
-                          </div>
-                          <strong className="sm:text-right tabular-nums">
-                            {format(value, selectedMetric.percent)}
-                          </strong>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </article>
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-navy text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-navy'
+                  }`}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  {label}
+                </button>
               );
-            })()}
-          <div className="panel space-y-3">
-            <h3 className="font-semibold">Rapports détaillés par rubrique</h3>
-            <p className="text-sm text-slate-600">
-              Écart par rapport{' '}
-              {filters.mode === 'year'
-                ? 'à l’année précédente'
-                : 'au mois précédent'}
-              . Le tiret indique une donnée absente ou un taux sans dénominateur
-              commun.
-            </p>
-            {Object.entries(rubricLabels)
-              .filter(
-                ([id]) =>
-                  !filters.rubrics.length || filters.rubrics.includes(id),
-              )
-              .map(([id, label]) => {
-                const indicators = analysis.indicators.filter(
-                  (field) =>
-                    field.rubric === id &&
-                    analysis.results.some(
-                      (group) =>
-                        group.current.values[field.id] != null ||
-                        group.previous.values[field.id] != null,
-                    ),
-                );
-                return (
-                  <details key={id} className="border rounded-xl p-3">
-                    <summary className="cursor-pointer font-medium">
-                      <span className="inline-flex items-center gap-2">
-                        <RubricIcon id={id} />
-                        {id} · {label}
-                      </span>{' '}
-                      <span className="text-sm text-slate-500">
-                        ({indicators.length})
-                      </span>
-                    </summary>
-                    {!indicators.length ? (
-                      <p className="text-sm mt-3 text-slate-600">
-                        Aucune valeur validée pour cette période ou la
-                        précédente.
-                      </p>
-                    ) : (
-                      <div className="scroll mt-3">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Indicateur</th>
-                              {analysis.results.map((group) => (
-                                <th key={group.id}>{group.name}</th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {indicators.map((field) => (
-                              <tr key={field.id}>
-                                <th scope="row" className="min-w-56">
-                                  <button
-                                    className="text-left hover:underline text-teal"
-                                    onClick={() => update({ metric: field.id })}
-                                  >
-                                    {field.label}
-                                  </button>
-                                </th>
-                                {analysis.results.map((group) => {
-                                  const now = group.current.values[field.id],
-                                    prev = group.previous.values[field.id];
-                                  const delta =
-                                    now == null || prev == null
-                                      ? null
-                                      : Math.round(now - prev);
-                                  return (
-                                    <td key={group.id} className="min-w-32">
-                                      <b className="tabular-nums">
-                                        {format(now, field.percent)}
-                                      </b>
-                                      {prev != null && (
-                                        <div className="text-xs text-slate-600">
-                                          Préc. {format(prev, field.percent)}
-                                        </div>
-                                      )}
-                                      {delta != null && (
-                                        <div className="text-xs text-slate-600">
-                                          Écart {delta > 0 ? '+' : ''}
-                                          {format(delta)}
-                                          {field.percent ? ' pts' : ''}
-                                        </div>
-                                      )}
-                                    </td>
-                                  );
-                                })}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </details>
-                );
-              })}
-          </div>
-          {(() => {
-            const combinedData: Record<string, number> = {};
-            for (const group of analysis.results) {
-              for (const [cellId, val] of Object.entries(
-                group.current.values,
-              )) {
-                if (val == null || cellId.includes(':')) continue;
-                combinedData[cellId] =
-                  (combinedData[cellId] ?? 0) + Math.round(val);
-              }
-            }
-            const tiacFoyers = analysis.results.reduce(
-              (acc, g) => acc + Math.round(g.current.values['I.D:0'] ?? 0),
-              0,
-            );
-            const tiacPersonnes = analysis.results.reduce(
-              (acc, g) => acc + Math.round(g.current.values['I.D:1'] ?? 0),
-              0,
-            );
-            const tiacAlertees = analysis.results.reduce(
-              (acc, g) => acc + Math.round(g.current.values['I.D:2'] ?? 0),
-              0,
-            );
-            const dpa = computeDpaIndicators(
-              combinedData,
-              tiacFoyers || tiacPersonnes || tiacAlertees
-                ? [
-                    {
-                      rubric: 'I.D',
-                      values: [
-                        tiacFoyers,
-                        tiacPersonnes,
-                        tiacAlertees,
-                        'Périmètre actif',
-                      ],
-                    },
-                  ]
-                : [],
-            );
-            return (
-              <details className="panel space-y-4">
-                <summary className="cursor-pointer font-semibold text-navy">
-                  Indicateurs DPA — Synthèse du canevas ({analysis.period})
-                </summary>
-                <div className="space-y-5 mt-3">
-                  <div className="scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Volet</th>
-                          <th>Indicateur du contrôle sanitaire</th>
-                          <th className="text-right">Valeur</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {dpa.indicators.map((item, idx) => (
+            })}
+          </nav>
+
+          {/* TAB 1: Power BI Executive Canvas */}
+          {activeTab === 'bi' && (
+            <ReportingBiDashboard
+              key={key}
+              analysis={analysis}
+              filters={filters}
+              onUpdateFilters={update}
+              forcedCurveMode={forcedCurveMode}
+              onClearForcedMode={() => setForcedCurveMode(null)}
+            />
+          )}
+
+          {/* TAB 2: Official DPA Synthesis */}
+          {activeTab === 'dpa' && (
+            <div className="space-y-5">
+              <article className="panel space-y-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div>
+                    <h3 className="text-lg font-bold text-navy">
+                      Indicateurs DPA — Synthèse officielle ({analysis.period})
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Périmètre : {analysis.bi.scopeLabel} · Comparaison vs{' '}
+                      {filters.mode === 'year'
+                        ? 'année précédente'
+                        : 'mois précédent'}
+                    </p>
+                  </div>
+                  <div className="text-xs font-semibold text-slate-600 tabular-nums">
+                    TIAC :{' '}
+                    <strong className="text-navy">
+                      {format(analysis.bi.dpa.current.tiac.foyers)}
+                    </strong>{' '}
+                    foyer(s) ·{' '}
+                    <strong className="text-navy">
+                      {format(analysis.bi.dpa.current.tiac.personnesIntoxiquees)}
+                    </strong>{' '}
+                    pers. intoxiquées
+                  </div>
+                </div>
+
+                <div className="scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Volet</th>
+                        <th>Indicateur du contrôle sanitaire</th>
+                        <th className="text-right">Actuel</th>
+                        <th className="text-right">Précédent</th>
+                        <th className="text-right">Écart</th>
+                        <th className="text-right">Variation</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {analysis.bi.dpa.current.indicators.map((item, idx) => {
+                        const prev =
+                          analysis.bi.dpa.previous.indicators[idx]?.value ?? 0;
+                        const delta = item.value - prev;
+                        const pct = formatDeltaPct(item.value, prev);
+                        return (
                           <tr
                             key={idx}
                             className={
@@ -888,90 +547,240 @@ export default function Reporting({
                           >
                             <td>{item.section}</td>
                             <td>{item.label}</td>
-                            <td className="text-right tabular-nums">
+                            <td className="text-right tabular-nums font-semibold">
                               {format(item.value)}
                             </td>
+                            <td className="text-right tabular-nums text-slate-600">
+                              {format(prev)}
+                            </td>
+                            <td className="text-right tabular-nums">
+                              {delta > 0 ? '+' : ''}
+                              {format(delta)}
+                            </td>
+                            <td
+                              className={`text-right tabular-nums font-semibold ${
+                                pct == null
+                                  ? 'text-slate-400'
+                                  : pct > 0
+                                    ? 'text-emerald-700'
+                                    : pct < 0
+                                      ? 'text-rose-700'
+                                      : 'text-slate-500'
+                              }`}
+                            >
+                              {pct == null
+                                ? '—'
+                                : `${pct > 0 ? '+' : ''}${pct.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`}
+                            </td>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Type d’établissement (II.A & II.B)</th>
-                          <th className="text-right">Évaluations</th>
-                          <th className="text-right">Inspections</th>
-                          <th className="text-right">Suspensions</th>
-                          <th className="text-right">Retraits</th>
-                          <th className="text-right">Rétablissements</th>
-                          <th className="text-right">Agréments</th>
-                          <th className="text-right">Éval. agrément</th>
-                          <th className="text-right">Éval. suivi</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {dpa.establishments.map((est, idx) =>
-                          est.isHeading ? (
-                            <tr key={idx} className="bg-teal/10 font-semibold">
-                              <th scope="row" colSpan={9}>
-                                {est.label}
-                              </th>
-                            </tr>
-                          ) : (
-                            <tr
-                              key={idx}
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+
+              <article className="panel space-y-4">
+                <h3 className="text-lg font-bold text-navy">
+                  Établissements agroalimentaires & Décisions sanitaires (II.A &
+                  II.B)
+                </h3>
+                <div className="scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Type d’établissement (II.A & II.B)</th>
+                        <th className="text-right">Évaluations</th>
+                        <th className="text-right">Inspections</th>
+                        <th className="text-right">Suspensions</th>
+                        <th className="text-right">Retraits</th>
+                        <th className="text-right">Rétablissements</th>
+                        <th className="text-right">Agréments</th>
+                        <th className="text-right">Éval. agrément</th>
+                        <th className="text-right">Éval. suivi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {analysis.bi.dpa.current.establishments.map((est, idx) =>
+                        est.isHeading ? (
+                          <tr key={idx} className="bg-teal/10 font-semibold">
+                            <th scope="row" colSpan={9}>
+                              {est.label}
+                            </th>
+                          </tr>
+                        ) : (
+                          <tr
+                            key={idx}
+                            className={
+                              est.isTotal
+                                ? 'font-semibold bg-slate-50'
+                                : est.isTopLevel
+                                  ? 'bg-teal/10 font-semibold'
+                                  : ''
+                            }
+                          >
+                            <th
+                              scope="row"
                               className={
-                                est.isTotal
-                                  ? 'font-semibold bg-slate-50'
-                                  : est.isTopLevel
-                                    ? 'bg-teal/10 font-semibold'
-                                    : ''
+                                est.isTotal || est.isTopLevel ? '' : 'pl-6'
                               }
                             >
-                              <th
-                                scope="row"
-                                className={
-                                  est.isTotal || est.isTopLevel ? '' : 'pl-6'
-                                }
-                              >
-                                {est.label}
-                              </th>
-                              <td className="text-right tabular-nums">
-                                {format(est.evaluations)}
-                              </td>
-                              <td className="text-right tabular-nums">
-                                {format(est.inspections)}
-                              </td>
-                              <td className="text-right tabular-nums">
-                                {format(est.suspensions)}
-                              </td>
-                              <td className="text-right tabular-nums">
-                                {format(est.retraits)}
-                              </td>
-                              <td className="text-right tabular-nums">
-                                {format(est.retablissements)}
-                              </td>
-                              <td className="text-right tabular-nums">
-                                {format(est.agrements)}
-                              </td>
-                              <td className="text-right tabular-nums">
-                                {format(est.evaluationsAgrement)}
-                              </td>
-                              <td className="text-right tabular-nums">
-                                {format(est.evaluationsSuivi)}
-                              </td>
-                            </tr>
-                          ),
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
+                              {est.label}
+                            </th>
+                            <td className="text-right tabular-nums">
+                              {format(est.evaluations)}
+                            </td>
+                            <td className="text-right tabular-nums">
+                              {format(est.inspections)}
+                            </td>
+                            <td className="text-right tabular-nums">
+                              {format(est.suspensions)}
+                            </td>
+                            <td className="text-right tabular-nums">
+                              {format(est.retraits)}
+                            </td>
+                            <td className="text-right tabular-nums">
+                              {format(est.retablissements)}
+                            </td>
+                            <td className="text-right tabular-nums">
+                              {format(est.agrements)}
+                            </td>
+                            <td className="text-right tabular-nums">
+                              {format(est.evaluationsAgrement)}
+                            </td>
+                            <td className="text-right tabular-nums">
+                              {format(est.evaluationsSuivi)}
+                            </td>
+                          </tr>
+                        ),
+                      )}
+                    </tbody>
+                  </table>
                 </div>
-              </details>
-            );
-          })()}
+              </article>
+            </div>
+          )}
+
+          {/* TAB 3: Operational Transmission Tracking */}
+          {activeTab === 'suivi' && <ReportingOverview analysis={analysis} />}
+
+          {/* TAB 4: Detailed Rubric Drill-Down */}
+          {activeTab === 'rubrics' && (
+            <div className="panel space-y-3">
+              <div>
+                <h3 className="font-bold text-navy text-lg">
+                  Rapports détaillés par rubrique · {analysis.bi.scopeLabel}
+                </h3>
+                <p className="text-sm text-slate-600 mt-0.5">
+                  Écart par rapport{' '}
+                  {filters.mode === 'year'
+                    ? 'à l’année précédente'
+                    : 'au mois précédent'}
+                  . Cliquez sur un indicateur pour afficher sa courbe dédiée dans
+                  le Tableau de bord BI.
+                </p>
+              </div>
+              {Object.entries(rubricLabels)
+                .filter(
+                  ([id]) =>
+                    !filters.rubrics.length || filters.rubrics.includes(id),
+                )
+                .map(([id, label]) => {
+                  const indicators = analysis.indicators.filter(
+                    (field) =>
+                      field.rubric === id &&
+                      analysis.results.some(
+                        (group) =>
+                          group.current.values[field.id] != null ||
+                          group.previous.values[field.id] != null,
+                      ),
+                  );
+                  return (
+                    <details key={id} className="border rounded-xl p-3">
+                      <summary className="cursor-pointer font-medium">
+                        <span className="inline-flex items-center gap-2">
+                          <RubricIcon id={id} />
+                          {id} · {label}
+                        </span>{' '}
+                        <span className="text-sm text-slate-500">
+                          ({indicators.length})
+                        </span>
+                      </summary>
+                      {!indicators.length ? (
+                        <p className="text-sm mt-3 text-slate-600">
+                          Aucune valeur validée pour cette période ou la
+                          précédente.
+                        </p>
+                      ) : (
+                        <div className="scroll mt-3">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Indicateur</th>
+                                {analysis.results.map((group) => (
+                                  <th key={group.id}>{group.name}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {indicators.map((field) => (
+                                <tr key={field.id}>
+                                  <th scope="row" className="min-w-56">
+                                    <button
+                                      type="button"
+                                      className="text-left hover:underline text-teal"
+                                      onClick={() => {
+                                        update({ metric: field.id });
+                                        setForcedCurveMode('indicator');
+                                        setActiveTab('bi');
+                                      }}
+                                    >
+                                      {field.label}
+                                    </button>
+                                  </th>
+                                  {analysis.results.map((group) => {
+                                    const now = group.current.values[field.id];
+                                    const prev =
+                                      group.previous.values[field.id];
+                                    const delta =
+                                      now == null || prev == null
+                                        ? null
+                                        : Math.round(now - prev);
+                                    const pct = formatDeltaPct(now, prev);
+                                    return (
+                                      <td key={group.id} className="min-w-36">
+                                        <b className="tabular-nums">
+                                          {format(now, field.percent)}
+                                        </b>
+                                        {prev != null && (
+                                          <div className="text-xs text-slate-600 tabular-nums">
+                                            Préc. {format(prev, field.percent)}
+                                          </div>
+                                        )}
+                                        {delta != null && (
+                                          <div className="text-xs text-slate-600 tabular-nums">
+                                            Écart {delta > 0 ? '+' : ''}
+                                            {format(delta)}
+                                            {field.percent ? ' pts' : ''}
+                                            {pct != null
+                                              ? ` (${pct > 0 ? '+' : ''}${pct} %)`
+                                              : ''}
+                                          </div>
+                                        )}
+                                      </td>
+                                    );
+                                  })}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </details>
+                  );
+                })}
+            </div>
+          )}
         </>
       )}
     </section>

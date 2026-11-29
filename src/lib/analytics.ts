@@ -1,5 +1,9 @@
 import { RUBRICS } from './canevas';
 import {
+  computeDpaIndicators,
+  type DpaIndicatorsSummary,
+} from './dpa-indicators';
+import {
   calculate,
   calculatedCells,
   dynamicFields,
@@ -47,6 +51,14 @@ export const format = (value: number | null | undefined, percent = false) =>
     : Math.round(value).toLocaleString('fr-FR', { maximumFractionDigits: 0 }) +
       (percent ? ' %' : '');
 
+export const formatDeltaPct = (
+  current: number | null | undefined,
+  previous: number | null | undefined,
+): number | null => {
+  if (current == null || previous == null || previous === 0) return null;
+  return Math.round(((current - previous) / Math.abs(previous)) * 1000) / 10;
+};
+
 export type Filters = {
   year: number;
   month: number;
@@ -69,7 +81,110 @@ export type Validated = {
 type WorkflowReport = Omit<Validated, 'data'> & { status: string };
 const transmittedStatuses = new Set(['SOUMIS', 'REVOQUE', 'CORRIGE', 'VALIDE']);
 type Bucket = { count: number; values: Record<string, number | null> };
+
+export type BiKpi = {
+  id: string;
+  label: string;
+  shortLabel: string;
+  category: string;
+  unit: string;
+  current: number;
+  previous: number;
+  delta: number;
+  deltaPct: number | null;
+  sparkline: number[];
+  tone: 'navy' | 'teal' | 'blue' | 'amber' | 'rose' | 'emerald';
+  metricId?: string;
+};
+
+export type BiVolumePoint = {
+  label: string;
+  localControleT: number;
+  localSaisiesT: number;
+  importT: number;
+  exportT: number;
+  sorties: number;
+  inspections: number;
+  agrements: number;
+  pcps: number;
+  transmitted: number;
+};
+
+export type BiEstablishmentSector = {
+  sector: string;
+  evaluations: number;
+  inspections: number;
+  agrements: number;
+  suspensions: number;
+  retraits: number;
+  retablissements: number;
+  totalActions: number;
+};
+
+export type BiEntityRank = {
+  id: string;
+  name: string;
+  regionName: string;
+  validated: number;
+  expected: number;
+  coverageRate: number;
+  controleT: number;
+  saisiesT: number;
+  sorties: number;
+  inspections: number;
+  importExportT: number;
+  pcps: number;
+};
+
+export type BiSynthesis = {
+  scopeLabel: string;
+  scopeType: 'service' | 'region' | 'national' | 'comparison';
+  serviceCount: number;
+  regionCount: number;
+  validatedCount: number;
+  expectedCount: number;
+  coverageRate: number;
+  kpis: BiKpi[];
+  volumesTrend: BiVolumePoint[];
+  establishmentSectors: BiEstablishmentSector[];
+  decisions: {
+    agrements: number;
+    evaluationsAgrement: number;
+    evaluationsSuivi: number;
+    suspensions: number;
+    retraits: number;
+    retablissements: number;
+  };
+  pv: {
+    constatation: number;
+    consignation: number;
+    saisie: number;
+    destruction: number;
+    prelevement: number;
+    miseEnDemeure: number;
+    total: number;
+  };
+  topEntities: BiEntityRank[];
+  topEntitiesKind: 'region' | 'service' | 'none';
+  dpa: {
+    current: DpaIndicatorsSummary;
+    previous: DpaIndicatorsSummary;
+  };
+};
+
 export type Analysis = ReturnType<typeof analyze>;
+
+export function resolveGlobalScopeLabel(services: Service[]): string {
+  if (services.length === 0) return 'Périmètre sélectionné';
+  if (services.length === 1) return services[0].name;
+  const uniqueRegions = [
+    ...new Map(services.map((s) => [s.region.id, s.region.name])).values(),
+  ];
+  if (uniqueRegions.length === 1) {
+    return `Direction régionale · ${uniqueRegions[0]}`;
+  }
+  return `Périmètre national (${uniqueRegions.length} DR · ${services.length} SV)`;
+}
 
 export function parseFilters(params: URLSearchParams): Filters {
   const year = Number(params.get('year'));
@@ -138,6 +253,165 @@ function summarize(reports: Validated[], selected: string[]): Bucket {
   return { count: reports.length, values };
 }
 
+function aggregateDpaFromReports(reports: Validated[]): DpaIndicatorsSummary {
+  const sums: Record<string, number> = {};
+  const details: { rubric?: string; values?: unknown[] }[] = [];
+  for (const report of reports) {
+    if (!report.data || typeof report.data !== 'object') continue;
+    const data = report.data as Record<string, unknown>;
+    for (const [id] of numericCells) {
+      const n = readNumber(data[id]);
+      if (n !== undefined) sums[id] = (sums[id] ?? 0) + n;
+    }
+    if (Array.isArray(data.__tables)) {
+      for (const row of data.__tables) {
+        if (row && typeof row === 'object') {
+          details.push(row as { rubric?: string; values?: unknown[] });
+        }
+      }
+    }
+  }
+  return computeDpaIndicators(sums, details);
+}
+
+function dpaMetricValue(
+  dpa: DpaIndicatorsSummary,
+  section: string,
+  label: string,
+): number {
+  return (
+    dpa.indicators.find(
+      (row) => row.section === section && row.label === label,
+    )?.value ?? 0
+  );
+}
+
+function dpaExtractHeadline(dpa: DpaIndicatorsSummary) {
+  const mlControle = dpaMetricValue(
+    dpa,
+    'Marché local — Établissements',
+    'Total des quantités contrôlées PAOA (t)',
+  );
+  const pvControle = dpaMetricValue(
+    dpa,
+    'Marché local — Points de vente',
+    'Quantités contrôlées des PAOA (t)',
+  );
+  const mlSaisies = dpaMetricValue(
+    dpa,
+    'Marché local — Établissements',
+    'Total des quantités saisies PAOA (t)',
+  );
+  const pvSaisies = dpaMetricValue(
+    dpa,
+    'Marché local — Points de vente',
+    'Quantités saisies (t)',
+  );
+  const sorties = dpaMetricValue(
+    dpa,
+    'Marché local — Établissements',
+    'Nombre total de sorties de contrôle',
+  );
+  const totalEst = dpa.establishments.find((row) => row.isTotal);
+  const evaluations = totalEst?.evaluations ?? 0;
+  const inspections = totalEst?.inspections ?? 0;
+  const agrements = totalEst?.agrements ?? 0;
+  const suspensions = totalEst?.suspensions ?? 0;
+  const retraits = totalEst?.retraits ?? 0;
+  const retablissements = totalEst?.retablissements ?? 0;
+  const importT = dpaMetricValue(
+    dpa,
+    'Contrôles à l’importation',
+    'Total des importations PAOA (t)',
+  );
+  const exportT = dpaMetricValue(
+    dpa,
+    'Contrôles à l’exportation',
+    'Total des exportations PAOA (t)',
+  );
+  const pcps = dpaMetricValue(
+    dpa,
+    'Plans de contrôle et de surveillance des PAOA et ALA',
+    'Total PCPS (PAOA et ALA)',
+  );
+  return {
+    localControleT: mlControle + pvControle,
+    localSaisiesT: mlSaisies + pvSaisies,
+    sorties,
+    evaluations,
+    inspections,
+    controlsEtab: evaluations + inspections,
+    agrements,
+    suspensions,
+    retraits,
+    retablissements,
+    evaluationsAgrement: totalEst?.evaluationsAgrement ?? 0,
+    evaluationsSuivi: totalEst?.evaluationsSuivi ?? 0,
+    importT,
+    exportT,
+    pcps,
+  };
+}
+
+function buildEstablishmentSectors(
+  dpa: DpaIndicatorsSummary,
+): BiEstablishmentSector[] {
+  const sectors: BiEstablishmentSector[] = [];
+  let current: BiEstablishmentSector | null = null;
+  let others: BiEstablishmentSector | null = null;
+
+  for (const row of dpa.establishments) {
+    if (row.isTotal) continue;
+    if (row.isHeading) {
+      current = {
+        sector: row.label,
+        evaluations: 0,
+        inspections: 0,
+        agrements: 0,
+        suspensions: 0,
+        retraits: 0,
+        retablissements: 0,
+        totalActions: 0,
+      };
+      sectors.push(current);
+      continue;
+    }
+    if (row.isTopLevel) {
+      if (!others) {
+        others = {
+          sector: 'Miel, aliments animaux & sous-produits',
+          evaluations: 0,
+          inspections: 0,
+          agrements: 0,
+          suspensions: 0,
+          retraits: 0,
+          retablissements: 0,
+          totalActions: 0,
+        };
+        sectors.push(others);
+      }
+      others.evaluations += row.evaluations;
+      others.inspections += row.inspections;
+      others.agrements += row.agrements;
+      others.suspensions += row.suspensions;
+      others.retraits += row.retraits;
+      others.retablissements += row.retablissements;
+      others.totalActions += row.evaluations + row.inspections + row.agrements;
+      continue;
+    }
+    if (current) {
+      current.evaluations += row.evaluations;
+      current.inspections += row.inspections;
+      current.agrements += row.agrements;
+      current.suspensions += row.suspensions;
+      current.retraits += row.retraits;
+      current.retablissements += row.retablissements;
+      current.totalActions += row.evaluations + row.inspections + row.agrements;
+    }
+  }
+  return sectors;
+}
+
 export function analyze(
   filters: Filters,
   services: Service[],
@@ -148,6 +422,7 @@ export function analyze(
   })),
 ) {
   const serviceMap = new Map(services.map((service) => [service.id, service]));
+  const globalScopeLabel = resolveGlobalScopeLabel(services);
   const catalog =
     filters.group === 'region'
       ? [
@@ -161,7 +436,7 @@ export function analyze(
         }));
   const groups: Entity[] =
     filters.group === 'all'
-      ? [{ id: 'all', name: 'Périmètre autorisé' }]
+      ? [{ id: 'all', name: globalScopeLabel }]
       : catalog
           .filter((entity) => filters.ids.includes(entity.id))
           .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
@@ -230,16 +505,22 @@ export function analyze(
       ),
     };
   });
-  const scopedWorkflow = workflow.filter((report) => {
-    const service = serviceMap.get(report.serviceId);
-    return (
-      service &&
-      (filters.group === 'all' ||
-        filters.ids.includes(
-          filters.group === 'region' ? service.region.id : service.id,
-        ))
-    );
-  });
+
+  const activeServices = services.filter(
+    (service) =>
+      filters.group === 'all' ||
+      filters.ids.includes(
+        filters.group === 'region' ? service.region.id : service.id,
+      ),
+  );
+  const activeServiceIds = new Set(activeServices.map((s) => s.id));
+  const scopedReportsAll = reports.filter((report) =>
+    activeServiceIds.has(report.serviceId),
+  );
+
+  const scopedWorkflow = workflow.filter((report) =>
+    activeServiceIds.has(report.serviceId),
+  );
   const workflowNow = periodReports(
     scopedWorkflow,
     filters.year,
@@ -249,14 +530,7 @@ export function analyze(
     string,
     { id: string; name: string; expected: number; transmitted: number }
   >();
-  for (const service of services) {
-    if (
-      filters.group !== 'all' &&
-      !filters.ids.includes(
-        filters.group === 'region' ? service.region.id : service.id,
-      )
-    )
-      continue;
+  for (const service of activeServices) {
     const region = regional.get(service.region.id) ?? {
       ...service.region,
       expected: 0,
@@ -312,6 +586,330 @@ export function analyze(
       ).length,
     })),
   };
+
+  // --- Executive BI Synthesis (Power BI data model) ---
+  const currentScopedReports = periodReports(
+    scopedReportsAll,
+    filters.year,
+    filters.mode === 'year' ? 0 : filters.month,
+  );
+  const previousScopedReports =
+    filters.mode === 'year'
+      ? periodReports(scopedReportsAll, filters.year - 1, 0)
+      : periodReports(
+          scopedReportsAll,
+          filters.year - (filters.month === 1 ? 1 : 0),
+          filters.month === 1 ? 12 : filters.month - 1,
+        );
+
+  const currentDpa = aggregateDpaFromReports(currentScopedReports);
+  const previousDpa = aggregateDpaFromReports(previousScopedReports);
+  const curHead = dpaExtractHeadline(currentDpa);
+  const prevHead = dpaExtractHeadline(previousDpa);
+
+  const volumesTrend: BiVolumePoint[] = periods.map((p) => {
+    const pReports = periodReports(scopedReportsAll, p.year, p.month);
+    const pDpa = aggregateDpaFromReports(pReports);
+    const pHead = dpaExtractHeadline(pDpa);
+    const pTransmitted = periodReports(scopedWorkflow, p.year, p.month).filter(
+      (r) => transmittedStatuses.has(r.status),
+    ).length;
+    return {
+      label: p.label,
+      localControleT: pHead.localControleT,
+      localSaisiesT: pHead.localSaisiesT,
+      importT: pHead.importT,
+      exportT: pHead.exportT,
+      sorties: pHead.sorties,
+      inspections: pHead.controlsEtab,
+      agrements: pHead.agrements,
+      pcps: pHead.pcps,
+      transmitted: pTransmitted,
+    };
+  });
+
+  const makeKpi = (
+    id: string,
+    label: string,
+    shortLabel: string,
+    category: string,
+    unit: string,
+    current: number,
+    previous: number,
+    sparkline: number[],
+    tone: BiKpi['tone'],
+    metricId?: string,
+  ): BiKpi => ({
+    id,
+    label,
+    shortLabel,
+    category,
+    unit,
+    current,
+    previous,
+    delta: Math.round(current - previous),
+    deltaPct: formatDeltaPct(current, previous),
+    sparkline,
+    tone,
+    metricId,
+  });
+
+  const kpis: BiKpi[] = [
+    makeKpi(
+      'local_controle',
+      'Quantités contrôlées PAOA (Marché local)',
+      'Contrôles PAOA',
+      'Marché local',
+      't',
+      curHead.localControleT,
+      prevHead.localControleT,
+      volumesTrend.map((v) => v.localControleT),
+      'navy',
+      'H10',
+    ),
+    makeKpi(
+      'local_saisies',
+      'Quantités saisies PAOA (Marché local)',
+      'Saisies PAOA',
+      'Marché local',
+      't',
+      curHead.localSaisiesT,
+      prevHead.localSaisiesT,
+      volumesTrend.map((v) => v.localSaisiesT),
+      'rose',
+      'H12',
+    ),
+    makeKpi(
+      'sorties',
+      'Sorties de contrôle (SV & Commissions)',
+      'Sorties contrôle',
+      'Inspection terrain',
+      'sorties',
+      curHead.sorties,
+      prevHead.sorties,
+      volumesTrend.map((v) => v.sorties),
+      'teal',
+      'B46',
+    ),
+    makeKpi(
+      'etab_inspections',
+      'Évaluations & Inspections (II.A)',
+      'Éval. & Inspections',
+      'Établissements',
+      'actes',
+      curHead.controlsEtab,
+      prevHead.controlsEtab,
+      volumesTrend.map((v) => v.inspections),
+      'blue',
+      'B153',
+    ),
+    makeKpi(
+      'agrements',
+      'Agréments sanitaires délivrés (II.B)',
+      'Agréments II.B',
+      'Décisions sanitaires',
+      'agréments',
+      curHead.agrements,
+      prevHead.agrements,
+      volumesTrend.map((v) => v.agrements),
+      'emerald',
+      'B356',
+    ),
+    makeKpi(
+      'import_t',
+      'Importations contrôlées (PAOA & ALA)',
+      'Importations',
+      'Contrôle frontières',
+      't',
+      curHead.importT,
+      prevHead.importT,
+      volumesTrend.map((v) => v.importT),
+      'blue',
+      'C189',
+    ),
+    makeKpi(
+      'export_t',
+      'Exportations certifiées (PAOA & ALA)',
+      'Exportations',
+      'Contrôle frontières',
+      't',
+      curHead.exportT,
+      prevHead.exportT,
+      volumesTrend.map((v) => v.exportT),
+      'teal',
+      'C237',
+    ),
+    makeKpi(
+      'pcps',
+      'Plans de contrôle & surveillance (PCPS)',
+      'Analyses PCPS',
+      'Laboratoires',
+      'prélèvements',
+      curHead.pcps,
+      prevHead.pcps,
+      volumesTrend.map((v) => v.pcps),
+      'amber',
+      'C293',
+    ),
+  ];
+
+  const pvSum = (label: string) =>
+    dpaMetricValue(currentDpa, 'Marché local — Établissements', label) +
+    dpaMetricValue(currentDpa, 'Marché local — Points de vente', label);
+  const pv = {
+    constatation: pvSum('PV de constatation d’infraction'),
+    consignation: pvSum('PV de consignation'),
+    saisie: pvSum('PV de saisie'),
+    destruction: pvSum('PV de destruction'),
+    prelevement: pvSum(
+      'PV de prélèvement d’échantillons pour investigation analytique',
+    ),
+    miseEnDemeure: pvSum('PV de mise en demeure'),
+    total: 0,
+  };
+  pv.total =
+    pv.constatation +
+    pv.consignation +
+    pv.saisie +
+    pv.destruction +
+    pv.prelevement +
+    pv.miseEnDemeure;
+
+  // Automatic comparative ranking by Region (multi-region) or Service (within 1 region)
+  const uniqueActiveRegions = [
+    ...new Map(activeServices.map((s) => [s.region.id, s.region])).values(),
+  ];
+  const topEntitiesKind: BiSynthesis['topEntitiesKind'] =
+    uniqueActiveRegions.length > 1
+      ? 'region'
+      : activeServices.length > 1
+        ? 'service'
+        : 'none';
+
+  const topEntities: BiEntityRank[] = [];
+  if (topEntitiesKind === 'region') {
+    for (const region of sortRegionsOfficial(uniqueActiveRegions)) {
+      const regServices = activeServices.filter(
+        (s) => s.region.id === region.id,
+      );
+      const regIds = new Set(regServices.map((s) => s.id));
+      const regReports = currentScopedReports.filter((r) =>
+        regIds.has(r.serviceId),
+      );
+      const regDpa = aggregateDpaFromReports(regReports);
+      const h = dpaExtractHeadline(regDpa);
+      const expected = regServices.length * (filters.mode === 'year' ? 12 : 1);
+      const validated = regReports.length;
+      topEntities.push({
+        id: region.id,
+        name: region.name,
+        regionName: region.name,
+        validated,
+        expected,
+        coverageRate: expected
+          ? Math.round((validated / expected) * 1000) / 10
+          : 0,
+        controleT: h.localControleT,
+        saisiesT: h.localSaisiesT,
+        sorties: h.sorties,
+        inspections: h.controlsEtab,
+        importExportT: h.importT + h.exportT,
+        pcps: h.pcps,
+      });
+    }
+  } else if (topEntitiesKind === 'service') {
+    for (const svc of activeServices) {
+      const svcReports = currentScopedReports.filter(
+        (r) => r.serviceId === svc.id,
+      );
+      const svcDpa = aggregateDpaFromReports(svcReports);
+      const h = dpaExtractHeadline(svcDpa);
+      const expected = filters.mode === 'year' ? 12 : 1;
+      const validated = svcReports.length;
+      topEntities.push({
+        id: svc.id,
+        name: svc.name,
+        regionName: svc.region.name,
+        validated,
+        expected,
+        coverageRate: expected
+          ? Math.round((validated / expected) * 1000) / 10
+          : 0,
+        controleT: h.localControleT,
+        saisiesT: h.localSaisiesT,
+        sorties: h.sorties,
+        inspections: h.controlsEtab,
+        importExportT: h.importT + h.exportT,
+        pcps: h.pcps,
+      });
+    }
+  }
+  topEntities.sort(
+    (a, b) =>
+      b.controleT +
+        b.importExportT +
+        b.sorties * 10 +
+        b.inspections * 10 -
+        (a.controleT + a.importExportT + a.sorties * 10 + a.inspections * 10) ||
+      b.validated - a.validated ||
+      a.name.localeCompare(b.name, 'fr'),
+  );
+
+  const scopeLabel =
+    filters.group === 'all'
+      ? globalScopeLabel
+      : groups.length === 1
+        ? filters.group === 'region'
+          ? `Direction régionale · ${groups[0].name}`
+          : groups[0].name
+        : filters.group === 'region'
+          ? `Comparaison · ${groups.length} Directions régionales`
+          : `Comparaison · ${groups.length} Services vétérinaires`;
+
+  const scopeType: BiSynthesis['scopeType'] =
+    filters.group !== 'all' && groups.length > 1
+      ? 'comparison'
+      : activeServices.length === 1
+        ? 'service'
+        : uniqueActiveRegions.length === 1
+          ? 'region'
+          : 'national';
+
+  const expectedCount =
+    activeServices.length * (filters.mode === 'year' ? 12 : 1);
+  const validatedCount = currentScopedReports.length;
+  const coverageRate = expectedCount
+    ? Math.round((validatedCount / expectedCount) * 1000) / 10
+    : 0;
+
+  const bi: BiSynthesis = {
+    scopeLabel,
+    scopeType,
+    serviceCount: activeServices.length,
+    regionCount: uniqueActiveRegions.length,
+    validatedCount,
+    expectedCount,
+    coverageRate,
+    kpis,
+    volumesTrend,
+    establishmentSectors: buildEstablishmentSectors(currentDpa),
+    decisions: {
+      agrements: curHead.agrements,
+      evaluationsAgrement: curHead.evaluationsAgrement,
+      evaluationsSuivi: curHead.evaluationsSuivi,
+      suspensions: curHead.suspensions,
+      retraits: curHead.retraits,
+      retablissements: curHead.retablissements,
+    },
+    pv,
+    topEntities,
+    topEntitiesKind,
+    dpa: {
+      current: currentDpa,
+      previous: previousDpa,
+    },
+  };
+
   const populated = indicators.filter(([id]) =>
     results.some(
       (result) =>
@@ -341,5 +939,6 @@ export function analyze(
     metric,
     results,
     indicators: populated.map(([id, field]) => ({ id, ...field })),
+    bi,
   };
 }

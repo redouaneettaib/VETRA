@@ -108,3 +108,88 @@ it('distingue les rapports transmis des brouillons et conserve les chiffres vali
   });
   expect(result.results[0].current.values.H9).toBe(9);
 });
+
+describe('Reporting BI officiel & nommage du périmètre', () => {
+  it('affiche le nom exact du service pour un service unique et jamais Périmètre autorisé', async () => {
+    const singleService = [
+      {
+        id: 'sv-casa',
+        name: 'Service vétérinaire préfectoral de Casablanca',
+        region: { id: 'r-casa', name: 'Casablanca-Settat' },
+      },
+    ];
+    const singleReports = [
+      {
+        serviceId: 'sv-casa',
+        year: 2026,
+        month: 1,
+        data: { B9: 120, H10: 45000, B46: 18, B127: 5, C127: 12, B332: 2 },
+      },
+    ];
+    const analysis = analyze(
+      parseFilters(new URLSearchParams('year=2026&month=1&mode=month')),
+      singleService,
+      singleReports,
+    );
+    expect(analysis.results[0].name).toBe(
+      'Service vétérinaire préfectoral de Casablanca',
+    );
+    expect(analysis.bi.scopeLabel).toBe(
+      'Service vétérinaire préfectoral de Casablanca',
+    );
+    expect(analysis.bi.kpis.length).toBeGreaterThanOrEqual(6);
+
+    const xlsx = await exportAnalysis(analysis, 'xlsx');
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await xlsx.arrayBuffer());
+    expect(book.worksheets[0]?.name).toBe('Tableau de bord BI');
+    expect(book.getWorksheet('Indicateurs DPA')).toBeDefined();
+    expect(book.getWorksheet('Synthèse par rubrique')).toBeDefined();
+    expect(book.model.media.length).toBeGreaterThanOrEqual(4);
+
+    // Vérifie qu'aucune cellule ne contient "Périmètre autorisé"
+    const synthSheet = book.getWorksheet('Synthèse par rubrique')!;
+    let foundServiceName = false;
+    synthSheet.eachRow((row) => {
+      row.eachCell((cell) => {
+        const text = String(cell.value ?? '');
+        expect(text).not.toContain('Périmètre autorisé');
+        if (text === 'Service vétérinaire préfectoral de Casablanca') {
+          foundServiceName = true;
+        }
+      });
+    });
+    expect(foundServiceName).toBe(true);
+
+    const pdf = await exportAnalysis(analysis, 'pdf');
+    expect(
+      (await PDFDocument.load(await pdf.arrayBuffer())).getPageCount(),
+    ).toBeGreaterThan(0);
+  });
+
+  it('nomme explicitement la Direction régionale pour un périmètre mono-régional', () => {
+    const regionalServices = [
+      {
+        id: 'sv1',
+        name: 'SV Casablanca',
+        region: { id: 'r-casa', name: 'Casablanca-Settat' },
+      },
+      {
+        id: 'sv2',
+        name: 'SV Mohammedia',
+        region: { id: 'r-casa', name: 'Casablanca-Settat' },
+      },
+    ];
+    const analysis = analyze(
+      parseFilters(new URLSearchParams('year=2026&month=1')),
+      regionalServices,
+      [],
+    );
+    expect(analysis.bi.scopeLabel).toBe(
+      'Direction régionale · Casablanca-Settat',
+    );
+    expect(analysis.bi.topEntitiesKind).toBe('service');
+    expect(analysis.bi.topEntities.length).toBe(2);
+  });
+});
+
