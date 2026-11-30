@@ -26,7 +26,7 @@ import {
   type Filters,
 } from '@/lib/analytics';
 
-const QLIK_COLORS = [
+const BI_SERIES_COLORS = [
   '#0B6E69', // ONSSA Teal
   '#1D4ED8', // Royal Blue
   '#D97706', // Amber
@@ -574,7 +574,7 @@ function SmallMultipleCard({
   );
 }
 
-export default function ReportingQlikExplorer({
+export default function ReportingBiExplorer({
   analysis,
   filters,
   onUpdateFilters,
@@ -710,7 +710,7 @@ export default function ReportingQlikExplorer({
           id: `${group.id}:${ind.id}`,
           label: `${group.name} — ${ind.label}`,
           rubric: ind.rubric,
-          color: QLIK_COLORS[idx % QLIK_COLORS.length],
+          color: BI_SERIES_COLORS[idx % BI_SERIES_COLORS.length],
           percent: ind.percent,
           current: group.current.values[ind.id] ?? null,
           previous: group.previous.values[ind.id] ?? null,
@@ -745,7 +745,7 @@ export default function ReportingQlikExplorer({
           id,
           label: ind.label,
           rubric: ind.rubric,
-          color: QLIK_COLORS[idx % QLIK_COLORS.length],
+          color: BI_SERIES_COLORS[idx % BI_SERIES_COLORS.length],
           percent: ind.percent,
           current,
           previous,
@@ -775,7 +775,7 @@ export default function ReportingQlikExplorer({
               className="text-teal"
               aria-hidden="true"
             />
-            Studio d’analyse multi-paramètres (Power BI / Qlik)
+            Studio d’analyse multi-paramètres (Power BI)
           </h3>
           <p className="text-xs text-slate-600 mt-0.5">
             Sélectionnez un ou plusieurs paramètres d’une ou plusieurs sections
@@ -917,7 +917,7 @@ export default function ReportingQlikExplorer({
         )}
       </div>
 
-      {/* Multi-Parameter Picker (Qlik / Power BI Field Well) */}
+      {/* Multi-Parameter Picker (Power BI Field Well) */}
       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -998,9 +998,9 @@ export default function ReportingQlikExplorer({
                     isChecked
                       ? {
                           backgroundColor:
-                            QLIK_COLORS[colorIdx % QLIK_COLORS.length],
+                            BI_SERIES_COLORS[colorIdx % BI_SERIES_COLORS.length],
                           borderColor:
-                            QLIK_COLORS[colorIdx % QLIK_COLORS.length],
+                            BI_SERIES_COLORS[colorIdx % BI_SERIES_COLORS.length],
                         }
                       : { borderColor: '#CBD5E1', backgroundColor: '#FFFFFF' }
                   }

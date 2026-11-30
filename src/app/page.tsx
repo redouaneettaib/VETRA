@@ -29,6 +29,7 @@ import {
   ChevronLeft,
   ChevronRight,
   List,
+  BookOpen,
 } from 'lucide-react';
 
 const SECTION_SHORT_LABELS: Record<string, string> = {
@@ -58,6 +59,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 import CanevasTable from './CanevasTable';
 import Reporting from './Reporting';
+import UserManual from './UserManual';
 import ReportShare from './ReportShare';
 import ReportEmail from './ReportEmail';
 import ConsolidatedExportBar from './ConsolidatedExportBar';
@@ -92,7 +94,13 @@ import { months } from '@/lib/analytics';
 import { formatReportStatus, revocationOriginLabel } from '@/lib/status';
 
 type Any = Record<string, any>;
-type Tab = 'dashboard' | 'saisie' | 'rapports' | 'reporting' | 'admin';
+type Tab =
+  | 'dashboard'
+  | 'saisie'
+  | 'rapports'
+  | 'reporting'
+  | 'admin'
+  | 'manuel';
 async function api(path: string, data?: Any) {
   const r = await fetch('/api/' + path, {
     method: data ? 'POST' : 'GET',
@@ -525,6 +533,7 @@ export default function Home() {
     rapports: 'Rapports et validation',
     reporting: 'Reporting officiel',
     admin: 'Administration',
+    manuel: 'Manuel d’utilisation',
   };
   const nav: [Tab, React.ReactNode][] = [
     ['dashboard', <LayoutDashboard size={18} />],
@@ -534,6 +543,7 @@ export default function Home() {
     ...(me.user.role === 'ADMIN_NATIONAL'
       ? ([['admin', <Settings size={18} />]] as [Tab, React.ReactNode][])
       : []),
+    ['manuel', <BookOpen size={18} />],
   ];
   return (
     <div className="min-h-screen md:flex">
@@ -657,7 +667,7 @@ export default function Home() {
             )}
           </div>
         </header>
-        {tab !== 'reporting' && tab !== 'admin' && (
+        {tab !== 'reporting' && tab !== 'admin' && tab !== 'manuel' && (
           <PeriodRibbon
             month={month}
             year={year}
@@ -2047,6 +2057,7 @@ export default function Home() {
               .filter((item: Any) => item.region)}
           />
         )}
+        {tab === 'manuel' && <UserManual userRole={me.user.role} />}
         {tab === 'admin' && me.user.role === 'ADMIN_NATIONAL' && (
           <div className="space-y-4">
             <nav

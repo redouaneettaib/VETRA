@@ -39,6 +39,7 @@ import {
 } from '@/lib/consolidated-export';
 import { ensureDcspDemoReportsNormalized } from '@/lib/demo-dcsp';
 import { ensureOfficialCatalogSynced } from '@/lib/org-sync';
+import { buildUserManualPdf } from '@/lib/manual-pdf';
 import { isPreviewMode } from '@/lib/preview-store';
 import { handlePreviewRoute } from '@/lib/preview-api';
 export const runtime = 'nodejs';
@@ -1356,6 +1357,14 @@ async function handle(
     const type = params.get('type');
     if (type !== 'xlsx' && type !== 'pdf') return fail('Format inconnu');
     return exportAnalysis(analysis, type);
+  }
+  if (path === 'manual') {
+    const raw = req.nextUrl.searchParams.get('profile') ?? 'all';
+    const valid = ['all', 'admin', 'central', 'regional', 'service'] as const;
+    const scope = (valid as readonly string[]).includes(raw)
+      ? (raw as (typeof valid)[number])
+      : 'all';
+    return buildUserManualPdf(scope);
   }
   if (path === 'reporting') {
     await ensureDcspDemoReportsNormalized(db);

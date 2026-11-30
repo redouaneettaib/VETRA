@@ -300,7 +300,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
     }));
     pdf.kpiCards(cards);
 
-    // Multi-Parameter Qlik / Power BI Selection Section in PDF
+    // Multi-Parameter Power BI Selection Section in PDF
     if (pivotSeries.length > 0 && explicitMetrics.length > 0) {
       pdf.sectionBanner(
         `2. Analyse comparative multi-paramètres (${pivotSeries.length} paramètre${pivotSeries.length > 1 ? 's' : ''})`,
@@ -537,7 +537,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
   }
 
   // =========================================================================
-  // EXCEL (.XLSX) — EXECUTIVE POWER BI / QLIK WORKBOOK (MOBILE & DESKTOP READY)
+  // EXCEL (.XLSX) — EXECUTIVE POWER BI WORKBOOK (MOBILE & DESKTOP READY)
   // Zero xSplit freeze panes, auto-fitted row heights, zero raw clutter dumps,
   // pure vector-glyph PNG charts (0 tofu boxes on any OS).
   // =========================================================================
@@ -789,7 +789,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
     (pt) => pt.localControleT > 0 || pt.importT > 0 || pt.exportT > 0,
   );
 
-  // Chart 1: Exact Qlik/Power BI selected parameters if chosen, otherwise PAOA volumes
+  // Chart 1: Exact Power BI selected parameters if chosen, otherwise PAOA volumes
   const chart1Svg =
     explicitMetrics.length > 0 && pivotSeries.length > 0
       ? renderTrendChartSvg({
@@ -998,7 +998,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
     ext: { width: 575, height: 262 },
   });
 
-  // --- SHEET 2: Analyse comparative (Executive Qlik / Power BI Pivot Table) ---
+  // --- SHEET 2: Analyse comparative (Executive Power BI Pivot Table) ---
   const pivotWs = book.addWorksheet('Analyse comparative', {
     views: [{ showGridLines: true, state: 'frozen', ySplit: 3 }],
     properties: { tabColor: { argb: 'FF0B6E69' } },
@@ -1017,7 +1017,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
   pivotWs.mergeCells(1, 1, 1, pivotColCount);
   pivotWs.getRow(1).height = 28;
   pivotWs.getCell(1, 1).value = safeCell(
-    `ANALYSE COMPARATIVE MULTI-PARAMÈTRES (POWER BI / QLIK) · ${bi.scopeLabel} · ${period}`,
+    `ANALYSE COMPARATIVE MULTI-PARAMÈTRES (POWER BI) · ${bi.scopeLabel} · ${period}`,
   );
   pivotWs.getCell(1, 1).fill = {
     type: 'pattern',

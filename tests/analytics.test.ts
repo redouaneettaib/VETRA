@@ -192,7 +192,7 @@ describe('Reporting BI officiel & nommage du périmètre', () => {
     expect(analysis.bi.topEntities.length).toBe(2);
   });
 
-  it('prend en charge la sélection multi-paramètres Qlik/Power BI, sans xSplit mobile ni balises <text>', async () => {
+  it('prend en charge la sélection multi-paramètres Power BI, sans xSplit mobile ni balises <text>', async () => {
     const { formatVariationLabel } = await import('../src/lib/analytics');
     const { renderTrendChartSvg } = await import('../src/lib/bi-charts-svg');
 

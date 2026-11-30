@@ -24,7 +24,7 @@ import {
   type BiKpi,
   type Filters,
 } from '@/lib/analytics';
-import ReportingQlikExplorer from './ReportingQlikExplorer';
+import ReportingBiExplorer from './ReportingBiExplorer';
 
 const SERIES_PALETTE = [
   '#0B6E69',
@@ -426,8 +426,8 @@ export default function ReportingBiDashboard({
         </div>
       </section>
 
-      {/* 1.5 Interactive Qlik / Power BI Multi-Parameter Explorer */}
-      <ReportingQlikExplorer
+      {/* 1.5 Interactive Power BI Multi-Parameter Explorer */}
+      <ReportingBiExplorer
         analysis={analysis}
         filters={filters}
         onUpdateFilters={onUpdateFilters}

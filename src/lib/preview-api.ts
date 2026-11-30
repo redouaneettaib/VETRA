@@ -16,6 +16,7 @@ import { analyze, parseFilters } from './analytics';
 import { z } from 'zod';
 import { exportAnalysis } from './reporting-export';
 import { exportConsolidatedReport, exportReport } from './exports';
+import { buildUserManualPdf } from './manual-pdf';
 import {
   describeConsolidatedScope,
   evaluateConsolidatedGate,
@@ -1034,6 +1035,15 @@ export async function handlePreviewRoute(
     const type = params.get('type');
     if (type !== 'xlsx' && type !== 'pdf') return fail('Format inconnu');
     return exportAnalysis(analysis, type);
+  }
+
+  if (path === 'manual') {
+    const raw = req.nextUrl.searchParams.get('profile') ?? 'all';
+    const valid = ['all', 'admin', 'central', 'regional', 'service'] as const;
+    const scope = (valid as readonly string[]).includes(raw)
+      ? (raw as (typeof valid)[number])
+      : 'all';
+    return buildUserManualPdf(scope);
   }
 
   if (path === 'reporting') {
