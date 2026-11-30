@@ -37,10 +37,62 @@ describe('Manuel d’utilisation par profil & export PDF', () => {
     expect(serialized).not.toContain('qlik');
   });
 
-  it('génère le manuel PDF complet ainsi que le PDF dédié à un profil', async () => {
+  it('restreint la visibilité du manuel : intégralité pour Admin et Direction centrale, section dédiée pour les autres profils', async () => {
+    const {
+      allowedManualProfiles,
+      canViewFullManual,
+      resolveAuthorizedManualScope,
+    } = await import('../src/lib/user-manual-content');
+
+    expect(canViewFullManual('ADMIN_NATIONAL')).toBe(true);
+    expect(canViewFullManual('DIRECTION_CENTRALE')).toBe(true);
+    expect(canViewFullManual('DIRECTEUR_REGIONAL')).toBe(false);
+    expect(canViewFullManual('CHEF_DIVISION')).toBe(false);
+    expect(canViewFullManual('CHEF_SERVICE')).toBe(false);
+    expect(canViewFullManual('DIRECTEUR_DCSP')).toBe(false);
+
+    expect(allowedManualProfiles('ADMIN_NATIONAL')).toEqual([
+      'admin',
+      'central',
+      'regional',
+      'service',
+    ]);
+    expect(allowedManualProfiles('DIRECTION_CENTRALE')).toEqual([
+      'admin',
+      'central',
+      'regional',
+      'service',
+    ]);
+    expect(allowedManualProfiles('DIRECTEUR_REGIONAL')).toEqual(['regional']);
+    expect(allowedManualProfiles('CHEF_DIVISION')).toEqual(['regional']);
+    expect(allowedManualProfiles('CHEF_SERVICE')).toEqual(['service']);
+    expect(allowedManualProfiles('DIRECTEUR_DCSP')).toEqual(['service']);
+
+    // Garde serveur : même en forçant ?profile=all ou ?profile=admin, un profil régional/service reste strictement borné
+    expect(resolveAuthorizedManualScope('ADMIN_NATIONAL', 'all')).toBe('all');
+    expect(resolveAuthorizedManualScope('DIRECTION_CENTRALE', 'service')).toBe(
+      'service',
+    );
+    expect(resolveAuthorizedManualScope('DIRECTEUR_REGIONAL', 'all')).toBe(
+      'regional',
+    );
+    expect(resolveAuthorizedManualScope('CHEF_DIVISION', 'admin')).toBe(
+      'regional',
+    );
+    expect(resolveAuthorizedManualScope('CHEF_SERVICE', 'all')).toBe('service');
+    expect(resolveAuthorizedManualScope('DIRECTEUR_DCSP', 'central')).toBe(
+      'service',
+    );
+  });
+
+  it('génère le manuel PDF complet ainsi que les PDF filtrés par profil', async () => {
     const fullRes = await buildUserManualPdf('all');
     const fullPdf = await PDFDocument.load(await fullRes.arrayBuffer());
     expect(fullPdf.getPageCount()).toBeGreaterThanOrEqual(4);
+
+    const regionalRes = await buildUserManualPdf('regional');
+    const regionalPdf = await PDFDocument.load(await regionalRes.arrayBuffer());
+    expect(regionalPdf.getPageCount()).toBeGreaterThanOrEqual(2);
 
     const serviceRes = await buildUserManualPdf('service');
     const servicePdf = await PDFDocument.load(await serviceRes.arrayBuffer());

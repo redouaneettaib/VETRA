@@ -60,6 +60,30 @@ export function mapUserRoleToManualProfile(role?: string | null): ManualProfileK
   }
 }
 
+export function canViewFullManual(role?: string | null): boolean {
+  return role === 'ADMIN_NATIONAL' || role === 'DIRECTION_CENTRALE';
+}
+
+export function allowedManualProfiles(role?: string | null): ManualProfileKey[] {
+  if (canViewFullManual(role)) {
+    return ['admin', 'central', 'regional', 'service'];
+  }
+  return [mapUserRoleToManualProfile(role)];
+}
+
+export function resolveAuthorizedManualScope(
+  role?: string | null,
+  requested?: string | null,
+): 'all' | ManualProfileKey {
+  if (!canViewFullManual(role)) {
+    return mapUserRoleToManualProfile(role);
+  }
+  const valid = ['all', 'admin', 'central', 'regional', 'service'] as const;
+  return (valid as readonly string[]).includes(requested ?? '')
+    ? (requested as 'all' | ManualProfileKey)
+    : 'all';
+}
+
 export const WORKFLOW_STAGES: WorkflowStage[] = [
   {
     code: 'NON INTRODUIT',

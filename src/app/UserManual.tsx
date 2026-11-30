@@ -19,6 +19,8 @@ import {
   UserCog,
 } from 'lucide-react';
 import {
+  allowedManualProfiles,
+  canViewFullManual,
   mapUserRoleToManualProfile,
   PERMISSION_MATRIX,
   PROFILE_GUIDES,
@@ -74,12 +76,17 @@ const STAGE_BADGE_STYLES: Record<
 type ManualChapter = 'profile' | 'workflow' | 'reporting';
 
 export default function UserManual({ userRole }: { userRole?: string | null }) {
+  const fullAccess = canViewFullManual(userRole);
+  const visibleProfiles = allowedManualProfiles(userRole);
   const defaultProfile = mapUserRoleToManualProfile(userRole);
   const [selectedProfile, setSelectedProfile] =
     useState<ManualProfileKey>(defaultProfile);
   const [chapter, setChapter] = useState<ManualChapter>('profile');
 
-  const activeGuide = PROFILE_GUIDES[selectedProfile];
+  const effectiveProfile = visibleProfiles.includes(selectedProfile)
+    ? selectedProfile
+    : defaultProfile;
+  const activeGuide = PROFILE_GUIDES[effectiveProfile];
 
   return (
     <section className="space-y-5">
@@ -91,29 +98,36 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
             Documentation officielle · e-Reporting DPA · ONSSA
           </div>
           <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
-            Manuel d’utilisation par profil
+            {fullAccess
+              ? 'Manuel d’utilisation complet par profil'
+              : `Manuel d’utilisation — ${activeGuide.title}`}
           </h2>
           <p className="mt-1.5 text-sm md:text-base text-blue-100">
-            Procédures opérationnelles détaillées, circuit de validation complet
-            et guide d’exploitation du Reporting officiel Power BI.
+            {fullAccess
+              ? 'Procédures opérationnelles détaillées de tous les profils, circuit de validation complet et guide d’exploitation du Reporting officiel Power BI.'
+              : 'Procédures opérationnelles dédiées à votre profil, circuit de validation et guide d’exploitation du Reporting officiel Power BI.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <a
-            href={`/api/manual?profile=${selectedProfile}`}
+            href={`/api/manual?profile=${effectiveProfile}`}
             className="inline-flex items-center gap-2 rounded-xl bg-teal hover:bg-teal/90 text-white px-3.5 py-2.5 text-xs md:text-sm font-semibold transition-colors"
           >
             <Download size={15} aria-hidden="true" />
-            PDF ({activeGuide.title})
+            {fullAccess
+              ? `PDF (${activeGuide.title})`
+              : 'Télécharger mon manuel (PDF)'}
           </a>
-          <a
-            href="/api/manual?profile=all"
-            className="inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 text-white px-3.5 py-2.5 text-xs md:text-sm font-semibold transition-colors"
-          >
-            <FileSpreadsheet size={15} aria-hidden="true" />
-            Manuel complet (PDF)
-          </a>
+          {fullAccess && (
+            <a
+              href="/api/manual?profile=all"
+              className="inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 text-white px-3.5 py-2.5 text-xs md:text-sm font-semibold transition-colors"
+            >
+              <FileSpreadsheet size={15} aria-hidden="true" />
+              Manuel complet (PDF)
+            </a>
+          )}
           <button
             type="button"
             onClick={() => window.print()}
@@ -132,8 +146,18 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
       >
         {(
           [
-            ['profile', 'Guide par profil', ClipboardList],
-            ['workflow', 'Workflow complet & Matrice des droits', GitBranch],
+            [
+              'profile',
+              fullAccess ? 'Guides par profil (4)' : `Mon guide (${activeGuide.title})`,
+              ClipboardList,
+            ],
+            [
+              'workflow',
+              fullAccess
+                ? 'Workflow complet & Matrice des droits'
+                : 'Workflow & mes droits',
+              GitBranch,
+            ],
             ['reporting', 'Guide Reporting officiel (Power BI)', BarChart3],
           ] as const
         ).map(([id, label, Icon]) => {
@@ -160,62 +184,66 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
       {/* CHAPTER 1: DETAILED GUIDE BY PROFILE */}
       {chapter === 'profile' && (
         <div className="space-y-5">
-          {/* Profile Selector Cards */}
-          <div
-            className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 print:hidden"
-            role="tablist"
-            aria-label="Choisir un profil utilisateur"
-          >
-            {PROFILE_TABS.map(({ key, label, sublabel, Icon }) => {
-              const isSelected = selectedProfile === key;
-              const isOwnProfile = defaultProfile === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => setSelectedProfile(key)}
-                  className={`text-left rounded-xl border p-3.5 transition-all flex items-start gap-3 ${
-                    isSelected
-                      ? 'bg-navy text-white border-navy shadow-sm'
-                      : 'bg-white text-navy border-slate-200 hover:border-teal/60'
-                  }`}
-                >
-                  <span
-                    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+          {/* Profile Selector Cards — visible ONLY for Admin & Direction centrale */}
+          {fullAccess && (
+            <div
+              className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 print:hidden"
+              role="tablist"
+              aria-label="Choisir un profil utilisateur"
+            >
+              {PROFILE_TABS.filter((tab) =>
+                visibleProfiles.includes(tab.key),
+              ).map(({ key, label, sublabel, Icon }) => {
+                const isSelected = effectiveProfile === key;
+                const isOwnProfile = defaultProfile === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setSelectedProfile(key)}
+                    className={`text-left rounded-xl border p-3.5 transition-all flex items-start gap-3 ${
                       isSelected
-                        ? 'bg-white/15 text-teal-200'
-                        : 'bg-slate-100 text-teal'
+                        ? 'bg-navy text-white border-navy shadow-sm'
+                        : 'bg-white text-navy border-slate-200 hover:border-teal/60'
                     }`}
                   >
-                    <Icon size={18} aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-bold leading-snug">
-                      {label}
-                    </span>
                     <span
-                      className={`block text-xs mt-0.5 ${
-                        isSelected ? 'text-blue-100' : 'text-slate-500'
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                        isSelected
+                          ? 'bg-white/15 text-teal-200'
+                          : 'bg-slate-100 text-teal'
                       }`}
                     >
-                      {sublabel}
+                      <Icon size={18} aria-hidden="true" />
                     </span>
-                    {isOwnProfile && (
+                    <span className="min-w-0">
+                      <span className="block text-sm font-bold leading-snug">
+                        {label}
+                      </span>
                       <span
-                        className={`inline-block mt-1.5 text-[10px] font-bold uppercase tracking-wide ${
-                          isSelected ? 'text-amber-300' : 'text-teal'
+                        className={`block text-xs mt-0.5 ${
+                          isSelected ? 'text-blue-100' : 'text-slate-500'
                         }`}
                       >
-                        Votre profil actif
+                        {sublabel}
                       </span>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                      {isOwnProfile && (
+                        <span
+                          className={`inline-block mt-1.5 text-[10px] font-bold uppercase tracking-wide ${
+                            isSelected ? 'text-amber-300' : 'text-teal'
+                          }`}
+                        >
+                          Votre profil actif
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Active Profile Overview Banner */}
           <article className="panel space-y-4">
@@ -406,15 +434,18 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
             </div>
           </article>
 
-          {/* Complete Permissions Matrix */}
+          {/* Permissions Matrix — Full for Admin/Direction centrale, Scoped for Regional & Service */}
           <article className="panel space-y-3">
             <div>
               <h3 className="text-lg font-bold text-navy">
-                Matrice des droits et responsabilités par profil
+                {fullAccess
+                  ? 'Matrice complète des droits et responsabilités par profil'
+                  : `Vos droits et responsabilités — ${activeGuide.title}`}
               </h3>
               <p className="text-xs text-slate-600 mt-0.5">
-                Synthèse des accès et actions autorisées selon le rôle attribué
-                par l’Administrateur national.
+                {fullAccess
+                  ? 'Synthèse des accès et actions autorisées pour l’ensemble des rôles de la plateforme.'
+                  : 'Synthèse des accès et actions autorisées pour votre profil.'}
               </p>
             </div>
             <div className="scroll">
@@ -422,11 +453,22 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                 <thead>
                   <tr>
                     <th className="min-w-48">Module / Action</th>
-                    <th>Admin national</th>
-                    <th>Direction centrale</th>
-                    <th>Directeur régional</th>
-                    <th>Chef de division</th>
-                    <th>Chef de service / DCSP</th>
+                    {fullAccess ? (
+                      <>
+                        <th>Admin national</th>
+                        <th>Direction centrale</th>
+                        <th>Directeur régional</th>
+                        <th>Chef de division</th>
+                        <th>Chef de service / DCSP</th>
+                      </>
+                    ) : effectiveProfile === 'regional' ? (
+                      <>
+                        <th>Directeur régional</th>
+                        <th>Chef de division</th>
+                      </>
+                    ) : (
+                      <th>Chef de service / Directeur DCSP</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -435,11 +477,22 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                       <th scope="row" className="font-semibold text-navy">
                         {row.capability}
                       </th>
-                      <td className="text-xs">{row.admin}</td>
-                      <td className="text-xs">{row.central}</td>
-                      <td className="text-xs">{row.regional}</td>
-                      <td className="text-xs">{row.division}</td>
-                      <td className="text-xs">{row.service}</td>
+                      {fullAccess ? (
+                        <>
+                          <td className="text-xs">{row.admin}</td>
+                          <td className="text-xs">{row.central}</td>
+                          <td className="text-xs">{row.regional}</td>
+                          <td className="text-xs">{row.division}</td>
+                          <td className="text-xs">{row.service}</td>
+                        </>
+                      ) : effectiveProfile === 'regional' ? (
+                        <>
+                          <td className="text-xs">{row.regional}</td>
+                          <td className="text-xs">{row.division}</td>
+                        </>
+                      ) : (
+                        <td className="text-xs">{row.service}</td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

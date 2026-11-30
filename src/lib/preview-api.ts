@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { exportAnalysis } from './reporting-export';
 import { exportConsolidatedReport, exportReport } from './exports';
 import { buildUserManualPdf } from './manual-pdf';
+import { resolveAuthorizedManualScope } from './user-manual-content';
 import {
   describeConsolidatedScope,
   evaluateConsolidatedGate,
@@ -1038,11 +1039,10 @@ export async function handlePreviewRoute(
   }
 
   if (path === 'manual') {
-    const raw = req.nextUrl.searchParams.get('profile') ?? 'all';
-    const valid = ['all', 'admin', 'central', 'regional', 'service'] as const;
-    const scope = (valid as readonly string[]).includes(raw)
-      ? (raw as (typeof valid)[number])
-      : 'all';
+    const scope = resolveAuthorizedManualScope(
+      u.role,
+      req.nextUrl.searchParams.get('profile'),
+    );
     return buildUserManualPdf(scope);
   }
 

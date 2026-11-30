@@ -49,24 +49,44 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
     ]),
   );
 
+  const permHead =
+    scope === 'regional'
+      ? ['Fonctionnalité', 'Directeur régional', 'Chef de division']
+      : scope === 'service'
+        ? ['Fonctionnalité', 'Chef de service / Directeur DCSP']
+        : [
+            'Fonctionnalité',
+            'Admin national',
+            'Direction centrale',
+            'Dir. régionale',
+            'Chef de division',
+            'Chef de service / DCSP',
+          ];
+
+  const permRows =
+    scope === 'regional'
+      ? PERMISSION_MATRIX.map((row) => [
+          row.capability,
+          row.regional,
+          row.division,
+        ])
+      : scope === 'service'
+        ? PERMISSION_MATRIX.map((row) => [row.capability, row.service])
+        : PERMISSION_MATRIX.map((row) => [
+            row.capability,
+            row.admin,
+            row.central,
+            row.regional,
+            row.division,
+            row.service,
+          ]);
+
   pdf.table(
-    'Matrice des droits et périmètres par profil',
-    [
-      'Fonctionnalité',
-      'Admin national',
-      'Direction centrale',
-      'Dir. régionale',
-      'Chef de division',
-      'Chef de service / DCSP',
-    ],
-    PERMISSION_MATRIX.map((row) => [
-      row.capability,
-      row.admin,
-      row.central,
-      row.regional,
-      row.division,
-      row.service,
-    ]),
+    scope === 'regional' || scope === 'service'
+      ? `Vos droits et périmètre — ${PROFILE_GUIDES[scope].title}`
+      : 'Matrice des droits et périmètres par profil',
+    permHead,
+    permRows,
   );
 
   // 2. Profile Guides
