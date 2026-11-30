@@ -1,4 +1,4 @@
-import { RUBRICS } from './canevas';
+import { RUBRICS, SECTION_TITLES } from './canevas';
 import {
   computeDpaIndicators,
   type DpaIndicatorsSummary,
@@ -59,6 +59,20 @@ export const formatDeltaPct = (
   return Math.round(((current - previous) / Math.abs(previous)) * 1000) / 10;
 };
 
+export const formatVariationLabel = (
+  current: number | null | undefined,
+  previous: number | null | undefined,
+  deltaPct?: number | null,
+): string => {
+  if (current == null || previous == null) return '—';
+  if (previous === 0) return current > 0 ? 'Nouveau' : current < 0 ? 'Baisse' : '0 %';
+  const pct = deltaPct !== undefined ? deltaPct : formatDeltaPct(current, previous);
+  if (pct == null) return '—';
+  if (pct > 999) return '> +999 %';
+  if (pct < -999) return '< -999 %';
+  return `${pct > 0 ? '+' : ''}${pct.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
+};
+
 export type Filters = {
   year: number;
   month: number;
@@ -69,6 +83,8 @@ export type Filters = {
   ids: string[];
   rubrics: string[];
   metric: string;
+  metrics?: string[];
+  layout?: 'combined' | 'separate';
 };
 export type Entity = { id: string; name: string };
 export type Service = Entity & { region: Entity };
@@ -206,8 +222,14 @@ export function parseFilters(params: URLSearchParams): Filters {
   const group = params.get('group') ?? 'all';
   if (group !== 'all' && group !== 'region' && group !== 'service')
     throw Error('Comparaison invalide');
-  const metric = params.get('metric') ?? '';
-  if (metric && !metrics.has(metric)) throw Error('Indicateur invalide');
+  const requestedMetrics = [
+    ...new Set(params.getAll('metric').map((m) => m.trim()).filter(Boolean)),
+  ];
+  if (requestedMetrics.some((id) => !metrics.has(id)))
+    throw Error('Indicateur invalide');
+  const metric = requestedMetrics[0] ?? '';
+  const layout: 'combined' | 'separate' =
+    params.get('layout') === 'separate' ? 'separate' : 'combined';
   return {
     year,
     month,
@@ -215,6 +237,8 @@ export function parseFilters(params: URLSearchParams): Filters {
     group,
     rubrics,
     metric,
+    metrics: requestedMetrics,
+    layout,
     ids: [...new Set(params.getAll('id'))],
     mode: params.get('mode') === 'year' ? 'year' : 'month',
     trend: params.get('trend') === 'years' ? 'years' : 'months',
@@ -227,18 +251,28 @@ function summarize(reports: Validated[], selected: string[]): Bucket {
   for (const report of reports) {
     if (!report.data || typeof report.data !== 'object') continue;
     const data = report.data as Record<string, unknown>;
-    function add(id: string, value: number | undefined) {
-      if (value === undefined) return;
+    for (const [id, raw] of Object.entries(data)) {
+      if (id === '__tables' || !numericCells.has(id)) continue;
+      const value = readNumber(raw);
+      if (value === undefined) continue;
       sums[id] = (sums[id] ?? 0) + value;
       observations[id] = (observations[id] ?? 0) + 1;
     }
-    for (const [id] of numericCells) add(id, readNumber(data[id]));
-    for (const row of Array.isArray(data.__tables) ? data.__tables : []) {
-      if (!row || !Array.isArray(row.values)) continue;
-      dynamicFields[row.rubric]?.forEach((field, index) => {
-        if (field.kind === 'number')
-          add(`${row.rubric}:${index}`, readNumber(row.values[index]));
-      });
+    const tables = data.__tables;
+    if (Array.isArray(tables)) {
+      for (const row of tables) {
+        if (!row || !Array.isArray(row.values)) continue;
+        const fields = dynamicFields[row.rubric];
+        if (!fields) continue;
+        for (let index = 0; index < fields.length; index++) {
+          if (fields[index].kind !== 'number') continue;
+          const value = readNumber(row.values[index]);
+          if (value === undefined) continue;
+          const key = `${row.rubric}:${index}`;
+          sums[key] = (sums[key] ?? 0) + value;
+          observations[key] = (observations[key] ?? 0) + 1;
+        }
+      }
     }
   }
   const values: Bucket['values'] = {};
@@ -259,12 +293,14 @@ function aggregateDpaFromReports(reports: Validated[]): DpaIndicatorsSummary {
   for (const report of reports) {
     if (!report.data || typeof report.data !== 'object') continue;
     const data = report.data as Record<string, unknown>;
-    for (const [id] of numericCells) {
-      const n = readNumber(data[id]);
+    for (const [id, raw] of Object.entries(data)) {
+      if (id === '__tables' || !numericCells.has(id)) continue;
+      const n = readNumber(raw);
       if (n !== undefined) sums[id] = (sums[id] ?? 0) + n;
     }
-    if (Array.isArray(data.__tables)) {
-      for (const row of data.__tables) {
+    const tables = data.__tables;
+    if (Array.isArray(tables)) {
+      for (const row of tables) {
         if (row && typeof row === 'object') {
           details.push(row as { rubric?: string; values?: unknown[] });
         }
@@ -924,9 +960,17 @@ export function analyze(
       Number(calculatedCells.has(id));
     return score(b) - score(a);
   });
+  const populatedIds = new Set(populated.map(([id]) => id));
   const metric = choices.some(([id]) => id === filters.metric)
     ? filters.metric
     : (choices[0]?.[0] ?? '');
+  const requestedList = (filters.metrics ?? (filters.metric ? [filters.metric] : []))
+    .filter((id) => populatedIds.has(id));
+  const selectedMetrics = requestedList.length
+    ? requestedList
+    : metric
+      ? [metric]
+      : [];
   const period =
     filters.mode === 'year'
       ? String(filters.year)
@@ -937,8 +981,18 @@ export function analyze(
     period,
     periods,
     metric,
+    selectedMetrics,
     results,
-    indicators: populated.map(([id, field]) => ({ id, ...field })),
+    indicators: populated.map(([id, field]) => {
+      const sectionCode = field.rubric.split('.')[0] ?? '';
+      return {
+        id,
+        ...field,
+        sectionCode,
+        sectionTitle: SECTION_TITLES[sectionCode] ?? '',
+        rubricTitle: rubricLabels[field.rubric] ?? '',
+      };
+    }),
     bi,
   };
 }

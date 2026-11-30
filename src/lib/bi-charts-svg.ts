@@ -1,23 +1,32 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import fontkit from '@pdf-lib/fontkit';
 import sharp from 'sharp';
-
-const FONT = 'DejaVu Sans, Arial, sans-serif';
 
 const PALETTE = [
   '#0B6E69', // ONSSA Teal
-  '#1D4ED8', // Institutional Royal Blue
+  '#1D4ED8', // Royal Blue
   '#D97706', // Amber
   '#BE123C', // Crimson
   '#4F46E5', // Indigo
   '#0F766E', // Deep Cyan
+  '#64748B', // Slate
+  '#7C3AED', // Violet
 ];
 
-function esc(value: unknown): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+// Load DejaVuSans.ttf once from public/ and render every label as pure SVG <path>
+// glyphs. This guarantees 100% OS-font-independent rendering (zero tofu □ boxes
+// on Railway, Docker slim images, Alpine, Linux, iOS, or Windows).
+type FontkitFont = ReturnType<typeof fontkit.create>;
+let cachedFont: FontkitFont | null = null;
+
+function getFont(): FontkitFont {
+  if (!cachedFont) {
+    const ttfPath = path.join(process.cwd(), 'public', 'DejaVuSans.ttf');
+    const bytes = fs.readFileSync(ttfPath);
+    cachedFont = fontkit.create(bytes);
+  }
+  return cachedFont;
 }
 
 function trunc(text: string, max: number): string {
@@ -45,6 +54,61 @@ function niceScale(maxVal: number): { max: number; step: number } {
   return { max: step * 4, step };
 }
 
+/**
+ * Renders any Unicode/French string into pure vector SVG <path> outlines using
+ * public/DejaVuSans.ttf via fontkit. Never relies on OS system fonts.
+ */
+function textPath(
+  rawText: unknown,
+  x: number,
+  y: number,
+  fontSize: number,
+  fill: string,
+  options: { align?: 'start' | 'middle' | 'end'; bold?: boolean } = {},
+): string {
+  const text = String(rawText ?? '')
+    .replace(/[\x00-\x1f]/g, ' ')
+    .replace(/\u202f|\u00a0/g, ' ');
+  if (!text) return '';
+
+  const font = getFont();
+  const run = font.layout(text);
+  const scale = fontSize / font.unitsPerEm;
+
+  let totalAdvance = 0;
+  for (const pos of run.positions) {
+    totalAdvance += pos.xAdvance;
+  }
+  const widthPx = totalAdvance * scale;
+
+  let startX = x;
+  if (options.align === 'middle') startX = x - widthPx / 2;
+  else if (options.align === 'end') startX = x - widthPx;
+
+  const strokeAttrs = options.bold
+    ? ` stroke="${fill}" stroke-width="${Math.round(font.unitsPerEm * 0.028)}" stroke-linejoin="round"`
+    : '';
+
+  const parts: string[] = [];
+  let cursorX = 0;
+  for (let i = 0; i < run.glyphs.length; i++) {
+    const glyph = run.glyphs[i];
+    const pos = run.positions[i];
+    const d = glyph.path?.toSVG?.();
+    if (d) {
+      const gx = cursorX + (pos.xOffset || 0);
+      const gy = pos.yOffset || 0;
+      parts.push(
+        `<path d="${d}" transform="translate(${gx}, ${gy})" fill="${fill}"${strokeAttrs}/>`,
+      );
+    }
+    cursorX += pos.xAdvance;
+  }
+
+  if (!parts.length) return '';
+  return `<g transform="translate(${startX.toFixed(1)}, ${y.toFixed(1)}) scale(${scale.toFixed(5)}, ${(-scale).toFixed(5)})">${parts.join('')}</g>`;
+}
+
 function frameHeader(
   width: number,
   height: number,
@@ -55,8 +119,8 @@ function frameHeader(
   <rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
   <rect x="0.5" y="0.5" width="${width - 1}" height="52" rx="10" fill="#0F2D47"/>
   <rect x="0.5" y="40" width="${width - 1}" height="12" fill="#0F2D47"/>
-  <text x="20" y="24" font-family="${FONT}" font-size="14" font-weight="bold" fill="#FFFFFF">${esc(trunc(title, 66))}</text>
-  <text x="20" y="42" font-family="${FONT}" font-size="10.5" fill="#CBD5E1">${esc(trunc(subtitle, 92))}</text>`;
+  ${textPath(trunc(title, 62), 20, 24, 13.5, '#FFFFFF', { bold: true })}
+  ${textPath(trunc(subtitle, 88), 20, 42, 10, '#CBD5E1')}`;
 }
 
 export type TrendSeries = {
@@ -77,7 +141,7 @@ export function renderTrendChartSvg(opts: {
 }): string {
   const W = opts.width ?? 760;
   const H = opts.height ?? 360;
-  const left = 72;
+  const left = 74;
   const right = 26;
   const top = 74;
   const bottom = 68;
@@ -100,14 +164,23 @@ export function renderTrendChartSvg(opts: {
     const yy = yAt(val);
     gridLines.push(
       `<line x1="${left}" y1="${yy.toFixed(1)}" x2="${W - right}" y2="${yy.toFixed(1)}" stroke="${i === 0 ? '#94A3B8' : '#E2E8F0'}" stroke-width="${i === 0 ? 1 : 0.8}" ${i > 0 ? 'stroke-dasharray="4 3"' : ''}/>`,
-      `<text x="${left - 10}" y="${(yy + 4).toFixed(1)}" text-anchor="end" font-family="${FONT}" font-size="10" fill="#475569">${esc(fmtNum(val, true))}${opts.percent ? ' %' : ''}</text>`,
+      textPath(
+        `${fmtNum(val, true)}${opts.percent ? ' %' : ''}`,
+        left - 10,
+        yy + 3.5,
+        9.8,
+        '#475569',
+        { align: 'end' },
+      ),
     );
   }
 
   const xLabels = opts.labels
     .map((lbl, i) => {
       const short = lbl.length > 5 ? lbl.slice(0, 3) : lbl;
-      return `<text x="${xAt(i).toFixed(1)}" y="${(top + plotH + 18).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="10" fill="#334155">${esc(short)}</text>`;
+      return textPath(short, xAt(i), top + plotH + 18, 9.8, '#334155', {
+        align: 'middle',
+      });
     })
     .join('');
 
@@ -126,7 +199,7 @@ export function renderTrendChartSvg(opts: {
 
     if (idx === 0 && pts.length > 1) {
       defs.push(
-        `<linearGradient id="areaGrad0" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${color}" stop-opacity="0.22"/><stop offset="100%" stop-color="${color}" stop-opacity="0.01"/></linearGradient>`,
+        `<linearGradient id="areaGrad0" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${color}" stop-opacity="0.20"/><stop offset="100%" stop-color="${color}" stop-opacity="0.01"/></linearGradient>`,
       );
       const areaD =
         `M ${pts[0].x.toFixed(1)} ${(top + plotH).toFixed(1)} ` +
@@ -137,7 +210,9 @@ export function renderTrendChartSvg(opts: {
 
     if (pts.length > 1) {
       const lineD = pts
-        .map((p, k) => `${k === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+        .map(
+          (p, k) => `${k === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
+        )
         .join(' ');
       paths.push(
         `<path d="${lineD}" fill="none" stroke="${color}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`,
@@ -154,27 +229,44 @@ export function renderTrendChartSvg(opts: {
         (p === maxPoint || k === pts.length - 1 || pts.length <= 6) &&
         p.v > 0
       ) {
-        const labelY = Math.max(top + 10, p.y - 9);
+        const labelY = Math.max(top + 11, p.y - 9);
         paths.push(
-          `<text x="${p.x.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="9.5" font-weight="bold" fill="${color}">${esc(fmtNum(p.v, true))}${opts.percent ? '%' : ''}</text>`,
+          textPath(
+            `${fmtNum(p.v, true)}${opts.percent ? '%' : ''}`,
+            p.x,
+            labelY,
+            9.2,
+            color,
+            { align: 'middle', bold: true },
+          ),
         );
       }
     });
   });
 
   const visibleLegend = opts.series.slice(0, 4);
-  const legendStep = visibleLegend.length <= 3 ? 210 : 168;
+  const legendStep = visibleLegend.length <= 3 ? 215 : 168;
   const legendMaxChars = visibleLegend.length <= 3 ? 28 : 22;
   const legendItems = visibleLegend.map((s, idx) => {
     const color = s.color ?? PALETTE[idx % PALETTE.length];
     const lx = left + idx * legendStep;
-    const ly = H - 18;
-    return `<rect x="${lx}" y="${ly - 8}" width="12" height="8" rx="2" fill="${color}"/><text x="${lx + 17}" y="${ly}" font-family="${FONT}" font-size="10" fill="#1E293B">${esc(trunc(s.name, legendMaxChars))}</text>`;
+    const ly = H - 17;
+    return (
+      `<rect x="${lx}" y="${ly - 8}" width="12" height="8" rx="2" fill="${color}"/>` +
+      textPath(trunc(s.name, legendMaxChars), lx + 17, ly, 9.8, '#1E293B')
+    );
   });
 
   const emptyNote =
     allVals.length === 0 || rawMax === 0
-      ? `<text x="${(left + plotW / 2).toFixed(1)}" y="${(top + plotH / 2).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="12" fill="#64748B">Aucune donnée chiffrée sur la période</text>`
+      ? textPath(
+          'Aucune donnée chiffrée sur la période',
+          left + plotW / 2,
+          top + plotH / 2,
+          11.5,
+          '#64748B',
+          { align: 'middle' },
+        )
       : '';
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
@@ -203,7 +295,7 @@ export function renderHorizontalBarChartSvg(opts: {
   const W = opts.width ?? 760;
   const H = opts.height ?? 360;
   const rows = opts.items.slice(0, 8);
-  const labelW = 228;
+  const labelW = 232;
   const left = labelW + 14;
   const right = 88;
   const top = 74;
@@ -233,37 +325,44 @@ export function renderHorizontalBarChartSvg(opts: {
           : '';
       if (!hasSecondary) {
         return `${sep}
-        <text x="${labelW}" y="${(cy + 4).toFixed(1)}" text-anchor="end" font-family="${FONT}" font-size="10.5" fill="#1E293B">${esc(trunc(r.label, 32))}</text>
+        ${textPath(trunc(r.label, 33), labelW, cy + 3.5, 10, '#1E293B', { align: 'end' })}
         <rect x="${left}" y="${(cy - barH / 2).toFixed(1)}" width="${plotW}" height="${barH.toFixed(1)}" rx="3" fill="#F1F5F9"/>
         <rect x="${left}" y="${(cy - barH / 2).toFixed(1)}" width="${w1.toFixed(1)}" height="${barH.toFixed(1)}" rx="3" fill="${c1}"/>
-        <text x="${(left + plotW + 10).toFixed(1)}" y="${(cy + 4).toFixed(1)}" font-family="${FONT}" font-size="10.5" font-weight="bold" fill="#0F2D47">${esc(fmtNum(r.primary))}${opts.unit ? ' ' + esc(opts.unit) : ''}</text>`;
+        ${textPath(`${fmtNum(r.primary)}${opts.unit ? ' ' + opts.unit : ''}`, left + plotW + 10, cy + 3.5, 10, '#0F2D47', { bold: true })}`;
       }
       const sVal = r.secondary ?? 0;
       const w2 = Math.max(sVal > 0 ? 3 : 0, (sVal / maxVal) * plotW);
       const y1 = cy - barH - 1.5;
       const y2 = cy + 1.5;
       return `${sep}
-      <text x="${labelW}" y="${(cy + 4).toFixed(1)}" text-anchor="end" font-family="${FONT}" font-size="10.5" fill="#1E293B">${esc(trunc(r.label, 32))}</text>
+      ${textPath(trunc(r.label, 33), labelW, cy + 3.5, 10, '#1E293B', { align: 'end' })}
       <rect x="${left}" y="${y1.toFixed(1)}" width="${w1.toFixed(1)}" height="${barH.toFixed(1)}" rx="2.5" fill="${c1}"/>
-      <text x="${(left + w1 + 6).toFixed(1)}" y="${(y1 + barH - 1).toFixed(1)}" font-family="${FONT}" font-size="9.5" font-weight="bold" fill="${c1}">${esc(fmtNum(r.primary))}</text>
+      ${textPath(fmtNum(r.primary), left + w1 + 6, y1 + barH - 1, 9.2, c1, { bold: true })}
       <rect x="${left}" y="${y2.toFixed(1)}" width="${w2.toFixed(1)}" height="${barH.toFixed(1)}" rx="2.5" fill="${c2}"/>
-      <text x="${(left + w2 + 6).toFixed(1)}" y="${(y2 + barH - 1).toFixed(1)}" font-family="${FONT}" font-size="9.5" font-weight="bold" fill="${c2}">${esc(fmtNum(sVal))}</text>`;
+      ${textPath(fmtNum(sVal), left + w2 + 6, y2 + barH - 1, 9.2, c2, { bold: true })}`;
     })
     .join('');
 
-  const legendY = H - 16;
+  const legendY = H - 15;
   const legend = `
     <rect x="20" y="${legendY - 8}" width="12" height="8" rx="2" fill="${c1}"/>
-    <text x="37" y="${legendY}" font-family="${FONT}" font-size="10" fill="#1E293B">${esc(opts.primaryLabel)}</text>
+    ${textPath(opts.primaryLabel, 37, legendY, 9.8, '#1E293B')}
     ${
-      hasSecondary
-        ? `<rect x="210" y="${legendY - 8}" width="12" height="8" rx="2" fill="${c2}"/>
-           <text x="227" y="${legendY}" font-family="${FONT}" font-size="10" fill="#1E293B">${esc(opts.secondaryLabel)}</text>`
+      hasSecondary && opts.secondaryLabel
+        ? `<rect x="220" y="${legendY - 8}" width="12" height="8" rx="2" fill="${c2}"/>
+           ${textPath(opts.secondaryLabel, 237, legendY, 9.8, '#1E293B')}`
         : ''
     }`;
 
   const emptyNote = !rows.length
-    ? `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-family="${FONT}" font-size="12" fill="#64748B">Aucune activité enregistrée sur cette période</text>`
+    ? textPath(
+        'Aucune activité enregistrée sur cette période',
+        W / 2,
+        H / 2,
+        11.5,
+        '#64748B',
+        { align: 'middle' },
+      )
     : '';
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
@@ -309,12 +408,14 @@ export function renderColumnComboChartSvg(opts: {
     const yy = yCol(val);
     grids.push(
       `<line x1="${left}" y1="${yy.toFixed(1)}" x2="${W - right}" y2="${yy.toFixed(1)}" stroke="${i === 0 ? '#94A3B8' : '#E2E8F0'}" stroke-width="${i === 0 ? 1 : 0.8}" ${i > 0 ? 'stroke-dasharray="4 3"' : ''}/>`,
-      `<text x="${left - 8}" y="${(yy + 4).toFixed(1)}" text-anchor="end" font-family="${FONT}" font-size="10" fill="#475569">${esc(fmtNum(val, true))}</text>`,
+      textPath(fmtNum(val, true), left - 8, yy + 3.5, 9.5, '#475569', {
+        align: 'end',
+      }),
     );
     if (opts.line) {
       const lVal = (maxLine * i) / 4;
       grids.push(
-        `<text x="${W - right + 8}" y="${(yy + 4).toFixed(1)}" text-anchor="start" font-family="${FONT}" font-size="10" fill="#D97706">${esc(fmtNum(lVal, true))}</text>`,
+        textPath(fmtNum(lVal, true), W - right + 8, yy + 3.5, 9.5, '#D97706'),
       );
     }
   }
@@ -327,8 +428,8 @@ export function renderColumnComboChartSvg(opts: {
       const hh = Math.max(0, top + plotH - yy);
       return `
       <rect x="${(cx - colW / 2).toFixed(1)}" y="${yy.toFixed(1)}" width="${colW.toFixed(1)}" height="${hh.toFixed(1)}" rx="3" fill="#1D4ED8" fill-opacity="0.82"/>
-      ${v > 0 ? `<text x="${cx.toFixed(1)}" y="${(yy - 5).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="9" font-weight="bold" fill="#1E3A8A">${esc(fmtNum(v, true))}</text>` : ''}
-      <text x="${cx.toFixed(1)}" y="${(top + plotH + 17).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="9.5" fill="#334155">${esc(lbl.length > 5 ? lbl.slice(0, 3) : lbl)}</text>`;
+      ${v > 0 ? textPath(fmtNum(v, true), cx, yy - 5, 8.8, '#1E3A8A', { align: 'middle', bold: true }) : ''}
+      ${textPath(lbl.length > 5 ? lbl.slice(0, 3) : lbl, cx, top + plotH + 17, 9.5, '#334155', { align: 'middle' })}`;
     })
     .join('');
 
@@ -339,7 +440,9 @@ export function renderColumnComboChartSvg(opts: {
       y: yLine(v),
     }));
     const d = pts
-      .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+      .map(
+        (p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
+      )
       .join(' ');
     lineSvg =
       `<path d="${d}" fill="none" stroke="#D97706" stroke-width="2.5" stroke-linejoin="round"/>` +
@@ -351,15 +454,15 @@ export function renderColumnComboChartSvg(opts: {
         .join('');
   }
 
-  const ly = H - 16;
+  const ly = H - 15;
   const legend = `
     <rect x="${left}" y="${ly - 8}" width="12" height="8" rx="2" fill="#1D4ED8" fill-opacity="0.82"/>
-    <text x="${left + 17}" y="${ly}" font-family="${FONT}" font-size="10" fill="#1E293B">${esc(opts.columnLabel)}</text>
+    ${textPath(opts.columnLabel, left + 17, ly, 9.8, '#1E293B')}
     ${
       opts.lineLabel
         ? `<line x1="${left + 210}" y1="${ly - 4}" x2="${left + 226}" y2="${ly - 4}" stroke="#D97706" stroke-width="2.6"/>
            <circle cx="${left + 218}" cy="${ly - 4}" r="3" fill="#D97706"/>
-           <text x="${left + 233}" y="${ly}" font-family="${FONT}" font-size="10" fill="#1E293B">${esc(opts.lineLabel)}</text>`
+           ${textPath(opts.lineLabel, left + 233, ly, 9.8, '#1E293B')}`
         : ''
     }`;
 

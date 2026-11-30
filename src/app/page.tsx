@@ -1251,131 +1251,156 @@ export default function Home() {
                       })}
                     </div>
 
-                    {hasSubsections && rubricSubgroups.length > 1 && (
+                    {(hasSubsections && rubricSubgroups.length > 1) ||
+                    visibleStepRubrics.length > 1 ? (
                       <div
-                        className="vetra-sub-rail"
-                        role="tablist"
-                        aria-label="Sous-sections"
+                        className="vetra-scope-bar"
+                        role="group"
+                        aria-label="Sélection de la sous-section et de la rubrique"
                       >
-                        {rubricSubgroups.map((grp) => {
-                          const doneInSub = grp.items.filter((id) =>
-                            completedSteps.includes(id),
-                          ).length;
-                          const allSubDone =
-                            grp.items.length > 0 &&
-                            doneInSub === grp.items.length;
-                          const subUnlocked =
-                            grp.items.length > 0 &&
-                            (!editable ||
-                              !nextSection ||
-                              grp.items.some(
-                                (id) =>
-                                  completedSteps.includes(id) ||
-                                  id === nextSection,
-                              ));
-                          const isSubActive = grp.key === activeSubKey;
-
-                          return (
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={isSubActive}
-                              key={grp.key}
-                              disabled={!subUnlocked}
-                              title={grp.fullTitle}
-                              onClick={() =>
-                                setRubric(
-                                  grp.items.find(
-                                    (id) => !completedSteps.includes(id),
-                                  ) || grp.items[0],
-                                )
-                              }
-                              className={[
-                                'vetra-sub-tab',
-                                isSubActive ? 'is-active' : '',
-                                allSubDone ? 'is-done' : '',
-                                !subUnlocked ? 'is-locked' : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' ')}
-                            >
-                              <span className="vetra-sub-code">{grp.key}</span>
-                              <span className="vetra-sub-label">
-                                {grp.shortLabel}
+                        {hasSubsections && rubricSubgroups.length > 1 && (
+                          <>
+                            <label className="vetra-scope-field">
+                              <span
+                                className="vetra-scope-icon is-region"
+                                aria-hidden="true"
+                              >
+                                <ClipboardList size={16} />
                               </span>
-                              <span className="vetra-sub-state">
-                                {!subUnlocked ? (
-                                  <Lock size={11} aria-hidden="true" />
-                                ) : allSubDone ? (
-                                  <CheckCircle2 size={12} aria-hidden="true" />
-                                ) : (
-                                  <span className="tabular-nums">
-                                    {doneInSub}/{grp.items.length}
-                                  </span>
-                                )}
+                              <span className="vetra-scope-body">
+                                <span className="vetra-scope-label">
+                                  Sous-section
+                                </span>
+                                <span className="vetra-scope-select-wrap">
+                                  <select
+                                    aria-label="Sous-section"
+                                    className="vetra-scope-select"
+                                    value={activeSubKey}
+                                    onChange={(e) => {
+                                      const grp = rubricSubgroups.find(
+                                        (g) => g.key === e.target.value,
+                                      );
+                                      if (!grp) return;
+                                      setRubric(
+                                        grp.items.find(
+                                          (id) => !completedSteps.includes(id),
+                                        ) || grp.items[0],
+                                      );
+                                    }}
+                                  >
+                                    {rubricSubgroups.map((grp) => {
+                                      const doneInSub = grp.items.filter((id) =>
+                                        completedSteps.includes(id),
+                                      ).length;
+                                      const allSubDone =
+                                        grp.items.length > 0 &&
+                                        doneInSub === grp.items.length;
+                                      const subUnlocked =
+                                        grp.items.length > 0 &&
+                                        (!editable ||
+                                          !nextSection ||
+                                          grp.items.some(
+                                            (id) =>
+                                              completedSteps.includes(id) ||
+                                              id === nextSection,
+                                          ));
+                                      const statusMark = !subUnlocked
+                                        ? ' (verrouillée)'
+                                        : allSubDone
+                                          ? ` (${doneInSub}/${grp.items.length} ✓)`
+                                          : ` (${doneInSub}/${grp.items.length})`;
+                                      return (
+                                        <option
+                                          key={grp.key}
+                                          value={grp.key}
+                                          disabled={!subUnlocked}
+                                        >
+                                          {grp.key} · {grp.shortLabel}
+                                          {statusMark}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                  <ChevronDown
+                                    size={15}
+                                    className="vetra-scope-chevron"
+                                    aria-hidden="true"
+                                  />
+                                </span>
                               </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                            </label>
+                            <span
+                              className="vetra-scope-divider"
+                              aria-hidden="true"
+                            />
+                          </>
+                        )}
 
-                    {visibleStepRubrics.length > 1 && (
-                      <div
-                        className="vetra-step-strip"
-                        role="tablist"
-                        aria-label="Rubriques de la sous-section"
-                      >
-                        {visibleStepRubrics.map((id) => {
-                          const isDone = completedSteps.includes(id);
-                          const unlocked =
-                            !editable ||
-                            isDone ||
-                            id === nextSection ||
-                            !nextSection;
-                          const isCurrent = rubric === id;
-                          const label =
-                            canevas.rubrics.find((x: any) => x[0] === id)?.[3] ||
-                            '';
-
-                          return (
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={isCurrent}
-                              key={id}
-                              disabled={!unlocked}
-                              title={`${id} — ${label}`}
-                              onClick={() => setRubric(id)}
-                              className={[
-                                'vetra-step-item',
-                                isCurrent ? 'is-active' : '',
-                                isDone ? 'is-done' : '',
-                                !unlocked ? 'is-locked' : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' ')}
-                            >
-                              <span className="vetra-step-code">{id}</span>
-                              <span className="vetra-step-label">{label}</span>
-                              {isDone ? (
-                                <CheckCircle2
-                                  size={13}
-                                  className="vetra-step-check"
-                                  aria-hidden="true"
-                                />
-                              ) : !unlocked ? (
-                                <Lock
-                                  size={12}
-                                  className="vetra-step-lock"
-                                  aria-hidden="true"
-                                />
-                              ) : null}
-                            </button>
-                          );
-                        })}
+                        <label className="vetra-scope-field is-service">
+                          <span
+                            className="vetra-scope-icon is-service"
+                            aria-hidden="true"
+                          >
+                            <FileText size={16} />
+                          </span>
+                          <span className="vetra-scope-body">
+                            <span className="vetra-scope-label">
+                              Rubrique active (
+                              {Math.max(
+                                1,
+                                visibleStepRubrics.findIndex(
+                                  (id) => id === rubric,
+                                ) + 1,
+                              )}
+                              /{visibleStepRubrics.length})
+                            </span>
+                            <span className="vetra-scope-select-wrap">
+                              <select
+                                aria-label="Rubrique active"
+                                className="vetra-scope-select"
+                                value={rubric}
+                                onChange={(e) =>
+                                  setRubric(e.target.value as typeof rubric)
+                                }
+                              >
+                                {visibleStepRubrics.map((id) => {
+                                  const isDone = completedSteps.includes(id);
+                                  const unlocked =
+                                    !editable ||
+                                    isDone ||
+                                    id === nextSection ||
+                                    !nextSection;
+                                  const label =
+                                    canevas.rubrics.find(
+                                      (x: any) => x[0] === id,
+                                    )?.[3] || '';
+                                  const suffix = isDone
+                                    ? ' ✓'
+                                    : !unlocked
+                                      ? ' (verrouillée)'
+                                      : '';
+                                  return (
+                                    <option
+                                      key={id}
+                                      value={id}
+                                      disabled={!unlocked}
+                                    >
+                                      {id} · {label}
+                                      {suffix}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                              <ChevronDown
+                                size={15}
+                                className="vetra-scope-chevron"
+                                aria-hidden="true"
+                              />
+                            </span>
+                          </span>
+                        </label>
                       </div>
-                    )}
+                    ) : null}
 
                     {showOutline && (
                       <div className="vetra-outline-panel">

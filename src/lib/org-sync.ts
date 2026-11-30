@@ -3,10 +3,11 @@ import provincesData from './provinces-maroc.json';
 import {
   OFFICIAL_DCSP_SERVICES,
   OFFICIAL_VETERINARY_SERVICES,
+  planDemoReport,
   REGION_NAMES,
   type PresentationServiceSeed,
 } from './demo-presentation';
-import { defaultRubricsForKind, rubricIds } from './forms';
+import { defaultRubricsForKind, effectiveRubrics, rubricIds } from './forms';
 import {
   matchServiceToProvince,
   provinceKey,
@@ -281,7 +282,7 @@ END
 $$;
 `;
 
-const SYNC_VERSION = '2026-04-71sv-5dcsp-pg-v1';
+const SYNC_VERSION = '2026-04-71sv-5dcsp-pg-v2-backfill';
 let syncedVersion: string | null = null;
 let syncInFlight: Promise<void> | null = null;
 
@@ -439,6 +440,102 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
       });
     } catch {
       // Ignore concurrent creation race from another replica
+    }
+  }
+
+  // 8. Backfill realistic 3-year monthly reports for newly created / empty services
+  //    ONLY targets services that currently hold 0 reports (never overwrites real data).
+  if (typeof prisma.report?.createMany === 'function') {
+    const allServices = await prisma.service.findMany({
+      include: {
+        division: { include: { region: true } },
+        rights: { select: { rubricId: true, enabled: true } },
+        _count: { select: { reports: true } },
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    const emptyServices = allServices.filter((s) => s._count.reports === 0);
+    if (emptyServices.length > 0) {
+      const servicesByRegion = new Map<string, typeof allServices>();
+      for (const svc of allServices) {
+        const regName = svc.division?.region?.name ?? '';
+        const list = servicesByRegion.get(regName) ?? [];
+        list.push(svc);
+        servicesByRegion.set(regName, list);
+      }
+
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth() + 1;
+      const yearRanges: [number, number][] = [
+        [currentYear - 2, 12],
+        [currentYear - 1, 12],
+        [currentYear, Math.max(currentMonth, 10)],
+      ];
+
+      const toInsert: {
+        serviceId: string;
+        year: number;
+        month: number;
+        status: 'BROUILLON' | 'SOUMIS' | 'REVOQUE' | 'CORRIGE' | 'VALIDE';
+        data: Record<string, unknown>;
+        reason: string | null;
+      }[] = [];
+
+      for (const [serviceIndex, svc] of allServices.entries()) {
+        if (svc._count.reports > 0) continue;
+        const regName = svc.division?.region?.name ?? '';
+        const regionList = servicesByRegion.get(regName) ?? [svc];
+        const serviceIndexInRegion = Math.max(
+          0,
+          regionList.findIndex((item) => item.id === svc.id),
+        );
+        const permittedRubrics = effectiveRubrics(svc.rights, svc.kind);
+
+        for (const [year, lastMonth] of yearRanges) {
+          for (let month = 1; month <= lastMonth; month++) {
+            const planned = planDemoReport({
+              serviceName: svc.name,
+              serviceIndex,
+              serviceIndexInRegion,
+              regionServiceCount: regionList.length,
+              serviceKind: svc.kind,
+              regionName: regName,
+              year,
+              month,
+              currentYear,
+              currentMonth,
+              permittedRubrics,
+            });
+            if (!planned) continue;
+            toInsert.push({
+              serviceId: svc.id,
+              year,
+              month,
+              status: planned.status,
+              data: planned.data,
+              reason: planned.reason,
+            });
+          }
+        }
+      }
+
+      const BATCH_SIZE = 250;
+      for (let i = 0; i < toInsert.length; i += BATCH_SIZE) {
+        const chunk = toInsert.slice(i, i + BATCH_SIZE);
+        try {
+          await prisma.report.createMany({
+            data: chunk as never[],
+            skipDuplicates: true,
+          });
+        } catch (err) {
+          console.warn(
+            'VETRA org-sync: backfill batch skipped:',
+            err instanceof Error ? err.message : 'unknown error',
+          );
+        }
+      }
     }
   }
 }

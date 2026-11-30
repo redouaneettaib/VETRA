@@ -9,7 +9,7 @@ import {
 import { defaultRubricsForKind, effectiveRubrics, rubricIds } from './forms';
 
 export const PREVIEW_PASSWORD = 'VetraPreview2026!';
-const PREVIEW_STORE_VERSION = '2026-04-71sv-5dcsp-v2';
+const PREVIEW_STORE_VERSION = '2026-04-71sv-5dcsp-v3-3yr';
 
 /**
  * Mode aperçu autonome strictement réservé à l'environnement de prévisualisation
@@ -238,6 +238,7 @@ function createInitialState(): PreviewState {
   let seq = 1;
 
   const yearRanges: [number, number][] = [
+    [currentYear - 2, 12],
     [currentYear - 1, 12],
     [currentYear, Math.max(currentMonth, 10)],
   ];

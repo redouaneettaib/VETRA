@@ -15,6 +15,7 @@ import {
 import {
   format,
   formatDeltaPct,
+  formatVariationLabel,
   months,
   resolveGlobalScopeLabel,
   rubricLabels,
@@ -49,6 +50,8 @@ export default function Reporting({
     ids: [],
     rubrics: [],
     metric: '',
+    metrics: [],
+    layout: 'combined',
   });
   const [activeTab, setActiveTab] = useState<BiTab>('bi');
   const [forcedCurveMode, setForcedCurveMode] = useState<'indicator' | null>(
@@ -126,13 +129,19 @@ export default function Reporting({
       }
     : null;
 
-  const exportUrl = (type: string) =>
-    '/api/analytics/export?' +
-    key +
-    '&type=' +
-    type +
-    '&metric=' +
-    encodeURIComponent(analysis?.metric ?? '');
+  const exportUrl = (type: string) => {
+    const exp = new URLSearchParams(key);
+    exp.set('type', type);
+    const chosenMetrics =
+      filters.metrics && filters.metrics.length > 0
+        ? filters.metrics
+        : analysis?.metric
+          ? [analysis.metric]
+          : [];
+    chosenMetrics.forEach((m) => exp.append('metric', m));
+    if (filters.layout === 'separate') exp.set('layout', 'separate');
+    return '/api/analytics/export?' + exp.toString();
+  };
 
   const toggle = (values: string[], id: string) =>
     values.includes(id)
@@ -417,6 +426,7 @@ export default function Reporting({
                     update({
                       rubrics: toggle(filters.rubrics, id),
                       metric: '',
+                      metrics: [],
                     });
                   }}
                 />
@@ -427,7 +437,7 @@ export default function Reporting({
           {!!filters.rubrics.length && (
             <button
               className="btn alt mt-3"
-              onClick={() => update({ rubrics: [], metric: '' })}
+              onClick={() => update({ rubrics: [], metric: '', metrics: [] })}
             >
               Toutes les rubriques
             </button>
@@ -568,9 +578,7 @@ export default function Reporting({
                                       : 'text-slate-500'
                               }`}
                             >
-                              {pct == null
-                                ? '—'
-                                : `${pct > 0 ? '+' : ''}${pct.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`}
+                              {formatVariationLabel(item.value, prev, pct)}
                             </td>
                           </tr>
                         );
@@ -730,7 +738,10 @@ export default function Reporting({
                                       type="button"
                                       className="text-left hover:underline text-teal"
                                       onClick={() => {
-                                        update({ metric: field.id });
+                                        update({
+                                          metric: field.id,
+                                          metrics: [field.id],
+                                        });
                                         setForcedCurveMode('indicator');
                                         setActiveTab('bi');
                                       }}

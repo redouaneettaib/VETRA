@@ -19,10 +19,12 @@ import {
 import {
   format,
   formatDeltaPct,
+  formatVariationLabel,
   type Analysis,
   type BiKpi,
   type Filters,
 } from '@/lib/analytics';
+import ReportingQlikExplorer from './ReportingQlikExplorer';
 
 const SERIES_PALETTE = [
   '#0B6E69',
@@ -53,6 +55,8 @@ function fmtCompact(val: number): string {
 
 function fmtPct(pct: number | null): string {
   if (pct == null) return '—';
+  if (pct > 999) return '> +999 %';
+  if (pct < -999) return '< -999 %';
   return `${pct > 0 ? '+' : ''}${pct.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
 }
 
@@ -400,11 +404,11 @@ export default function ReportingBiDashboard({
                       ) : (
                         <Minus size={12} aria-hidden="true" />
                       )}
-                      {kpi.deltaPct != null
-                        ? fmtPct(kpi.deltaPct)
-                        : kpi.delta !== 0
-                          ? `${kpi.delta > 0 ? '+' : ''}${fmtCompact(kpi.delta)}`
-                          : '0 %'}
+                      {formatVariationLabel(
+                        kpi.current,
+                        kpi.previous,
+                        kpi.deltaPct,
+                      )}
                     </span>
                   </div>
 
@@ -421,6 +425,13 @@ export default function ReportingBiDashboard({
           })}
         </div>
       </section>
+
+      {/* 1.5 Interactive Qlik / Power BI Multi-Parameter Explorer */}
+      <ReportingQlikExplorer
+        analysis={analysis}
+        filters={filters}
+        onUpdateFilters={onUpdateFilters}
+      />
 
       {/* 2. Primary Interactive Power BI Trend Curve */}
       <article className="panel space-y-4">

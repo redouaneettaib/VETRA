@@ -191,5 +191,52 @@ describe('Reporting BI officiel & nommage du périmètre', () => {
     expect(analysis.bi.topEntitiesKind).toBe('service');
     expect(analysis.bi.topEntities.length).toBe(2);
   });
+
+  it('prend en charge la sélection multi-paramètres Qlik/Power BI, sans xSplit mobile ni balises <text>', async () => {
+    const { formatVariationLabel } = await import('../src/lib/analytics');
+    const { renderTrendChartSvg } = await import('../src/lib/bi-charts-svg');
+
+    expect(formatVariationLabel(250, 0)).toBe('Nouveau');
+    expect(formatVariationLabel(901115, 10)).toBe('> +999 %');
+    expect(formatVariationLabel(120, 100)).toBe('+20 %');
+
+    const svg = renderTrendChartSvg({
+      title: 'Évolution contrôles PAOA',
+      subtitle: 'Service vétérinaire préfectoral de Casablanca',
+      labels: ['Janvier', 'Février', 'Mars'],
+      series: [{ name: 'Viandes rouges', values: [120, 180, 210] }],
+    });
+    expect(svg).not.toContain('<text');
+    expect(svg).toContain('<path');
+
+    const analysis = analyze(
+      parseFilters(
+        new URLSearchParams(
+          'year=2026&month=1&mode=year&trend=months&metric=H9&metric=B9&layout=separate',
+        ),
+      ),
+      services,
+      reports,
+    );
+    expect(analysis.selectedMetrics).toEqual(['H9', 'B9']);
+
+    const xlsx = await exportAnalysis(analysis, 'xlsx');
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await xlsx.arrayBuffer());
+    expect(book.getWorksheet('Analyse comparative')).toBeDefined();
+    // Aucune feuille ne doit bloquer le défilement horizontal sur Excel mobile (xSplit)
+    for (const ws of book.worksheets) {
+      for (const view of ws.views ?? []) {
+        expect((view as { xSplit?: number }).xSplit ?? 0).toBe(0);
+      }
+    }
+    // 4 graphiques dashboard + 2 graphiques séparés dans Analyse comparative
+    expect(book.model.media.length).toBeGreaterThanOrEqual(6);
+
+    const pdf = await exportAnalysis(analysis, 'pdf');
+    expect(
+      (await PDFDocument.load(await pdf.arrayBuffer())).getPageCount(),
+    ).toBeGreaterThan(0);
+  });
 });
 
