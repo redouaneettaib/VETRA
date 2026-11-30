@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { exportAnalysis } from './reporting-export';
 import { exportConsolidatedReport, exportReport } from './exports';
 import { buildUserManualPdf } from './manual-pdf';
+import { buildUserManualPptx } from './manual-pptx';
 import { resolveAuthorizedManualScope } from './user-manual-content';
 import {
   describeConsolidatedScope,
@@ -1043,6 +1044,8 @@ export async function handlePreviewRoute(
       u.role,
       req.nextUrl.searchParams.get('profile'),
     );
+    const fmt = req.nextUrl.searchParams.get('format');
+    if (fmt === 'pptx') return buildUserManualPptx(scope);
     return buildUserManualPdf(scope);
   }
 

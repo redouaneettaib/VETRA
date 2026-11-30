@@ -1,16 +1,24 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import { buildUserManualPdf } from '../src/lib/manual-pdf';
+import { buildUserManualPptx } from '../src/lib/manual-pptx';
 import {
+  allowedManualProfiles,
+  AUTH_FIGURES,
+  canViewFullManual,
   mapUserRoleToManualProfile,
   PERMISSION_MATRIX,
   PROFILE_GUIDES,
   REPORTING_MANUAL_SECTIONS,
+  resolveAuthorizedManualScope,
+  WORKFLOW_DIAGRAMS,
   WORKFLOW_STAGES,
 } from '../src/lib/user-manual-content';
 
-describe('Manuel d’utilisation par profil & export PDF', () => {
-  it('couvre les 4 profils officiels, le workflow complet et le reporting Power BI sans mention de Qlik', () => {
+describe('Manuel d’utilisation illustré par profil (Web, PDF & PPTX)', () => {
+  it('couvre les 4 profils officiels, les workflows illustrés et le reporting Power BI sans mention de Qlik', () => {
     expect(Object.keys(PROFILE_GUIDES)).toEqual([
       'admin',
       'central',
@@ -18,7 +26,7 @@ describe('Manuel d’utilisation par profil & export PDF', () => {
       'service',
     ]);
     expect(WORKFLOW_STAGES.length).toBe(6);
-    expect(PERMISSION_MATRIX.length).toBeGreaterThanOrEqual(8);
+    expect(PERMISSION_MATRIX.length).toBeGreaterThanOrEqual(9);
     expect(REPORTING_MANUAL_SECTIONS.length).toBe(4);
 
     expect(mapUserRoleToManualProfile('ADMIN_NATIONAL')).toBe('admin');
@@ -33,17 +41,33 @@ describe('Manuel d’utilisation par profil & export PDF', () => {
       WORKFLOW_STAGES,
       PERMISSION_MATRIX,
       REPORTING_MANUAL_SECTIONS,
+      WORKFLOW_DIAGRAMS,
+      AUTH_FIGURES,
     }).toLowerCase();
     expect(serialized).not.toContain('qlik');
   });
 
-  it('restreint la visibilité du manuel : intégralité pour Admin et Direction centrale, section dédiée pour les autres profils', async () => {
-    const {
-      allowedManualProfiles,
-      canViewFullManual,
-      resolveAuthorizedManualScope,
-    } = await import('../src/lib/user-manual-content');
+  it('vérifie que tous les schémas de workflow et captures HD référencés existent dans public/tutoriel/images/', () => {
+    const imgDir = path.join(process.cwd(), 'public', 'tutoriel', 'images');
+    const allFigures = [
+      ...Object.values(WORKFLOW_DIAGRAMS),
+      ...AUTH_FIGURES,
+      ...Object.values(PROFILE_GUIDES).flatMap((g) => [
+        g.workflowDiagram,
+        ...g.steps.flatMap((s) => s.figures ?? []),
+      ]),
+      ...REPORTING_MANUAL_SECTIONS.flatMap((s) => s.figures ?? []),
+    ];
 
+    expect(allFigures.length).toBeGreaterThanOrEqual(20);
+    for (const f of allFigures) {
+      const fullPath = path.join(imgDir, f.filename);
+      expect(fs.existsSync(fullPath), `Missing image ${f.filename}`).toBe(true);
+      expect(fs.statSync(fullPath).size).toBeGreaterThan(20_000);
+    }
+  });
+
+  it('restreint la visibilité du manuel : intégralité pour Admin et Direction centrale, section dédiée pour les autres profils', () => {
     expect(canViewFullManual('ADMIN_NATIONAL')).toBe(true);
     expect(canViewFullManual('DIRECTION_CENTRALE')).toBe(true);
     expect(canViewFullManual('DIRECTEUR_REGIONAL')).toBe(false);
@@ -85,17 +109,51 @@ describe('Manuel d’utilisation par profil & export PDF', () => {
     );
   });
 
-  it('génère le manuel PDF complet ainsi que les PDF filtrés par profil', async () => {
+  it('génère le manuel PDF illustré complet ainsi que les PDF illustrés filtrés par profil', async () => {
     const fullRes = await buildUserManualPdf('all');
-    const fullPdf = await PDFDocument.load(await fullRes.arrayBuffer());
-    expect(fullPdf.getPageCount()).toBeGreaterThanOrEqual(4);
+    const fullBuf = await fullRes.arrayBuffer();
+    const fullPdf = await PDFDocument.load(fullBuf);
+    expect(fullBuf.byteLength).toBeGreaterThan(1_000_000);
+    expect(fullPdf.getPageCount()).toBeGreaterThanOrEqual(15);
 
     const regionalRes = await buildUserManualPdf('regional');
-    const regionalPdf = await PDFDocument.load(await regionalRes.arrayBuffer());
-    expect(regionalPdf.getPageCount()).toBeGreaterThanOrEqual(2);
+    const regionalBuf = await regionalRes.arrayBuffer();
+    const regionalPdf = await PDFDocument.load(regionalBuf);
+    expect(regionalBuf.byteLength).toBeGreaterThan(500_000);
+    expect(regionalPdf.getPageCount()).toBeGreaterThanOrEqual(8);
+    expect(fullPdf.getPageCount()).toBeGreaterThan(regionalPdf.getPageCount());
 
     const serviceRes = await buildUserManualPdf('service');
-    const servicePdf = await PDFDocument.load(await serviceRes.arrayBuffer());
-    expect(servicePdf.getPageCount()).toBeGreaterThanOrEqual(2);
-  });
+    const serviceBuf = await serviceRes.arrayBuffer();
+    const servicePdf = await PDFDocument.load(serviceBuf);
+    expect(serviceBuf.byteLength).toBeGreaterThan(500_000);
+    expect(servicePdf.getPageCount()).toBeGreaterThanOrEqual(8);
+    expect(fullPdf.getPageCount()).toBeGreaterThan(servicePdf.getPageCount());
+  }, 20_000);
+
+  it('génère les présentations PowerPoint (.pptx) illustrées complète et filtrées par profil', async () => {
+    const fullRes = await buildUserManualPptx('all');
+    expect(fullRes.headers.get('content-type')).toContain(
+      'officedocument.presentationml.presentation',
+    );
+    const fullBytes = new Uint8Array(await fullRes.arrayBuffer());
+    // Valid OOXML ZIP header "PK"
+    expect(fullBytes[0]).toBe(0x50);
+    expect(fullBytes[1]).toBe(0x4b);
+    expect(fullBytes.byteLength).toBeGreaterThan(1_500_000);
+
+    const regionalRes = await buildUserManualPptx('regional');
+    const regionalBytes = new Uint8Array(await regionalRes.arrayBuffer());
+    expect(regionalBytes[0]).toBe(0x50);
+    expect(regionalBytes[1]).toBe(0x4b);
+    expect(regionalBytes.byteLength).toBeGreaterThan(500_000);
+    expect(fullBytes.byteLength).toBeGreaterThan(regionalBytes.byteLength);
+
+    const serviceRes = await buildUserManualPptx('service');
+    const serviceBytes = new Uint8Array(await serviceRes.arrayBuffer());
+    expect(serviceBytes[0]).toBe(0x50);
+    expect(serviceBytes[1]).toBe(0x4b);
+    expect(serviceBytes.byteLength).toBeGreaterThan(500_000);
+    expect(fullBytes.byteLength).toBeGreaterThan(serviceBytes.byteLength);
+  }, 20_000);
 });

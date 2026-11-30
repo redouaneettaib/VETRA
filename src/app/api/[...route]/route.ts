@@ -40,6 +40,7 @@ import {
 import { ensureDcspDemoReportsNormalized } from '@/lib/demo-dcsp';
 import { ensureOfficialCatalogSynced } from '@/lib/org-sync';
 import { buildUserManualPdf } from '@/lib/manual-pdf';
+import { buildUserManualPptx } from '@/lib/manual-pptx';
 import { resolveAuthorizedManualScope } from '@/lib/user-manual-content';
 import { isPreviewMode } from '@/lib/preview-store';
 import { handlePreviewRoute } from '@/lib/preview-api';
@@ -1364,6 +1365,8 @@ async function handle(
       u.role,
       req.nextUrl.searchParams.get('profile'),
     );
+    const fmt = req.nextUrl.searchParams.get('format');
+    if (fmt === 'pptx') return buildUserManualPptx(scope);
     return buildUserManualPdf(scope);
   }
   if (path === 'reporting') {

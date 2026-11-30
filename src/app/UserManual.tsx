@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   BarChart3,
@@ -9,23 +9,30 @@ import {
   CheckCircle2,
   ClipboardList,
   Download,
-  FileSpreadsheet,
+  FileText,
   GitBranch,
   Landmark,
+  Lock,
   MapPin,
+  Maximize2,
+  Presentation,
   Printer,
   ShieldCheck,
   SlidersHorizontal,
   UserCog,
+  X,
 } from 'lucide-react';
 import {
   allowedManualProfiles,
+  AUTH_FIGURES,
   canViewFullManual,
   mapUserRoleToManualProfile,
   PERMISSION_MATRIX,
   PROFILE_GUIDES,
   REPORTING_MANUAL_SECTIONS,
+  WORKFLOW_DIAGRAMS,
   WORKFLOW_STAGES,
+  type ManualFigure,
   type ManualProfileKey,
 } from '@/lib/user-manual-content';
 
@@ -75,6 +82,55 @@ const STAGE_BADGE_STYLES: Record<
 
 type ManualChapter = 'profile' | 'workflow' | 'reporting';
 
+function FigureCard({
+  figure,
+  badge,
+  onZoom,
+}: {
+  figure: ManualFigure;
+  badge?: string;
+  onZoom: (f: ManualFigure) => void;
+}) {
+  return (
+    <figure className="group rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs hover:border-teal/60 transition-colors">
+      <div className="relative bg-slate-50 border-b border-slate-200/80">
+        <button
+          type="button"
+          onClick={() => onZoom(figure)}
+          className="block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-teal"
+          aria-label={`Agrandir : ${figure.caption}`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={figure.src}
+            alt={figure.caption}
+            loading="lazy"
+            className="w-full h-auto max-h-[460px] object-contain mx-auto bg-white"
+          />
+          <span className="print:hidden absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-lg bg-navy/85 text-white px-2.5 py-1 text-[11px] font-semibold opacity-90 group-hover:opacity-100 transition-opacity">
+            <Maximize2 size={12} aria-hidden="true" />
+            Agrandir
+          </span>
+        </button>
+      </div>
+      <figcaption className="px-3.5 py-2.5 bg-slate-50/90 flex items-start gap-2 text-xs text-slate-700">
+        <span
+          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+            figure.kind === 'workflow'
+              ? 'bg-teal text-white'
+              : 'bg-navy text-white'
+          }`}
+        >
+          {badge ?? (figure.kind === 'workflow' ? 'Workflow' : 'Capture')}
+        </span>
+        <span className="leading-snug font-medium text-navy">
+          {figure.caption}
+        </span>
+      </figcaption>
+    </figure>
+  );
+}
+
 export default function UserManual({ userRole }: { userRole?: string | null }) {
   const fullAccess = canViewFullManual(userRole);
   const visibleProfiles = allowedManualProfiles(userRole);
@@ -82,6 +138,16 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
   const [selectedProfile, setSelectedProfile] =
     useState<ManualProfileKey>(defaultProfile);
   const [chapter, setChapter] = useState<ManualChapter>('profile');
+  const [lightbox, setLightbox] = useState<ManualFigure | null>(null);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightbox(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightbox]);
 
   const effectiveProfile = visibleProfiles.includes(selectedProfile)
     ? selectedProfile
@@ -90,52 +156,98 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
 
   return (
     <section className="space-y-5">
-      {/* Official Institutional Header */}
-      <div className="rounded-2xl bg-navy text-white px-5 py-6 md:px-8 flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 max-w-2xl">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-200 mb-1.5">
-            <BookOpen size={15} aria-hidden="true" />
-            Documentation officielle · e-Reporting DPA · ONSSA
+      {/* Official Institutional Header + PDF & PPTX Downloads */}
+      <div className="rounded-2xl bg-navy text-white px-5 py-6 md:px-8 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 max-w-2xl">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-200 mb-1.5">
+              <BookOpen size={15} aria-hidden="true" />
+              Documentation officielle illustrée · VETRA | e-Reporting DPA · ONSSA
+            </div>
+            <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
+              {fullAccess
+                ? 'Manuel complet d’utilisation illustré (4 Volets)'
+                : `Manuel d’utilisation illustré — ${activeGuide.title}`}
+            </h2>
+            <p className="mt-1.5 text-sm md:text-base text-blue-100">
+              {fullAccess
+                ? 'Guides opérationnels illustrés pour tous les profils (captures d’écran HD + schémas de workflow officiels), gouvernance RBAC et Reporting officiel Power BI — téléchargeables en PDF et PowerPoint (PPTX).'
+                : 'Guide opérationnel illustré dédié à votre profil (captures d’écran HD + schémas de workflow officiels) et guide complet du Reporting Power BI — téléchargeables en PDF et PowerPoint (PPTX).'}
+            </p>
           </div>
-          <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
-            {fullAccess
-              ? 'Manuel d’utilisation complet par profil'
-              : `Manuel d’utilisation — ${activeGuide.title}`}
-          </h2>
-          <p className="mt-1.5 text-sm md:text-base text-blue-100">
-            {fullAccess
-              ? 'Procédures opérationnelles détaillées de tous les profils, circuit de validation complet et guide d’exploitation du Reporting officiel Power BI.'
-              : 'Procédures opérationnelles dédiées à votre profil, circuit de validation et guide d’exploitation du Reporting officiel Power BI.'}
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            {/* Scoped / Active profile PDF & PPTX */}
+            <a
+              href={`/api/manual?profile=${effectiveProfile}&format=pdf`}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal hover:bg-teal/90 text-white px-3.5 py-2.5 text-xs md:text-sm font-semibold transition-colors"
+            >
+              <FileText size={15} aria-hidden="true" />
+              {fullAccess
+                ? `PDF (${activeGuide.voletNumber})`
+                : 'Télécharger PDF illustré'}
+            </a>
+            <a
+              href={`/api/manual?profile=${effectiveProfile}&format=pptx`}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-3.5 py-2.5 text-xs md:text-sm font-semibold transition-colors"
+            >
+              <Presentation size={15} aria-hidden="true" />
+              {fullAccess
+                ? `PPTX (${activeGuide.voletNumber})`
+                : 'Télécharger PowerPoint'}
+            </a>
+
+            {/* Full Manual PDF & PPTX — strictly restricted to Admin & Direction centrale */}
+            {fullAccess && (
+              <>
+                <a
+                  href="/api/manual?profile=all&format=pdf"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 text-white px-3.5 py-2.5 text-xs md:text-sm font-semibold transition-colors"
+                >
+                  <Download size={15} aria-hidden="true" />
+                  Complet PDF (4 volets)
+                </a>
+                <a
+                  href="/api/manual?profile=all&format=pptx"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 text-white px-3.5 py-2.5 text-xs md:text-sm font-semibold transition-colors"
+                >
+                  <Presentation size={15} aria-hidden="true" />
+                  Complet PPTX
+                </a>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 text-white px-3 py-2.5 text-xs md:text-sm font-semibold transition-colors"
+            >
+              <Printer size={15} aria-hidden="true" />
+              Imprimer
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <a
-            href={`/api/manual?profile=${effectiveProfile}`}
-            className="inline-flex items-center gap-2 rounded-xl bg-teal hover:bg-teal/90 text-white px-3.5 py-2.5 text-xs md:text-sm font-semibold transition-colors"
-          >
-            <Download size={15} aria-hidden="true" />
-            {fullAccess
-              ? `PDF (${activeGuide.title})`
-              : 'Télécharger mon manuel (PDF)'}
-          </a>
-          {fullAccess && (
-            <a
-              href="/api/manual?profile=all"
-              className="inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 text-white px-3.5 py-2.5 text-xs md:text-sm font-semibold transition-colors"
-            >
-              <FileSpreadsheet size={15} aria-hidden="true" />
-              Manuel complet (PDF)
-            </a>
-          )}
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 text-white px-3 py-2.5 text-xs md:text-sm font-semibold transition-colors"
-          >
-            <Printer size={15} aria-hidden="true" />
-            Imprimer
-          </button>
+        {/* Institutional Scope Strip */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 pt-2 border-t border-white/15 text-xs">
+          <div className="rounded-xl bg-white/10 px-3 py-2">
+            <span className="block text-teal-200 font-bold">12 DR · 12 Divisions</span>
+            <span className="text-blue-100">Couverture nationale ONSSA</span>
+          </div>
+          <div className="rounded-xl bg-white/10 px-3 py-2">
+            <span className="block text-teal-200 font-bold">76 Services officiels</span>
+            <span className="text-blue-100">71 SV territoriaux + 5 DCSP</span>
+          </div>
+          <div className="rounded-xl bg-white/10 px-3 py-2">
+            <span className="block text-teal-200 font-bold">Workflows & Captures HD</span>
+            <span className="text-blue-100">Cliquez sur une image pour zoomer</span>
+          </div>
+          <div className="rounded-xl bg-white/10 px-3 py-2">
+            <span className="block text-teal-200 font-bold">Éditions PDF & PPTX</span>
+            <span className="text-blue-100">
+              {fullAccess ? 'Accès complet (4 volets)' : `Dédié : ${activeGuide.title}`}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -148,14 +260,16 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
           [
             [
               'profile',
-              fullAccess ? 'Guides par profil (4)' : `Mon guide (${activeGuide.title})`,
+              fullAccess
+                ? 'Guides illustrés par profil (4 volets)'
+                : `Mon guide illustré (${activeGuide.title})`,
               ClipboardList,
             ],
             [
               'workflow',
               fullAccess
-                ? 'Workflow complet & Matrice des droits'
-                : 'Workflow & mes droits',
+                ? 'Workflows visuels & Matrice des droits'
+                : 'Workflow visuel & mes droits',
               GitBranch,
             ],
             ['reporting', 'Guide Reporting officiel (Power BI)', BarChart3],
@@ -181,10 +295,10 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
         })}
       </nav>
 
-      {/* CHAPTER 1: DETAILED GUIDE BY PROFILE */}
+      {/* CHAPTER 1: ILLUSTRATED GUIDE BY PROFILE */}
       {chapter === 'profile' && (
         <div className="space-y-5">
-          {/* Profile Selector Cards — visible ONLY for Admin & Direction centrale */}
+          {/* Profile Selector Cards — strictly visible ONLY for Admin & Direction centrale */}
           {fullAccess && (
             <div
               className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 print:hidden"
@@ -196,6 +310,7 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
               ).map(({ key, label, sublabel, Icon }) => {
                 const isSelected = effectiveProfile === key;
                 const isOwnProfile = defaultProfile === key;
+                const g = PROFILE_GUIDES[key];
                 return (
                   <button
                     key={key}
@@ -219,6 +334,13 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                       <Icon size={18} aria-hidden="true" />
                     </span>
                     <span className="min-w-0">
+                      <span
+                        className={`block text-[10px] font-bold uppercase tracking-wide ${
+                          isSelected ? 'text-teal-200' : 'text-teal'
+                        }`}
+                      >
+                        {g.voletNumber}
+                      </span>
                       <span className="block text-sm font-bold leading-snug">
                         {label}
                       </span>
@@ -245,12 +367,12 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
             </div>
           )}
 
-          {/* Active Profile Overview Banner */}
-          <article className="panel space-y-4">
+          {/* Active Profile Illustrated Article */}
+          <article className="panel space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wide text-teal">
-                  Profil · {activeGuide.rolesLabel}
+                  {activeGuide.voletNumber} · {activeGuide.rolesLabel}
                 </p>
                 <h3 className="text-xl font-bold text-navy mt-0.5">
                   {activeGuide.title}
@@ -261,7 +383,7 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
               </div>
               <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 max-w-sm">
                 <span className="block font-bold text-navy mb-0.5">
-                  Périmètre d’accès
+                  Périmètre d’accès officiel
                 </span>
                 {activeGuide.scopeSummary}
               </div>
@@ -289,16 +411,29 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
               </div>
             </div>
 
-            {/* Step-by-Step Operational Guide */}
-            <div className="space-y-3 pt-1">
-              <h4 className="text-base font-bold text-navy">
-                Procédures opérationnelles pas à pas
+            {/* Dedicated Visual Workflow Diagram for the Active Profile */}
+            <div className="space-y-2">
+              <h4 className="text-base font-bold text-navy flex items-center gap-2">
+                <GitBranch size={17} className="text-teal" aria-hidden="true" />
+                Schéma de workflow clé — {activeGuide.title}
               </h4>
-              <div className="space-y-3">
+              <FigureCard
+                figure={activeGuide.workflowDiagram}
+                badge="Workflow clé"
+                onZoom={setLightbox}
+              />
+            </div>
+
+            {/* Step-by-Step Illustrated Procedures */}
+            <div className="space-y-4 pt-1">
+              <h4 className="text-base font-bold text-navy">
+                Procédures opérationnelles pas à pas (illustrées)
+              </h4>
+              <div className="space-y-4">
                 {activeGuide.steps.map((step) => (
                   <div
                     key={step.number}
-                    className="rounded-xl border border-slate-200 bg-white p-4 space-y-2"
+                    className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <div className="flex items-center gap-2.5">
@@ -320,7 +455,43 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                         </li>
                       ))}
                     </ul>
+                    {step.figures && step.figures.length > 0 && (
+                      <div
+                        className={`pt-1 grid gap-3 ${
+                          step.figures.length > 1
+                            ? 'grid-cols-1 lg:grid-cols-2'
+                            : 'grid-cols-1'
+                        }`}
+                      >
+                        {step.figures.map((f) => (
+                          <FigureCard
+                            key={f.filename}
+                            figure={f}
+                            badge={`Étape ${step.number}`}
+                            onZoom={setLightbox}
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Authentication & Password Recovery Quick Reference */}
+            <div className="space-y-3 pt-2 border-t border-slate-100">
+              <h4 className="text-base font-bold text-navy flex items-center gap-2">
+                <Lock size={16} className="text-teal" aria-hidden="true" />
+                Accès sécurisé & Réinitialisation du mot de passe
+              </h4>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {AUTH_FIGURES.map((af) => (
+                  <FigureCard
+                    key={af.filename}
+                    figure={af}
+                    badge="Accès"
+                    onZoom={setLightbox}
+                  />
                 ))}
               </div>
             </div>
@@ -343,10 +514,10 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
         </div>
       )}
 
-      {/* CHAPTER 2: COMPLETE WORKFLOW & PERMISSIONS MATRIX */}
+      {/* CHAPTER 2: VISUAL WORKFLOWS & ROLE-SCOPED PERMISSIONS MATRIX */}
       {chapter === 'workflow' && (
         <div className="space-y-5">
-          {/* Visual Flow Strip */}
+          {/* Workflow Visual Diagrams */}
           <article className="panel space-y-4">
             <div>
               <h3 className="text-lg font-bold text-navy flex items-center gap-2">
@@ -354,12 +525,27 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                 Cycle de vie complet d’un rapport mensuel
               </h3>
               <p className="text-sm text-slate-600 mt-0.5">
-                Du démarrage de la saisie par le Chef de service jusqu’à la
-                validation définitive alimentant le Reporting officiel Power BI.
+                Du démarrage de la saisie par le Chef de service / Directeur DCSP
+                jusqu’à la validation définitive alimentant le Reporting officiel
+                Power BI, y compris la boucle tracée de révocation DV / DC.
               </p>
             </div>
 
-            {/* Linear Main Path + Revocation Branch */}
+            <FigureCard
+              figure={WORKFLOW_DIAGRAMS.cycleVie}
+              badge="Workflow 1"
+              onZoom={setLightbox}
+            />
+
+            {fullAccess && (
+              <FigureCard
+                figure={WORKFLOW_DIAGRAMS.gouvernance}
+                badge="Workflow 2"
+                onZoom={setLightbox}
+              />
+            )}
+
+            {/* Linear Quick Summary Strip */}
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
               <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
                 <span className="px-2.5 py-1.5 rounded-lg border bg-slate-100 text-slate-700 border-slate-300">
@@ -375,7 +561,7 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                 </span>
                 <ArrowRight size={14} className="text-slate-400" aria-hidden="true" />
                 <span className="px-2.5 py-1.5 rounded-lg border bg-emerald-50 text-emerald-800 border-emerald-300">
-                  4. VALIDE (officiel + BI)
+                  4. VALIDE (officiel + Power BI)
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600 pt-2 border-t border-slate-200/80">
@@ -434,7 +620,7 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
             </div>
           </article>
 
-          {/* Permissions Matrix — Full for Admin/Direction centrale, Scoped for Regional & Service */}
+          {/* Permissions Matrix — Full for Admin/Direction centrale, strictly scoped for Regional & Service */}
           <article className="panel space-y-3">
             <div>
               <h3 className="text-lg font-bold text-navy">
@@ -444,7 +630,7 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
               </h3>
               <p className="text-xs text-slate-600 mt-0.5">
                 {fullAccess
-                  ? 'Synthèse des accès et actions autorisées pour l’ensemble des rôles de la plateforme.'
+                  ? 'Synthèse des accès et actions autorisées pour l’ensemble des 6 rôles de la plateforme.'
                   : 'Synthèse des accès et actions autorisées pour votre profil.'}
               </p>
             </div>
@@ -502,31 +688,38 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
         </div>
       )}
 
-      {/* CHAPTER 3: DETAILED OFFICIAL REPORTING (POWER BI) GUIDE */}
+      {/* CHAPTER 3: ILLUSTRATED OFFICIAL REPORTING (POWER BI) GUIDE */}
       {chapter === 'reporting' && (
         <div className="space-y-5">
-          <article className="panel space-y-3 border-l-4 border-l-teal">
-            <h3 className="text-lg font-bold text-navy flex items-center gap-2">
-              <SlidersHorizontal
-                size={18}
-                className="text-teal"
-                aria-hidden="true"
-              />
-              Maîtriser le module Reporting officiel (Power BI)
-            </h3>
-            <p className="text-sm text-slate-700 leading-relaxed">
-              Le module <strong>Reporting officiel</strong> consolide
-              exclusivement les rapports au statut <strong>VALIDE</strong> dans
-              votre périmètre autorisé (Service vétérinaire, Direction régionale
-              ou National). Il combine un tableau de bord exécutif DPA, un
-              studio d’analyse multi-paramètres Power BI, un suivi opérationnel
-              des transmissions et des exports Excel / PDF prêts pour diffusion
-              institutionnelle.
-            </p>
+          <article className="panel space-y-4 border-l-4 border-l-teal">
+            <div>
+              <h3 className="text-lg font-bold text-navy flex items-center gap-2">
+                <SlidersHorizontal
+                  size={18}
+                  className="text-teal"
+                  aria-hidden="true"
+                />
+                Maîtriser le module Reporting officiel (Power BI)
+              </h3>
+              <p className="text-sm text-slate-700 leading-relaxed mt-1">
+                Le module <strong>Reporting officiel</strong> consolide
+                exclusivement les rapports au statut <strong>VALIDE</strong> dans
+                votre périmètre autorisé (Service vétérinaire, Direction régionale
+                ou National). Il associe un tableau de bord exécutif DPA, un
+                studio d’analyse multi-paramètres Power BI (1 à 8 paramètres,
+                comparaisons sur la période, sur l’année ou entre années, mode
+                Ensemble ou Séparément) et des exports synchronisés Excel / PDF.
+              </p>
+            </div>
+            <FigureCard
+              figure={WORKFLOW_DIAGRAMS.reportingPowerBi}
+              badge="Workflow BI"
+              onZoom={setLightbox}
+            />
           </article>
 
           {REPORTING_MANUAL_SECTIONS.map((section) => (
-            <article key={section.id} className="panel space-y-3.5">
+            <article key={section.id} className="panel space-y-4">
               <div className="border-b border-slate-100 pb-3">
                 <h4 className="text-base font-bold text-navy">
                   {section.title}
@@ -550,8 +743,63 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                   </div>
                 ))}
               </div>
+              {section.figures && section.figures.length > 0 && (
+                <div className="space-y-3 pt-1">
+                  {section.figures.map((f) => (
+                    <FigureCard
+                      key={f.filename}
+                      figure={f}
+                      badge={
+                        f.kind === 'workflow'
+                          ? 'Guide visuel BI'
+                          : 'Capture Reporting'
+                      }
+                      onZoom={setLightbox}
+                    />
+                  ))}
+                </div>
+              )}
             </article>
           ))}
+        </div>
+      )}
+
+      {/* HD Lightbox Modal for Zooming Workflow Diagrams & Screenshots */}
+      {lightbox && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightbox.caption}
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 print:hidden"
+          onClick={() => setLightbox(null)}
+        >
+          <div
+            className="relative max-w-6xl w-full max-h-[92vh] bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 px-4 py-3 bg-navy text-white">
+              <p className="text-xs md:text-sm font-semibold truncate">
+                {lightbox.caption}
+              </p>
+              <button
+                type="button"
+                onClick={() => setLightbox(null)}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1.5 text-xs font-semibold shrink-0"
+                aria-label="Fermer l’aperçu"
+              >
+                <X size={14} aria-hidden="true" />
+                Fermer
+              </button>
+            </div>
+            <div className="overflow-auto p-3 bg-slate-100 flex-1 flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={lightbox.src}
+                alt={lightbox.caption}
+                className="max-w-full max-h-[78vh] w-auto h-auto rounded-lg shadow-sm bg-white"
+              />
+            </div>
+          </div>
         </div>
       )}
     </section>
