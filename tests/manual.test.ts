@@ -17,8 +17,8 @@ import {
   WORKFLOW_STAGES,
 } from '../src/lib/user-manual-content';
 
-describe('Manuel d’utilisation illustré par profil (Web, PDF & PPTX)', () => {
-  it('couvre les 4 profils officiels, les workflows illustrés et le reporting Power BI sans mention de Qlik', () => {
+describe('Manuel d’utilisation illustré e-Reporting par profil (Web, PDF & PPTX)', () => {
+  it('couvre les 4 volets, aligne DIRECTEUR_DCSP sur DIRECTEUR_REGIONAL (droit de regard) et exclut Qlik / VETRA', () => {
     expect(Object.keys(PROFILE_GUIDES)).toEqual([
       'admin',
       'central',
@@ -26,15 +26,31 @@ describe('Manuel d’utilisation illustré par profil (Web, PDF & PPTX)', () => 
       'service',
     ]);
     expect(WORKFLOW_STAGES.length).toBe(6);
-    expect(PERMISSION_MATRIX.length).toBeGreaterThanOrEqual(9);
+    expect(PERMISSION_MATRIX.length).toBeGreaterThanOrEqual(10);
     expect(REPORTING_MANUAL_SECTIONS.length).toBe(4);
 
+    // Vérifie explicitement la gouvernance des 6 rôles dont DIRECTEUR_DCSP === DIRECTEUR_REGIONAL
     expect(mapUserRoleToManualProfile('ADMIN_NATIONAL')).toBe('admin');
     expect(mapUserRoleToManualProfile('DIRECTION_CENTRALE')).toBe('central');
     expect(mapUserRoleToManualProfile('DIRECTEUR_REGIONAL')).toBe('regional');
+    expect(mapUserRoleToManualProfile('DIRECTEUR_DCSP')).toBe('regional');
     expect(mapUserRoleToManualProfile('CHEF_DIVISION')).toBe('regional');
     expect(mapUserRoleToManualProfile('CHEF_SERVICE')).toBe('service');
-    expect(mapUserRoleToManualProfile('DIRECTEUR_DCSP')).toBe('service');
+
+    // Vérifie dans la matrice des droits que DIRECTEUR_DCSP ne valide pas et ne saisit pas
+    const validationRow = PERMISSION_MATRIX.find((r) =>
+      r.capability.includes('Validation officielle'),
+    );
+    expect(validationRow?.regional.toLowerCase()).toContain('non');
+    expect(validationRow?.dcspDirector.toLowerCase()).toContain('non');
+    expect(validationRow?.division.toLowerCase()).toContain('oui');
+
+    const saisieRow = PERMISSION_MATRIX.find((r) =>
+      r.capability.includes('Saisie mensuelle'),
+    );
+    expect(saisieRow?.regional.toLowerCase()).toContain('lecture seule');
+    expect(saisieRow?.dcspDirector.toLowerCase()).toContain('lecture seule');
+    expect(saisieRow?.service.toLowerCase()).toContain('saisie complète');
 
     const serialized = JSON.stringify({
       PROFILE_GUIDES,
@@ -45,9 +61,11 @@ describe('Manuel d’utilisation illustré par profil (Web, PDF & PPTX)', () => 
       AUTH_FIGURES,
     }).toLowerCase();
     expect(serialized).not.toContain('qlik');
+    expect(serialized).not.toContain('vetra');
+    expect(serialized).not.toContain('veille & analyse ia');
   });
 
-  it('vérifie que tous les schémas de workflow et captures HD référencés existent dans public/tutoriel/images/', () => {
+  it('vérifie que les 27 schémas de workflow et captures live e-Reporting existent dans public/tutoriel/images/', () => {
     const imgDir = path.join(process.cwd(), 'public', 'tutoriel', 'images');
     const allFigures = [
       ...Object.values(WORKFLOW_DIAGRAMS),
@@ -59,10 +77,11 @@ describe('Manuel d’utilisation illustré par profil (Web, PDF & PPTX)', () => 
       ...REPORTING_MANUAL_SECTIONS.flatMap((s) => s.figures ?? []),
     ];
 
-    expect(allFigures.length).toBeGreaterThanOrEqual(20);
-    for (const f of allFigures) {
-      const fullPath = path.join(imgDir, f.filename);
-      expect(fs.existsSync(fullPath), `Missing image ${f.filename}`).toBe(true);
+    const uniqueFiles = new Set(allFigures.map((f) => f.filename));
+    expect(uniqueFiles.size).toBeGreaterThanOrEqual(27);
+    for (const filename of uniqueFiles) {
+      const fullPath = path.join(imgDir, filename);
+      expect(fs.existsSync(fullPath), `Missing image ${filename}`).toBe(true);
       expect(fs.statSync(fullPath).size).toBeGreaterThan(20_000);
     }
   });
@@ -71,9 +90,9 @@ describe('Manuel d’utilisation illustré par profil (Web, PDF & PPTX)', () => 
     expect(canViewFullManual('ADMIN_NATIONAL')).toBe(true);
     expect(canViewFullManual('DIRECTION_CENTRALE')).toBe(true);
     expect(canViewFullManual('DIRECTEUR_REGIONAL')).toBe(false);
+    expect(canViewFullManual('DIRECTEUR_DCSP')).toBe(false);
     expect(canViewFullManual('CHEF_DIVISION')).toBe(false);
     expect(canViewFullManual('CHEF_SERVICE')).toBe(false);
-    expect(canViewFullManual('DIRECTEUR_DCSP')).toBe(false);
 
     expect(allowedManualProfiles('ADMIN_NATIONAL')).toEqual([
       'admin',
@@ -88,11 +107,11 @@ describe('Manuel d’utilisation illustré par profil (Web, PDF & PPTX)', () => 
       'service',
     ]);
     expect(allowedManualProfiles('DIRECTEUR_REGIONAL')).toEqual(['regional']);
+    expect(allowedManualProfiles('DIRECTEUR_DCSP')).toEqual(['regional']);
     expect(allowedManualProfiles('CHEF_DIVISION')).toEqual(['regional']);
     expect(allowedManualProfiles('CHEF_SERVICE')).toEqual(['service']);
-    expect(allowedManualProfiles('DIRECTEUR_DCSP')).toEqual(['service']);
 
-    // Garde serveur : même en forçant ?profile=all ou ?profile=admin, un profil régional/service reste strictement borné
+    // Garde serveur : même en forçant ?profile=all ou ?profile=admin, un profil régional/DCSP/service reste strictement borné
     expect(resolveAuthorizedManualScope('ADMIN_NATIONAL', 'all')).toBe('all');
     expect(resolveAuthorizedManualScope('DIRECTION_CENTRALE', 'service')).toBe(
       'service',
@@ -100,44 +119,52 @@ describe('Manuel d’utilisation illustré par profil (Web, PDF & PPTX)', () => 
     expect(resolveAuthorizedManualScope('DIRECTEUR_REGIONAL', 'all')).toBe(
       'regional',
     );
+    expect(resolveAuthorizedManualScope('DIRECTEUR_DCSP', 'all')).toBe(
+      'regional',
+    );
+    expect(resolveAuthorizedManualScope('DIRECTEUR_DCSP', 'central')).toBe(
+      'regional',
+    );
     expect(resolveAuthorizedManualScope('CHEF_DIVISION', 'admin')).toBe(
       'regional',
     );
     expect(resolveAuthorizedManualScope('CHEF_SERVICE', 'all')).toBe('service');
-    expect(resolveAuthorizedManualScope('DIRECTEUR_DCSP', 'central')).toBe(
-      'service',
-    );
   });
 
-  it('génère le manuel PDF illustré complet ainsi que les PDF illustrés filtrés par profil', async () => {
+  it('génère le manuel PDF illustré e-Reporting complet ainsi que les PDF filtrés par profil', async () => {
     const fullRes = await buildUserManualPdf('all');
+    expect(fullRes.headers.get('content-disposition')).toContain(
+      'Manuel_Utilisation_e-Reporting_ONSSA_complet.pdf',
+    );
     const fullBuf = await fullRes.arrayBuffer();
     const fullPdf = await PDFDocument.load(fullBuf);
-    expect(fullBuf.byteLength).toBeGreaterThan(1_000_000);
-    expect(fullPdf.getPageCount()).toBeGreaterThanOrEqual(15);
+    expect(fullBuf.byteLength).toBeGreaterThan(500_000);
+    expect(fullPdf.getPageCount()).toBeGreaterThanOrEqual(18);
 
     const regionalRes = await buildUserManualPdf('regional');
     const regionalBuf = await regionalRes.arrayBuffer();
     const regionalPdf = await PDFDocument.load(regionalBuf);
-    expect(regionalBuf.byteLength).toBeGreaterThan(500_000);
-    expect(regionalPdf.getPageCount()).toBeGreaterThanOrEqual(8);
+    expect(regionalBuf.byteLength).toBeGreaterThan(250_000);
+    expect(regionalPdf.getPageCount()).toBeGreaterThanOrEqual(9);
     expect(fullPdf.getPageCount()).toBeGreaterThan(regionalPdf.getPageCount());
 
     const serviceRes = await buildUserManualPdf('service');
     const serviceBuf = await serviceRes.arrayBuffer();
     const servicePdf = await PDFDocument.load(serviceBuf);
-    expect(serviceBuf.byteLength).toBeGreaterThan(500_000);
-    expect(servicePdf.getPageCount()).toBeGreaterThanOrEqual(8);
+    expect(serviceBuf.byteLength).toBeGreaterThan(250_000);
+    expect(servicePdf.getPageCount()).toBeGreaterThanOrEqual(9);
     expect(fullPdf.getPageCount()).toBeGreaterThan(servicePdf.getPageCount());
-  }, 20_000);
+  }, 25_000);
 
-  it('génère les présentations PowerPoint (.pptx) illustrées complète et filtrées par profil', async () => {
+  it('génère les présentations PowerPoint (.pptx) illustrées e-Reporting complète et filtrées par profil', async () => {
     const fullRes = await buildUserManualPptx('all');
     expect(fullRes.headers.get('content-type')).toContain(
       'officedocument.presentationml.presentation',
     );
+    expect(fullRes.headers.get('content-disposition')).toContain(
+      'Presentation_e-Reporting_ONSSA_complet.pptx',
+    );
     const fullBytes = new Uint8Array(await fullRes.arrayBuffer());
-    // Valid OOXML ZIP header "PK"
     expect(fullBytes[0]).toBe(0x50);
     expect(fullBytes[1]).toBe(0x4b);
     expect(fullBytes.byteLength).toBeGreaterThan(1_500_000);
@@ -155,5 +182,5 @@ describe('Manuel d’utilisation illustré par profil (Web, PDF & PPTX)', () => 
     expect(serviceBytes[1]).toBe(0x4b);
     expect(serviceBytes.byteLength).toBeGreaterThan(500_000);
     expect(fullBytes.byteLength).toBeGreaterThan(serviceBytes.byteLength);
-  }, 20_000);
+  }, 25_000);
 });

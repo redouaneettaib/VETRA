@@ -94,32 +94,43 @@ class CdpClient {
     })()`);
   }
 
-  async scrollToElementContaining(
-    selector: string,
-    text: string,
-    offsetY = -20,
-  ): Promise<boolean> {
-    return this.evalJs<boolean>(`(() => {
+  async scrollToHeading(text: string): Promise<{ found: boolean; top: number; scrollY: number }> {
+    return this.evalJs<{ found: boolean; top: number; scrollY: number }>(`(() => {
       const wanted = ${JSON.stringify(text)}.toLowerCase();
-      const els = Array.from(document.querySelectorAll(${JSON.stringify(selector)}));
-      const found = els.find((el) =>
-        (el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase().includes(wanted)
-      );
-      if (!found) return false;
-      const top = found.getBoundingClientRect().top + window.scrollY + (${offsetY});
-      window.scrollTo(0, Math.max(0, top));
-      return true;
+      const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4'));
+      const found = headings.find((el) => {
+        const t = (el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+        return t.includes(wanted);
+      });
+      if (!found) return { found: false, top: -1, scrollY: window.scrollY };
+      const card = found.closest('article, .panel, [class*="rounded-2xl"]');
+      const target = card && card.getBoundingClientRect().height < 2200 ? card : found;
+      const absY = target.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo({ top: Math.max(0, absY - 14), behavior: 'instant' });
+      const rect = found.getBoundingClientRect();
+      return { found: true, top: Math.round(rect.top), scrollY: Math.round(window.scrollY) };
+    })()`);
+  }
+
+  async scrollTop() {
+    await this.evalJs(`(() => {
+      window.scrollTo(0, 0);
+      document.querySelectorAll('main, [class*="overflow-y"]').forEach((el) => {
+        el.scrollTop = 0;
+      });
     })()`);
   }
 
   async screenshot(filename: string) {
-    // Hide Next.js dev indicator badge if present so screenshots stay clean & institutional
     await this.evalJs(`(() => {
-      document.querySelectorAll('nextjs-portal, [data-nextjs-toast], #__next-build-watcher').forEach((el) => {
-        el.style.display = 'none';
-      });
+      if (!document.getElementById('__manual_capture_clean')) {
+        const style = document.createElement('style');
+        style.id = '__manual_capture_clean';
+        style.textContent = 'nextjs-portal, [data-nextjs-toast], #__next-build-watcher { display: none !important; visibility: hidden !important; }';
+        document.head.appendChild(style);
+      }
     })()`);
-    await sleep(300);
+    await sleep(320);
     const res = await this.send('Page.captureScreenshot', {
       format: 'png',
       fromSurface: true,
@@ -145,9 +156,9 @@ class CdpClient {
       15000,
       `logged in as ${email}`,
     );
-    await sleep(900);
-    await this.evalJs('window.scrollTo(0, 0)');
-    await sleep(400);
+    await sleep(950);
+    await this.scrollTop();
+    await sleep(300);
   }
 
   close() {
@@ -187,10 +198,13 @@ async function startChrome(): Promise<ChildProcess> {
 }
 
 async function main() {
-  // Remove old VETRA numbered screenshots before writing fresh e-Reporting captures
-  for (const f of fs.readdirSync(OUT_DIR)) {
-    if (/^\d{2}_.*\.png$/.test(f)) {
-      fs.unlinkSync(path.join(OUT_DIR, f));
+  const studioOnly = process.argv.includes('--studio-only');
+  if (!studioOnly) {
+    // Remove ALL old numbered screenshots before writing fresh e-Reporting captures
+    for (const f of fs.readdirSync(OUT_DIR)) {
+      if (/^\d{2}_.*\.png$/.test(f)) {
+        fs.unlinkSync(path.join(OUT_DIR, f));
+      }
     }
   }
 
@@ -212,150 +226,139 @@ async function main() {
       mobile: false,
     });
 
-    // -----------------------------------------------------------------------
-    // 1. CONNEXION & MOT DE PASSE OUBLIÉ (CURRENT e-Reporting LOGIN)
-    // -----------------------------------------------------------------------
-    await cdp.send('Page.navigate', { url: BASE_URL });
-    await cdp.waitFor(
-      `document.body && document.body.innerText.includes('Connexion à e-Reporting')`,
-      15000,
-      'login screen',
-    );
-    await sleep(900);
-    await cdp.screenshot('01_connexion.png');
+    if (!studioOnly) {
+      // 1. CONNEXION & MOT DE PASSE OUBLIÉ
+      await cdp.send('Page.navigate', { url: BASE_URL });
+      await cdp.waitFor(
+        `document.body && document.body.innerText.includes('Connexion à e-Reporting')`,
+        15000,
+        'login screen',
+      );
+      await sleep(800);
+      await cdp.screenshot('01_connexion.png');
 
-    await cdp.clickButtonContaining('Mot de passe oublié');
-    await sleep(600);
-    await cdp.screenshot('02_mot_de_passe_oublie.png');
+      await cdp.clickButtonContaining('Mot de passe oublié');
+      await sleep(600);
+      await cdp.screenshot('02_mot_de_passe_oublie.png');
 
-    // -----------------------------------------------------------------------
-    // 2. ADMINISTRATEUR NATIONAL (5 ADMIN TABS)
-    // -----------------------------------------------------------------------
-    await cdp.login('admin@vetra.local');
-    await cdp.waitFor(
-      `document.body.innerText.includes('Organisation nationale')`,
-      12000,
-      'admin org',
-    );
-    await sleep(600);
-    await cdp.screenshot('03_admin_organisation.png');
+      // 2. ADMINISTRATEUR NATIONAL (5 ADMIN TABS)
+      await cdp.login('admin@vetra.local');
+      await cdp.waitFor(
+        `document.body.innerText.includes('Organisation nationale')`,
+        12000,
+        'admin org',
+      );
+      await sleep(600);
+      await cdp.screenshot('03_admin_organisation.png');
 
-    await cdp.clickButtonContaining('Services', true);
-    await sleep(700);
-    await cdp.screenshot('04_admin_services.png');
+      await cdp.clickButtonContaining('Services', true);
+      await sleep(650);
+      await cdp.screenshot('04_admin_services.png');
 
-    await cdp.clickButtonContaining('Comptes utilisateurs');
-    await sleep(700);
-    await cdp.screenshot('05_admin_comptes.png');
+      await cdp.clickButtonContaining('Comptes utilisateurs');
+      await sleep(650);
+      await cdp.screenshot('05_admin_comptes.png');
 
-    await cdp.clickButtonContaining('Habilitations', true);
-    await sleep(700);
-    await cdp.screenshot('06_admin_habilitations.png');
+      await cdp.clickButtonContaining('Habilitations', true);
+      await sleep(650);
+      await cdp.screenshot('06_admin_habilitations.png');
 
-    await cdp.clickButtonContaining('Messagerie', true);
-    await sleep(700);
-    await cdp.screenshot('07_admin_messagerie.png');
+      await cdp.clickButtonContaining('Messagerie', true);
+      await sleep(650);
+      await cdp.screenshot('07_admin_messagerie.png');
+    } else {
+      await cdp.send('Page.navigate', { url: BASE_URL });
+      await sleep(500);
+    }
 
-    // -----------------------------------------------------------------------
-    // 3. DIRECTION CENTRALE — DASHBOARD, MAP, RAPPORTS, POWER BI REPORTING
-    // -----------------------------------------------------------------------
+    // 3. DIRECTION CENTRALE — DASHBOARD, CARTE, RAPPORTS & REPORTING POWER BI
     await cdp.login('direction@vetra.local');
     await cdp.waitFor(
       `document.body.innerText.includes('Services attendus')`,
       12000,
       'central dashboard',
     );
-    // Select Août 2026 (rich 100% validated dataset) for crisp national charts
     await cdp.clickButtonContaining('Aoû', true);
     await sleep(900);
-    await cdp.evalJs('window.scrollTo(0, 0)');
-    await sleep(300);
-    await cdp.screenshot('08_central_dashboard.png');
+    if (!studioOnly) {
+      await cdp.scrollTop();
+      await sleep(300);
+      await cdp.screenshot('08_central_dashboard.png');
+    }
 
-    await cdp.scrollToElementContaining('h2, h3, div', 'Progression de la saisie par région', -18);
+    const mapScroll = await cdp.scrollToHeading('Progression de la saisie par région');
+    console.log('Map scroll:', mapScroll);
     await sleep(600);
     await cdp.screenshot('09_central_carte.png');
 
-    await cdp.evalJs('window.scrollTo(0, 0)');
-    await cdp.clickButtonContaining('Rapports et validation');
-    await cdp.waitFor(
-      `document.body.innerText.includes('Total consolidé') || document.body.innerText.includes('Complétude')`,
-      12000,
-      'central rapports',
-    );
-    await sleep(800);
-    await cdp.screenshot('10_central_rapports.png');
+    if (!studioOnly) {
+      await cdp.scrollTop();
+      await cdp.clickButtonContaining('Rapports et validation');
+      await cdp.waitFor(
+        `document.body.innerText.includes('Total consolidé') || document.body.innerText.includes('Complétude')`,
+        12000,
+        'central rapports',
+      );
+      await sleep(800);
+      await cdp.screenshot('10_central_rapports.png');
+    }
 
-    // REPORTING OFFICIEL (NEW POWER BI MODULE!)
+    // REPORTING OFFICIEL (POWER BI)
+    await cdp.scrollTop();
     await cdp.clickButtonContaining('Reporting officiel');
     await cdp.waitFor(
-      `document.body.innerText.includes('Tableau de bord BI') && document.body.innerText.includes('Indicateurs DPA')`,
+      `document.body.innerText.includes('Tableau de bord BI') && document.body.innerText.includes('Studio d’analyse multi-paramètres')`,
       15000,
-      'reporting bi loaded',
-    );
-    // Switch Rapport to Annuel so 2025/2026 full KPI & trends shine
-    await cdp.evalJs(`(() => {
-      const selects = Array.from(document.querySelectorAll('select'));
-      const modeSel = selects.find((s) => Array.from(s.options).some((o) => o.value === 'annual'));
-      if (modeSel) {
-        modeSel.value = 'annual';
-        modeSel.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    })()`);
-    await sleep(1200);
-    await cdp.evalJs('window.scrollTo(0, 0)');
-    await sleep(400);
-    await cdp.screenshot('11_reporting_bi_kpi.png');
-
-    // Scroll to the NEW Studio d'analyse multi-paramètres (Power BI) and select a rich preset!
-    await cdp.scrollToElementContaining(
-      'h3, h4, section, div',
-      'Studio d’analyse multi-paramètres',
-      -12,
+      'reporting bi & studio loaded',
     );
     await sleep(900);
-    // Click "Entre années" to showcase multi-year comparison right in the screenshot
+    if (!studioOnly) {
+      await cdp.scrollTop();
+      await sleep(350);
+      await cdp.screenshot('11_reporting_bi_kpi.png');
+    }
+
+    // Switch Studio to "Entre années" + preset "Abattages viandes rouges (I.A.1)" for rich multi-parameter curves
     await cdp.clickButtonContaining('Entre années');
-    await sleep(1000);
-    await cdp.scrollToElementContaining(
-      'h3, h4, section, div',
-      'Studio d’analyse multi-paramètres',
-      -12,
-    );
+    await sleep(900);
+    await cdp.clickButtonContaining('Abattages viandes rouges');
+    await sleep(1200);
+    const s1 = await cdp.scrollToHeading('Studio d’analyse multi-paramètres');
+    console.log('Studio Ensemble scroll:', s1);
     await sleep(500);
     await cdp.screenshot('12_reporting_studio_bi.png');
 
-    // Also capture "Séparément (Fiches)" view of the Studio!
+    // Switch Studio layout to "Séparément (Fiches)" to display multiple autonomous KPI chart cards
     await cdp.clickButtonContaining('Séparément');
-    await sleep(900);
-    await cdp.scrollToElementContaining(
-      'h3, h4, section, div',
-      'Studio d’analyse multi-paramètres',
-      -12,
-    );
-    await sleep(400);
+    await sleep(1000);
+    const s2 = await cdp.scrollToHeading('Studio d’analyse multi-paramètres');
+    console.log('Studio Fiches scroll:', s2);
+    await sleep(500);
     await cdp.screenshot('13_reporting_studio_fiches.png');
 
-    // Switch to Indicateurs DPA tab
-    await cdp.evalJs('window.scrollTo(0, 0)');
+    if (studioOnly) {
+      console.log('TARGETED MAP + STUDIO BI RECAPTURE COMPLETED!');
+      return;
+    }
+
+    // Tab 2: Indicateurs DPA
+    await cdp.scrollTop();
     await sleep(300);
     await cdp.clickButtonContaining('Indicateurs DPA');
     await sleep(800);
     await cdp.screenshot('14_reporting_dpa.png');
 
-    // Switch to Suivi des transmissions tab
+    // Tab 3: Suivi des transmissions
     await cdp.clickButtonContaining('Suivi des transmissions');
     await sleep(800);
     await cdp.screenshot('15_reporting_suivi.png');
 
-    // Switch to Détail par rubrique tab
+    // Tab 4: Détail par rubrique
     await cdp.clickButtonContaining('Détail par rubrique');
     await sleep(800);
     await cdp.screenshot('16_reporting_rubriques.png');
 
-    // -----------------------------------------------------------------------
-    // 4. DIRECTION RÉGIONALE & CHEF DE DIVISION
-    // -----------------------------------------------------------------------
+    // 4. DIRECTION RÉGIONALE, DIRECTEUR DCSP & CHEF DE DIVISION
     await cdp.login('dr.casa@vetra.local');
     await cdp.waitFor(
       `document.body.innerText.includes('Services attendus')`,
@@ -364,49 +367,57 @@ async function main() {
     );
     await cdp.clickButtonContaining('Aoû', true);
     await sleep(800);
-    await cdp.evalJs('window.scrollTo(0, 0)');
+    await cdp.scrollTop();
     await sleep(300);
     await cdp.screenshot('17_dr_dashboard.png');
+
+    await cdp.login('dir.dcsp.casa@vetra.local');
+    await cdp.waitFor(
+      `document.body.innerText.includes('Directeur DCSP')`,
+      12000,
+      'dcsp director dashboard',
+    );
+    await cdp.clickButtonContaining('Aoû', true);
+    await sleep(800);
+    await cdp.scrollTop();
+    await sleep(300);
+    await cdp.screenshot('22_dcsp_directeur_dashboard.png');
 
     await cdp.login('division.casa@vetra.local');
     await cdp.clickButtonContaining('Rapports et validation');
     await sleep(900);
-    await cdp.evalJs('window.scrollTo(0, 0)');
+    await cdp.scrollTop();
     await sleep(300);
     await cdp.screenshot('18_division_validation.png');
 
-    // -----------------------------------------------------------------------
-    // 5. CHEF DE SERVICE (NEW CASCADING SAISIE!) & DIRECTEUR DCSP
-    // -----------------------------------------------------------------------
+    // 5. CHEF DE SERVICE (PROVINCIAL CASCADING SAISIE + SOMMAIRE + FRONTALIER DCSP)
     await cdp.login('chef.casa@vetra.local');
     await cdp.clickButtonContaining('Saisie mensuelle');
     await cdp.waitFor(
-      `document.body.innerText.includes('Marché local') || document.body.innerText.includes('Rubrique active')`,
+      `document.body.innerText.includes('Rubrique active') || document.body.innerText.includes('Marché local')`,
       12000,
       'chef saisie cascade',
     );
     await cdp.clickButtonContaining('Aoû', true);
     await sleep(900);
-    await cdp.evalJs('window.scrollTo(0, 0)');
+    await cdp.scrollTop();
     await sleep(350);
     await cdp.screenshot('19_chef_saisie_cascade.png');
 
-    // Open Sommaire drawer to illustrate full progress overview
     await cdp.clickButtonContaining('Sommaire');
     await sleep(600);
     await cdp.screenshot('20_chef_saisie_sommaire.png');
 
-    // Directeur DCSP (Section IV Importation)
     await cdp.login('dcsp.casa@vetra.local');
     await cdp.clickButtonContaining('Saisie mensuelle');
     await sleep(900);
     await cdp.clickButtonContaining('Aoû', true);
     await sleep(800);
-    await cdp.evalJs('window.scrollTo(0, 0)');
+    await cdp.scrollTop();
     await sleep(350);
     await cdp.screenshot('21_dcsp_saisie.png');
 
-    console.log('ALL 21 LIVE e-Reporting SCREENSHOTS CAPTURED SUCCESSFULLY!');
+    console.log('ALL 22 LIVE e-Reporting SCREENSHOTS CAPTURED SUCCESSFULLY!');
   } finally {
     cdp.close();
     chrome.kill('SIGTERM');

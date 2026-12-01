@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import sharp from 'sharp';
 import { PDFDocument, rgb, type PDFImage, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { attachment } from './pdf-tables';
@@ -49,6 +50,32 @@ const COL = {
   skyText: rgb(0.859, 0.918, 0.996), // #DBEAFE
 };
 
+const jpegBufferCache = new Map<string, Buffer | null>();
+
+async function loadOptimizedJpeg(filename: string): Promise<Buffer | null> {
+  if (jpegBufferCache.has(filename)) return jpegBufferCache.get(filename) ?? null;
+  try {
+    const fullPath = path.join(
+      process.cwd(),
+      'public',
+      'tutoriel',
+      'images',
+      filename,
+    );
+    const bytes = await fs.readFile(fullPath);
+    const jpg = await sharp(bytes)
+      .flatten({ background: '#ffffff' })
+      .resize({ width: 1400, withoutEnlargement: true })
+      .jpeg({ quality: 88, mozjpeg: true })
+      .toBuffer();
+    jpegBufferCache.set(filename, jpg);
+    return jpg;
+  } catch {
+    jpegBufferCache.set(filename, null);
+    return null;
+  }
+}
+
 export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   const generatedOn = new Date().toLocaleDateString('fr-FR', {
     day: '2-digit',
@@ -69,41 +96,29 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   doc.registerFontkit(fontkit);
   doc.setTitle(docTitle);
   doc.setAuthor('ONSSA — Direction des Produits Animaux (DPA)');
-  doc.setSubject('Documentation officielle illustrée e-Reporting DPA / VETRA');
+  doc.setSubject('Documentation officielle illustrée e-Reporting (Reporting DPA — ONSSA)');
 
   const publicFile = (rel: string) =>
     fs.readFile(path.join(process.cwd(), 'public', rel));
 
-  const [font, onssaLogo, vetraLogo] = await Promise.all([
+  const [font, onssaLogo, appLogo] = await Promise.all([
     publicFile('DejaVuSans.ttf').then((b) => doc.embedFont(b, { subset: true })),
     publicFile('ONSSA_officiel.jpg').then((b) => doc.embedJpg(b)),
-    publicFile('VETRA_officiel.jpg')
-      .then((b) => doc.embedJpg(b))
-      .catch(() => publicFile('e-reporting-officiel.jpg').then((b) => doc.embedJpg(b))),
+    publicFile('e-reporting-officiel.jpg').then((b) => doc.embedJpg(b)),
   ]);
 
-  // Cache embedded images so identical figures are embedded only once
+  // Cache embedded images so identical figures are embedded only once per PDF
   const imageCache = new Map<string, PDFImage | null>();
   async function loadFigureImage(filename: string): Promise<PDFImage | null> {
     if (imageCache.has(filename)) return imageCache.get(filename) ?? null;
-    try {
-      const fullPath = path.join(
-        process.cwd(),
-        'public',
-        'tutoriel',
-        'images',
-        filename,
-      );
-      const bytes = await fs.readFile(fullPath);
-      const img = filename.toLowerCase().endsWith('.png')
-        ? await doc.embedPng(bytes)
-        : await doc.embedJpg(bytes);
-      imageCache.set(filename, img);
-      return img;
-    } catch {
+    const jpg = await loadOptimizedJpeg(filename);
+    if (!jpg) {
       imageCache.set(filename, null);
       return null;
     }
+    const img = await doc.embedJpg(jpg);
+    imageCache.set(filename, img);
+    return img;
   }
 
   function wrap(raw: unknown, maxW: number, size: number): string[] {
@@ -152,14 +167,13 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   // =========================================================================
   {
     const cover = doc.addPage([A4_W, A4_H]);
-    // Full Navy background + lower Teal accent band
     cover.drawRectangle({ x: 0, y: 0, width: A4_W, height: A4_H, color: COL.navy });
     cover.drawRectangle({ x: 0, y: 0, width: A4_W, height: 185, color: COL.navyMid });
     cover.drawRectangle({ x: 0, y: 0, width: 14, height: A4_H, color: COL.teal });
     cover.drawRectangle({ x: 0, y: 185, width: A4_W, height: 4, color: COL.teal });
 
-    // Top White Logo Pill (ONSSA + VETRA)
-    const pillW = 246;
+    // Top White Logo Pill (ONSSA + e-Reporting)
+    const pillW = 254;
     const pillH = 66;
     cover.drawRectangle({
       x: M + 8,
@@ -169,7 +183,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
       color: COL.white,
     });
     const onssaFit = onssaLogo.scaleToFit(98, 46);
-    const vetraFit = vetraLogo.scaleToFit(102, 46);
+    const appFit = appLogo.scaleToFit(110, 46);
     cover.drawImage(onssaLogo, {
       x: M + 22,
       y: A4_H - 106 + (pillH - onssaFit.height) / 2,
@@ -182,11 +196,11 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
       thickness: 1,
       color: COL.border,
     });
-    cover.drawImage(vetraLogo, {
+    cover.drawImage(appLogo, {
       x: M + 144,
-      y: A4_H - 106 + (pillH - vetraFit.height) / 2,
-      width: vetraFit.width,
-      height: vetraFit.height,
+      y: A4_H - 106 + (pillH - appFit.height) / 2,
+      width: appFit.width,
+      height: appFit.height,
     });
 
     // Cover Eyebrow & Main Title
@@ -202,19 +216,19 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
     const coverTitleLines = wrap(
       isSingle
         ? `Manuel d’utilisation illustré\n${PROFILE_GUIDES[scope].title}`
-        : 'Manuel complet d’utilisation — Plateforme VETRA | e-Reporting DPA',
+        : 'Manuel complet d’utilisation — Plateforme e-Reporting (Reporting DPA)',
       INNER - 16,
-      24,
+      23,
     );
     let cy = A4_H - 186;
     for (const line of coverTitleLines) {
-      drawText(cover, line, M + 8, cy, 24, COL.white);
-      cy -= 30;
+      drawText(cover, line, M + 8, cy, 23, COL.white);
+      cy -= 29;
     }
 
     const coverSub = isSingle
       ? `${PROFILE_GUIDES[scope].voletNumber} (${PROFILE_GUIDES[scope].rolesLabel}) — Procédures illustrées, schémas de workflow officiels et guide complet du Reporting Power BI.`
-      : 'Guide opérationnel complet en 4 volets (Administrateur national, Direction centrale, Direction régionale & Division, Chef de service & DCSP), schémas de workflow et Reporting officiel Power BI.';
+      : 'Guide opérationnel complet en 4 volets (Administrateur national, Direction centrale, Direction régionale / Dir. DCSP / Division, Chef de service SV & DCSP), schémas de workflow et Reporting officiel Power BI.';
     cy -= 6;
     for (const line of wrap(coverSub, INNER - 16, 11)) {
       drawText(cover, line, M + 8, cy, 11, COL.skyText);
@@ -226,7 +240,10 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
     const stats = [
       { v: '12 DR', l: 'Directions régionales' },
       { v: '76 Services', l: '71 SV + 5 DCSP' },
-      { v: isSingle ? '1 Volet' : '4 Volets', l: isSingle ? PROFILE_GUIDES[scope].rolesLabel : '6 Profils RBAC' },
+      {
+        v: isSingle ? PROFILE_GUIDES[scope].voletNumber : '4 Volets',
+        l: isSingle ? PROFILE_GUIDES[scope].rolesLabel : '6 Profils RBAC',
+      },
       { v: 'Power BI', l: 'Studio & Exports' },
     ];
     const statW = (INNER - 16 - 3 * 10) / 4;
@@ -242,10 +259,11 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
         borderWidth: 1,
       });
       drawText(cover, st.v, sx + 10, kpiTop - 24, 13.5, COL.mintText);
-      drawText(cover, st.l, sx + 10, kpiTop - 42, 8.2, COL.skyText);
+      const lbl = wrap(st.l, statW - 16, 7.6)[0] ?? st.l;
+      drawText(cover, lbl, sx + 10, kpiTop - 42, 7.6, COL.skyText);
     });
 
-    // Cover Content Cards (4 Volet cards for complete edition, or Scope + Modules cards for single profile)
+    // Cover Content Cards
     const cardsStart = kpiTop - 78;
     if (!isSingle) {
       const cardW = (INNER - 16 - 12) / 2;
@@ -272,17 +290,18 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
           height: 4,
           color: COL.teal,
         });
-        drawText(cover, `${g.voletNumber} · ${g.title}`, cx + 12, cardY + cardH - 22, 10.5, COL.white);
-        drawText(cover, g.rolesLabel, cx + 12, cardY + cardH - 36, 8, COL.mintText);
-        let ty = cardY + cardH - 52;
-        for (const ln of wrap(g.mission, cardW - 24, 8.2).slice(0, 4)) {
-          drawText(cover, ln, cx + 12, ty, 8.2, COL.skyText);
-          ty -= 11.5;
+        const cardTitle = wrap(`${g.voletNumber} · ${g.title}`, cardW - 22, 9.6)[0] ?? g.title;
+        drawText(cover, cardTitle, cx + 11, cardY + cardH - 22, 9.6, COL.white);
+        drawText(cover, g.rolesLabel, cx + 11, cardY + cardH - 35, 7.4, COL.mintText);
+        let ty = cardY + cardH - 50;
+        for (const ln of wrap(g.mission, cardW - 22, 8).slice(0, 4)) {
+          drawText(cover, ln, cx + 11, ty, 8, COL.skyText);
+          ty -= 11.2;
         }
       });
     } else {
       const g = PROFILE_GUIDES[scope];
-      const boxH = 195;
+      const boxH = 204;
       const boxY = cardsStart - boxH;
       cover.drawRectangle({
         x: M + 8,
@@ -293,18 +312,19 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
         borderColor: COL.teal,
         borderWidth: 1,
       });
-      drawText(cover, `Périmètre officiel — ${g.title}`, M + 22, boxY + boxH - 24, 12, COL.mintText);
-      let ty = boxY + boxH - 44;
-      for (const ln of wrap(g.scopeSummary, INNER - 48, 9.5)) {
-        drawText(cover, ln, M + 22, ty, 9.5, COL.white);
-        ty -= 14;
+      drawText(cover, `Périmètre officiel — ${g.title}`, M + 22, boxY + boxH - 24, 11.5, COL.mintText);
+      let ty = boxY + boxH - 43;
+      for (const ln of wrap(g.scopeSummary, INNER - 48, 9)) {
+        drawText(cover, ln, M + 22, ty, 9, COL.white);
+        ty -= 13;
       }
       ty -= 8;
-      drawText(cover, 'Modules couverts dans cette édition dédiée :', M + 22, ty, 9.5, COL.mintText);
-      ty -= 16;
+      drawText(cover, 'Modules couverts dans cette édition dédiée :', M + 22, ty, 9.2, COL.mintText);
+      ty -= 15;
       for (const mod of g.keyModules.slice(0, 5)) {
-        drawText(cover, `• ${mod}`, M + 26, ty, 8.8, COL.skyText);
-        ty -= 14;
+        const modLn = wrap(`• ${mod}`, INNER - 52, 8.4)[0] ?? mod;
+        drawText(cover, modLn, M + 24, ty, 8.4, COL.skyText);
+        ty -= 13.5;
       }
     }
 
@@ -367,12 +387,15 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
       width: smallLogo.width,
       height: smallLogo.height,
     });
+    const headerTitle =
+      wrap(`ONSSA – DPA · ${docTitle}`, INNER - smallLogo.width - 96, 8.2)[0] ??
+      docTitle;
     drawText(
       p,
-      `ONSSA – DPA · ${docTitle}`,
+      headerTitle,
       M + smallLogo.width + 12,
       A4_H - 25,
-      8.5,
+      8.2,
       COL.navy,
     );
     drawText(p, generatedOn, A4_W - M - 76, A4_H - 25, 7.8, COL.slate500);
@@ -392,15 +415,19 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
 
   function drawSectionBanner(tag: string, heading: string, subtitle?: string, forceNewPage = false) {
     if (forceNewPage && y < A4_H - 110) newPage();
-    const subLines = subtitle ? wrap(subtitle, INNER - 28, 8.6) : [];
-    const h = 44 + subLines.length * 12;
+    const headLines = wrap(heading, INNER - 28, 13);
+    const subLines = subtitle ? wrap(subtitle, INNER - 28, 8.5) : [];
+    const h = 28 + headLines.length * 16 + subLines.length * 11.5;
     ensureSpace(h + 24);
     page.drawRectangle({ x: M, y: y - h, width: INNER, height: h, color: COL.navy });
     page.drawRectangle({ x: M, y: y - h, width: 6, height: h, color: COL.teal });
     drawText(page, tag.toUpperCase(), M + 16, y - 16, 7.8, COL.mintText);
-    drawText(page, heading, M + 16, y - 33, 13.5, COL.white);
+    headLines.forEach((ln, idx) => {
+      drawText(page, ln, M + 16, y - 33 - idx * 16, 13, COL.white);
+    });
+    const subStart = y - 33 - headLines.length * 16 + 2;
     subLines.forEach((ln, idx) => {
-      drawText(page, ln, M + 16, y - 48 - idx * 11.5, 8.5, COL.skyText);
+      drawText(page, ln, M + 16, subStart - idx * 11.5, 8.5, COL.skyText);
     });
     y -= h + 14;
   }
@@ -408,12 +435,15 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   function drawSubheading(heading: string, badge?: string) {
     ensureSpace(34);
     page.drawRectangle({ x: M, y: y - 18, width: 4, height: 18, color: COL.teal });
-    drawText(page, heading, M + 12, y - 13, 11.2, COL.navy);
+    const badgeW = badge ? Math.min(220, font.widthOfTextAtSize(badge, 7.4) + 14) : 0;
+    const headMaxW = INNER - 16 - (badge ? badgeW + 10 : 0);
+    const headLine = wrap(heading, headMaxW, 10.8)[0] ?? heading;
+    drawText(page, headLine, M + 12, y - 13, 10.8, COL.navy);
     if (badge) {
-      const bw = Math.min(230, font.widthOfTextAtSize(badge, 7.8) + 14);
-      const bx = A4_W - M - bw;
-      page.drawRectangle({ x: bx, y: y - 18, width: bw, height: 16, color: COL.tealSoft });
-      drawText(page, badge, bx + 7, y - 13, 7.6, COL.teal);
+      const bx = A4_W - M - badgeW;
+      page.drawRectangle({ x: bx, y: y - 18, width: badgeW, height: 16, color: COL.tealSoft });
+      const badgeLine = wrap(badge, badgeW - 10, 7.4)[0] ?? badge;
+      drawText(page, badgeLine, bx + 6, y - 13, 7.4, COL.teal);
     }
     y -= 26;
   }
@@ -479,7 +509,6 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
 
     ensureSpace(totalH + 10);
 
-    // Outer Figure Frame
     page.drawRectangle({
       x: M,
       y: y - totalH,
@@ -490,7 +519,6 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
       borderWidth: 0.9,
     });
 
-    // Subtle top ribbon for workflow diagrams
     if (fig.kind === 'workflow') {
       page.drawRectangle({
         x: M,
@@ -505,7 +533,6 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
     const imgY = y - pad - drawH;
     page.drawImage(img, { x: imgX, y: imgY, width: drawW, height: drawH });
 
-    // Caption Strip
     const capTop = imgY - 6;
     page.drawRectangle({
       x: M + 0.5,
@@ -524,7 +551,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   function drawTable(head: string[], rows: string[][], colRatios?: number[]) {
     const ratios = colRatios ?? head.map(() => 1 / head.length);
     const colWidths = ratios.map((r) => r * INNER);
-    const fontSize = head.length >= 5 ? 7.2 : 8;
+    const fontSize = head.length >= 7 ? 6.6 : head.length >= 5 ? 7.2 : 8;
     const headH = 22;
 
     const drawHeader = () => {
@@ -533,7 +560,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
       let x = M;
       head.forEach((h, i) => {
         const hl = wrap(h, colWidths[i] - 8, fontSize)[0] ?? '';
-        drawText(page, hl, x + 5, y - 14, fontSize, COL.white);
+        drawText(page, hl, x + 4, y - 14, fontSize, COL.white);
         x += colWidths[i];
       });
       y -= headH;
@@ -544,7 +571,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
     rows.forEach((row, rIdx) => {
       const cells = row.map((cell, ci) => wrap(cell, colWidths[ci] - 8, fontSize));
       const maxLines = Math.max(1, ...cells.map((c) => c.length));
-      const rowH = Math.max(18, maxLines * (fontSize + 3.2) + 8);
+      const rowH = Math.max(18, maxLines * (fontSize + 3.1) + 8);
       if (y - rowH < 48) {
         newPage();
         drawHeader();
@@ -564,8 +591,8 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
           drawText(
             page,
             ln,
-            x + 5,
-            y - 11.5 - li * (fontSize + 3.2),
+            x + 4,
+            y - 11.5 - li * (fontSize + 3.1),
             fontSize,
             ci === 0 ? COL.navy : COL.slate700,
           );
@@ -590,11 +617,11 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   // =========================================================================
   drawSectionBanner(
     'Chapitre 1 · Prise en main & Sécurité',
-    'Connexion sécurisée et gestion du mot de passe',
+    'Connexion sécurisée e-Reporting et gestion du mot de passe',
     'Accès nominatif par profil avec cloisonnement automatique des données et réinitialisation assistée',
   );
   drawParagraph(
-    'L’accès à la plateforme VETRA | e-Reporting DPA est protégé par une authentification individuelle (adresse e-mail professionnelle + mot de passe). Dès la connexion, l’interface, les tableaux de bord, les consolidations, le Reporting Power BI et le présent manuel s’adaptent automatiquement à votre profil et à votre périmètre territorial.',
+    'L’accès à la plateforme nationale e-Reporting (Reporting DPA — ONSSA) est protégé par une authentification individuelle (adresse e-mail professionnelle + mot de passe). Dès la connexion, l’interface, les tableaux de bord, les consolidations, le Reporting Power BI et le présent manuel s’adaptent automatiquement à votre profil et à votre périmètre territorial.',
   );
   for (const af of AUTH_FIGURES) {
     await drawFigure(af, 215);
@@ -606,7 +633,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   drawSectionBanner(
     'Chapitre 2 · Gouvernance & Circuit de validation',
     'Workflow officiel du rapport mensuel & Matrice des droits',
-    'Statuts officiels de NON INTRODUIT à VALIDE, boucle de révocation tracée DV / DC et cloisonnement RBAC',
+    'Statuts officiels de NON INTRODUIT à VALIDE, boucle de révocation tracée DV / DC et droit de regard DR / Dir. DCSP',
     true,
   );
   await drawFigure(WORKFLOW_DIAGRAMS.cycleVie, 295);
@@ -629,26 +656,32 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
 
   const permHead =
     scope === 'regional'
-      ? ['Module / Fonctionnalité', 'Directeur régional', 'Chef de division']
+      ? ['Module / Fonctionnalité', 'Directeur régional', 'Directeur DCSP', 'Chef de division']
       : scope === 'service'
-        ? ['Module / Fonctionnalité', 'Chef de service / Directeur DCSP']
+        ? ['Module / Fonctionnalité', 'Chef de service (SV provincial & frontalier DCSP)']
         : [
             'Module / Action',
-            'Admin national',
+            'Admin',
             'Dir. centrale',
             'Dir. régionale',
+            'Dir. DCSP',
             'Chef division',
-            'Chef service / DCSP',
+            'Chef service',
           ];
   const permRatios =
     scope === 'regional'
-      ? [0.36, 0.32, 0.32]
+      ? [0.28, 0.24, 0.24, 0.24]
       : scope === 'service'
-        ? [0.44, 0.56]
-        : [0.25, 0.15, 0.15, 0.15, 0.15, 0.15];
+        ? [0.42, 0.58]
+        : [0.22, 0.13, 0.13, 0.13, 0.13, 0.13, 0.13];
   const permRows =
     scope === 'regional'
-      ? PERMISSION_MATRIX.map((r) => [r.capability, r.regional, r.division])
+      ? PERMISSION_MATRIX.map((r) => [
+          r.capability,
+          r.regional,
+          r.dcspDirector,
+          r.division,
+        ])
       : scope === 'service'
         ? PERMISSION_MATRIX.map((r) => [r.capability, r.service])
         : PERMISSION_MATRIX.map((r) => [
@@ -656,6 +689,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
             r.admin,
             r.central,
             r.regional,
+            r.dcspDirector,
             r.division,
             r.service,
           ]);
@@ -663,7 +697,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   drawSubheading(
     scope === 'regional' || scope === 'service'
       ? `Vos droits et responsabilités — ${PROFILE_GUIDES[scope].title}`
-      : 'Matrice complète des droits et périmètres par profil (RBAC)',
+      : 'Matrice complète des droits et périmètres des 6 profils (RBAC)',
   );
   drawTable(permHead, permRows, permRatios);
 
@@ -680,12 +714,11 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
       true,
     );
 
-    drawCallout(`Mission principale & Modules accessibles`, [
+    drawCallout('Mission principale & Modules accessibles', [
       profile.mission,
       `Modules autorisés : ${profile.keyModules.join(' · ')}`,
     ]);
 
-    // Dedicated Workflow Diagram for this Profile (avoid duplicating cycleVie if already drawn right before on single-profile)
     if (profile.workflowDiagram.filename !== WORKFLOW_DIAGRAMS.cycleVie.filename || !isSingle) {
       await drawFigure(profile.workflowDiagram, 270);
     }
@@ -720,7 +753,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
     true,
   );
   drawParagraph(
-    'Le module Reporting officiel consolide exclusivement les rapports au statut VALIDE dans votre périmètre autorisé (Service vétérinaire, Direction régionale ou National). Il offre un pilotage exécutif de niveau Power BI permettant de sélectionner librement un ou plusieurs paramètres d’une section pour les comparer sur une période, sur l’année ou entre années, séparément ou ensemble, en graphiques et en tableaux croisés.',
+    'Le module Reporting officiel consolide exclusivement les rapports au statut VALIDE dans votre périmètre autorisé (Service vétérinaire, Direction DCSP, Direction régionale ou National). Il offre un pilotage exécutif de niveau Power BI permettant de sélectionner librement un ou plusieurs paramètres d’une section pour les comparer sur une période, sur l’année ou entre années, séparément ou ensemble, en graphiques et en tableaux croisés.',
   );
 
   await drawFigure(WORKFLOW_DIAGRAMS.reportingPowerBi, 285);
@@ -753,7 +786,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
     });
     drawText(
       p,
-      'ONSSA · Direction des Produits Animaux (DPA) — Plateforme nationale VETRA | e-Reporting DPA',
+      'ONSSA · Direction des Produits Animaux (DPA) — Plateforme nationale e-Reporting (Reporting DPA)',
       M,
       20,
       7.6,
@@ -765,6 +798,6 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   }
 
   const slug = isSingle ? scope : 'complet';
-  const filename = `Manuel_Utilisation_VETRA_ONSSA_${slug}.pdf`;
+  const filename = `Manuel_Utilisation_e-Reporting_ONSSA_${slug}.pdf`;
   return attachment(new Uint8Array(await doc.save()), filename, 'pdf');
 }

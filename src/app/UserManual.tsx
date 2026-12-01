@@ -56,14 +56,14 @@ const PROFILE_TABS: {
   },
   {
     key: 'regional',
-    label: 'Direction régionale',
-    sublabel: 'DR & Chef de division',
+    label: 'Direction régionale & DCSP',
+    sublabel: 'DR, Dir. DCSP & Chef division',
     Icon: MapPin,
   },
   {
     key: 'service',
     label: 'Chef de service',
-    sublabel: 'SV territorial & Directeur DCSP',
+    sublabel: 'SV provincial & frontalier DCSP',
     Icon: Building2,
   },
 ];
@@ -162,17 +162,21 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
           <div className="min-w-0 max-w-2xl">
             <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-200 mb-1.5">
               <BookOpen size={15} aria-hidden="true" />
-              Documentation officielle illustrée · VETRA | e-Reporting DPA · ONSSA
+              Documentation officielle illustrée · e-Reporting · Reporting DPA · ONSSA
             </div>
             <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
               {fullAccess
                 ? 'Manuel complet d’utilisation illustré (4 Volets)'
-                : `Manuel d’utilisation illustré — ${activeGuide.title}`}
+                : userRole === 'DIRECTEUR_DCSP'
+                  ? 'Manuel d’utilisation illustré — Directeur DCSP (Droit de regard)'
+                  : `Manuel d’utilisation illustré — ${activeGuide.title}`}
             </h2>
             <p className="mt-1.5 text-sm md:text-base text-blue-100">
               {fullAccess
                 ? 'Guides opérationnels illustrés pour tous les profils (captures d’écran HD + schémas de workflow officiels), gouvernance RBAC et Reporting officiel Power BI — téléchargeables en PDF et PowerPoint (PPTX).'
-                : 'Guide opérationnel illustré dédié à votre profil (captures d’écran HD + schémas de workflow officiels) et guide complet du Reporting Power BI — téléchargeables en PDF et PowerPoint (PPTX).'}
+                : userRole === 'DIRECTEUR_DCSP'
+                  ? 'Guide opérationnel illustré équivalent à celui du Directeur régional : droit de regard sur votre poste frontalier DCSP (sans saisie ni validation) et guide complet du Reporting Power BI — téléchargeables en PDF et PowerPoint (PPTX).'
+                  : 'Guide opérationnel illustré dédié à votre profil (captures d’écran HD + schémas de workflow officiels) et guide complet du Reporting Power BI — téléchargeables en PDF et PowerPoint (PPTX).'}
             </p>
           </div>
 
@@ -525,9 +529,11 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                 Cycle de vie complet d’un rapport mensuel
               </h3>
               <p className="text-sm text-slate-600 mt-0.5">
-                Du démarrage de la saisie par le Chef de service / Directeur DCSP
-                jusqu’à la validation définitive alimentant le Reporting officiel
-                Power BI, y compris la boucle tracée de révocation DV / DC.
+                Du démarrage de la saisie par le Chef de service (SV provincial ou
+                SV frontalier DCSP) jusqu’à la validation définitive par le Chef de
+                division ou la Direction centrale alimentant le Reporting officiel
+                Power BI, avec droit de regard permanent du Directeur régional et du
+                Directeur DCSP.
               </p>
             </div>
 
@@ -644,16 +650,18 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                         <th>Admin national</th>
                         <th>Direction centrale</th>
                         <th>Directeur régional</th>
+                        <th>Directeur DCSP</th>
                         <th>Chef de division</th>
-                        <th>Chef de service / DCSP</th>
+                        <th>Chef de service (SV &amp; DCSP)</th>
                       </>
                     ) : effectiveProfile === 'regional' ? (
                       <>
                         <th>Directeur régional</th>
+                        <th>Directeur DCSP</th>
                         <th>Chef de division</th>
                       </>
                     ) : (
-                      <th>Chef de service / Directeur DCSP</th>
+                      <th>Chef de service (SV provincial &amp; frontalier DCSP)</th>
                     )}
                   </tr>
                 </thead>
@@ -668,12 +676,14 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                           <td className="text-xs">{row.admin}</td>
                           <td className="text-xs">{row.central}</td>
                           <td className="text-xs">{row.regional}</td>
+                          <td className="text-xs">{row.dcspDirector}</td>
                           <td className="text-xs">{row.division}</td>
                           <td className="text-xs">{row.service}</td>
                         </>
                       ) : effectiveProfile === 'regional' ? (
                         <>
                           <td className="text-xs">{row.regional}</td>
+                          <td className="text-xs">{row.dcspDirector}</td>
                           <td className="text-xs">{row.division}</td>
                         </>
                       ) : (

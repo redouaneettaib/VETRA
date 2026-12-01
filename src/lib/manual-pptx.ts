@@ -62,14 +62,12 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
   pptx.author = 'ONSSA — Direction des Produits Animaux (DPA)';
   pptx.company = 'ONSSA · DPA';
   pptx.subject = isSingle
-    ? `Manuel d’utilisation VETRA — ${PROFILE_GUIDES[scope].title}`
-    : 'Manuel complet d’utilisation VETRA | e-Reporting DPA (4 Volets)';
+    ? `Manuel d’utilisation e-Reporting — ${PROFILE_GUIDES[scope].title}`
+    : 'Manuel complet d’utilisation e-Reporting (Reporting DPA — 4 Volets)';
   pptx.title = pptx.subject;
 
   const onssaLogo = publicAsset('ONSSA_officiel.jpg');
-  const vetraLogo = exists(publicAsset('VETRA_officiel.jpg'))
-    ? publicAsset('VETRA_officiel.jpg')
-    : publicAsset('e-reporting-officiel.jpg');
+  const appLogo = publicAsset('e-reporting-officiel.jpg');
 
   let slideCount = 0;
 
@@ -115,16 +113,16 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       w: 9.9,
       h: 0.52,
       fontFace: FONT,
-      fontSize: 20,
+      fontSize: 19.5,
       bold: true,
       color: C.white,
     });
 
-    // Right Logo Pill
+    // Right Logo Pill (ONSSA + e-Reporting)
     slide.addShape(pptx.ShapeType.roundRect, {
-      x: 10.75,
+      x: 10.68,
       y: 0.18,
-      w: 2.05,
+      w: 2.12,
       h: 0.72,
       rectRadius: 0.08,
       fill: { color: C.white },
@@ -133,21 +131,21 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     if (exists(onssaLogo)) {
       slide.addImage({
         path: onssaLogo,
-        x: 10.87,
+        x: 10.78,
         y: 0.25,
         w: 0.85,
         h: 0.56,
         sizing: { type: 'contain', w: 0.85, h: 0.56 },
       });
     }
-    if (exists(vetraLogo)) {
+    if (exists(appLogo)) {
       slide.addImage({
-        path: vetraLogo,
-        x: 11.82,
+        path: appLogo,
+        x: 11.72,
         y: 0.25,
-        w: 0.88,
+        w: 0.96,
         h: 0.56,
-        sizing: { type: 'contain', w: 0.88, h: 0.56 },
+        sizing: { type: 'contain', w: 0.96, h: 0.56 },
       });
     }
 
@@ -160,7 +158,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       line: { color: C.border, width: 0.75 },
     });
     slide.addText(
-      `ONSSA · Direction des Produits Animaux (DPA) — Manuel officiel VETRA | e-Reporting DPA · ${generatedOn}`,
+      `ONSSA · Direction des Produits Animaux (DPA) — Manuel officiel e-Reporting (Reporting DPA) · ${generatedOn}`,
       {
         x: 0.55,
         y: 7.1,
@@ -219,7 +217,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       w: w - 0.24,
       h: 0.34,
       fontFace: FONT,
-      fontSize: 9.2,
+      fontSize: 9,
       bold: true,
       color: C.navy,
       valign: 'middle',
@@ -259,7 +257,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       w: w - 0.34,
       h: 0.32,
       fontFace: FONT,
-      fontSize: 12.2,
+      fontSize: 12,
       bold: true,
       color: C.navy,
     });
@@ -270,11 +268,11 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       })),
       {
         x: x + 0.22,
-        y: y + 0.48,
+        y: y + 0.46,
         w: w - 0.36,
-        h: h - 0.58,
+        h: h - 0.56,
         fontFace: FONT,
-        fontSize: 10.2,
+        fontSize: 10,
         color: C.slate700,
         valign: 'top',
       },
@@ -305,11 +303,11 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       line: { type: 'none' },
     });
 
-    // Logo Pill
+    // Logo Pill (ONSSA + e-Reporting)
     s.addShape(pptx.ShapeType.roundRect, {
       x: 0.65,
       y: 0.52,
-      w: 3.45,
+      w: 3.55,
       h: 0.92,
       rectRadius: 0.12,
       fill: { color: C.white },
@@ -318,21 +316,21 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     if (exists(onssaLogo)) {
       s.addImage({
         path: onssaLogo,
-        x: 0.84,
+        x: 0.82,
         y: 0.62,
         w: 1.4,
         h: 0.72,
         sizing: { type: 'contain', w: 1.4, h: 0.72 },
       });
     }
-    if (exists(vetraLogo)) {
+    if (exists(appLogo)) {
       s.addImage({
-        path: vetraLogo,
-        x: 2.42,
+        path: appLogo,
+        x: 2.38,
         y: 0.62,
-        w: 1.5,
+        w: 1.62,
         h: 0.72,
-        sizing: { type: 'contain', w: 1.5, h: 0.72 },
+        sizing: { type: 'contain', w: 1.62, h: 0.72 },
       });
     }
 
@@ -349,29 +347,29 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     s.addText(
       isSingle
         ? `Manuel d’utilisation\n${PROFILE_GUIDES[scope].title}`
-        : 'Manuel complet d’utilisation\nVETRA | e-Reporting DPA',
+        : 'Manuel complet d’utilisation\ne-Reporting · Reporting DPA',
       {
         x: 0.65,
         y: 2.18,
         w: 6.7,
         h: 1.55,
         fontFace: FONT,
-        fontSize: 30,
+        fontSize: isSingle ? 26 : 30,
         bold: true,
         color: C.white,
       },
     );
     s.addText(
       isSingle
-        ? `${PROFILE_GUIDES[scope].voletNumber} (${PROFILE_GUIDES[scope].rolesLabel}) — Workflow illustré, captures d’écran et guide complet du Reporting officiel Power BI.`
-        : 'Guide illustré en 4 volets (Administrateur national, Direction centrale, Direction régionale & Division, Chef de service & DCSP), workflows officiels et Reporting Power BI.',
+        ? `${PROFILE_GUIDES[scope].voletNumber} (${PROFILE_GUIDES[scope].rolesLabel}) — Workflow illustré, captures d’écran HD et guide complet du Reporting officiel Power BI.`
+        : 'Guide illustré en 4 volets (Administrateur national, Direction centrale, Direction régionale / Dir. DCSP / Division, Chef de service SV & DCSP), workflows officiels et Reporting Power BI.',
       {
         x: 0.65,
         y: 3.84,
         w: 6.5,
         h: 1.05,
         fontFace: FONT,
-        fontSize: 13.5,
+        fontSize: 13,
         color: C.sky,
       },
     );
@@ -380,8 +378,11 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     const kpis = [
       { v: '12 DR', l: 'Directions régionales' },
       { v: '76 SV', l: '71 Territoriaux + 5 DCSP' },
-      { v: isSingle ? PROFILE_GUIDES[scope].voletNumber : '4 Volets', l: isSingle ? PROFILE_GUIDES[scope].rolesLabel : '6 Profils RBAC' },
-      { v: 'Power BI', l: 'Multi-paramètres' },
+      {
+        v: isSingle ? PROFILE_GUIDES[scope].voletNumber : '4 Volets',
+        l: isSingle ? PROFILE_GUIDES[scope].rolesLabel : '6 Profils RBAC',
+      },
+      { v: 'Power BI', l: 'Studio multi-paramètres' },
     ];
     kpis.forEach((k, i) => {
       const kx = 0.65 + (i % 2) * 3.32;
@@ -401,7 +402,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
         w: 2.8,
         h: 0.36,
         fontFace: FONT,
-        fontSize: 16,
+        fontSize: 15.5,
         bold: true,
         color: C.mint,
       });
@@ -411,18 +412,18 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
         w: 2.8,
         h: 0.28,
         fontFace: FONT,
-        fontSize: 9.8,
+        fontSize: 9.2,
         color: C.sky,
       });
     });
 
-    // Right-side Hero Visual Preview
+    // Right-side Live HD Visual Previews
     const heroImg =
       scope === 'service'
-        ? 'wf_03_saisie_mensuelle.png'
+        ? '19_chef_saisie_cascade.png'
         : scope === 'regional'
-          ? '14_dr_dashboard.png'
-          : '09_central_dashboard.png';
+          ? '17_dr_dashboard.png'
+          : '08_central_dashboard.png';
     addImageFrame(
       s,
       heroImg,
@@ -433,17 +434,17 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       scope === 'service'
         ? 'Saisie guidée en cascade (Section › Sous-section › Rubrique)'
         : scope === 'regional'
-          ? 'Tableau de bord régional ONSSA — Suivi en temps réel'
-          : 'Pilotage national — Tableau de bord & Carte interactive du Maroc',
+          ? 'Tableau de bord régional & DCSP — Droit de regard en temps réel'
+          : 'Pilotage national e-Reporting — 76 Services & Carte du Maroc',
     );
     addImageFrame(
       s,
-      WORKFLOW_DIAGRAMS.studioPowerBi.filename,
+      '11_reporting_bi_kpi.png',
       7.95,
       4.02,
       4.95,
       2.75,
-      'Reporting officiel Power BI — Studio multi-paramètres & Exports',
+      'Reporting officiel Power BI — 4 Onglets, 8 KPI & Studio multi-paramètres',
     );
   }
 
@@ -455,7 +456,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     addHeader(
       s,
       'Prise en main & Authentification',
-      'Accès sécurisé par profil et procédure de réinitialisation de mot de passe',
+      'Accès sécurisé e-Reporting par profil et réinitialisation de mot de passe',
     );
     addImageFrame(
       s,
@@ -464,7 +465,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       5.95,
       3.72,
-      'Écran de connexion officiel — Accès nominatif cloisonné selon votre profil RBAC',
+      'Écran de connexion officiel e-Reporting — Accès nominatif cloisonné selon votre profil RBAC',
     );
     addImageFrame(
       s,
@@ -483,7 +484,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.38,
       'Session sécurisée & Cloisonnement automatique',
       [
-        'Chaque profil accède exclusivement à son périmètre (Service, Région ou National).',
+        'Chaque profil accède exclusivement à son périmètre (Service, DCSP, Région ou National).',
         'La cloche « À traiter » signale en temps réel les dossiers soumis, corrigés ou révoqués.',
       ],
       C.navy,
@@ -496,7 +497,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.38,
       'Assistance rapide en cas d’oubli d’identifiants',
       [
-        'Cliquez sur « Mot de passe oublié » et saisissez votre adresse e-mail professionnelle.',
+        'Cliquez sur « Mot de passe oublié ? » et saisissez votre adresse e-mail professionnelle.',
         'L’Administrateur national reçoit une alerte orange instantanée pour débloquer le compte.',
       ],
       C.teal,
@@ -520,7 +521,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.32,
       12.23,
       5.24,
-      'Schéma officiel : flux nominal (NON INTRODUIT → BROUILLON → SOUMIS → VALIDE) et boucle de révocation tracée (REVOQUE DV / REVOQUE DC → CORRIGE → VALIDE)',
+      'Flux nominal (NON INTRODUIT → BROUILLON → SOUMIS → VALIDE) et boucle de révocation (REVOQUE DV / DC → CORRIGE → VALIDE) · Droit de regard DR & Dir. DCSP',
     );
   }
 
@@ -541,7 +542,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.32,
       12.23,
       5.24,
-      'Cloisonnement serveur strict des 6 rôles : Administrateur national, Direction centrale, Directeur régional, Chef de division, Chef de service (71 SV) et Directeur DCSP (5 SV)',
+      'Cloisonnement serveur strict des 6 rôles : Admin national, Direction centrale, DR & Dir. DCSP (droit de regard sans validation), Chef de division (validation) et Chef de service (71 SV + 5 DCSP)',
     );
   }
 
@@ -562,7 +563,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       5.95,
       3.62,
-      'Onglet Organisation : pilotage des 12 Directions régionales et 12 Divisions vétérinaires',
+      'Onglet Organisation : pilotage des 12 Directions régionales, 12 Divisions et Directeurs DCSP',
     );
     addImageFrame(
       s1,
@@ -604,7 +605,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     addHeader(
       s2,
       'Volet 1 · Administrateur national (ADMIN_NATIONAL)',
-      'Comptes utilisateurs, Habilitations par rubrique, Réinitialisations & Messagerie',
+      'Comptes utilisateurs (6 rôles), Habilitations par rubrique & Messagerie',
     );
     addImageFrame(
       s2,
@@ -613,25 +614,25 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       3.92,
       3.12,
-      'Comptes & Rôles RBAC (6 profils)',
+      'Comptes, 6 rôles RBAC & alertes MDP',
     );
     addImageFrame(
       s2,
-      '07_admin_habilitations.png',
+      '06_admin_habilitations.png',
       4.7,
       1.36,
       3.92,
       3.12,
-      'Matrice d’habilitations par rubrique',
+      'Habilitations fines par rubrique',
     );
     addImageFrame(
       s2,
-      '06_admin_reset_mdp.png',
+      '07_admin_messagerie.png',
       8.85,
       1.36,
       3.92,
       3.12,
-      'Traitement des réinitialisations MDP',
+      'Messagerie & diagnostic SMTP',
     );
     addBulletCard(
       s2,
@@ -639,9 +640,9 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       4.98,
       6.0,
       1.92,
-      'Contrôle fin des droits & habilitations',
+      'Gestion des 6 rôles & habilitations fines',
       [
-        'Assignez le rôle exact et le périmètre (National, Région, Division ou Service).',
+        'Assignez le rôle exact : DIRECTEUR_DCSP (droit de regard rattaché au DR) vs CHEF_SERVICE (saisie).',
         'Activez ou masquez chaque rubrique par service : la jauge 100 % se recalcule aussitôt.',
         'Désactivation instantanée d’un compte sans perte de l’historique d’audit.',
       ],
@@ -655,9 +656,9 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.92,
       'Support utilisateurs & Diagnostic Messagerie',
       [
-        'Badge orange dédié aux demandes de réinitialisation en attente.',
+        'Badge orange dédié aux demandes de réinitialisation de mot de passe en attente.',
         'Génération de lien ou mot de passe temporaire sécurisé depuis la fiche utilisateur.',
-        'Onglet Messagerie (SMTP/Resend) pour tester l’envoi des notifications et rapports PDF.',
+        'Onglet Messagerie (SMTP) pour tester la délivrabilité des alertes et rapports PDF.',
       ],
       C.amber,
     );
@@ -675,21 +676,21 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     );
     addImageFrame(
       s1,
-      '09_central_dashboard.png',
+      '08_central_dashboard.png',
       0.55,
       1.36,
       5.95,
       3.62,
-      'Tableau de bord national — Compteurs par statut, taux de validation et filtres Type/DR',
+      'Tableau de bord national — 76 services attendus, taux de validation et filtres Type/DR',
     );
     addImageFrame(
       s1,
-      '10_central_carte_regionale.png',
+      '09_central_carte.png',
       6.83,
       1.36,
       5.95,
       3.62,
-      'Zoom régional sur la carte du Maroc — Identification immédiate des services en retard',
+      'Carte interactive des 12 Régions du Maroc et classement avec écarts mensuels',
     );
     addBulletCard(
       s1,
@@ -713,12 +714,12 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     );
     addImageFrame(
       s2,
-      '11_central_rapports.png',
+      '10_central_rapports.png',
       0.55,
       1.36,
       7.95,
       5.14,
-      'Rapports et validation — Barre « Total consolidé » (Excel, PDF, E-mail), jauge de complétude et actions de validation/révocation DC',
+      'Rapports et validation — Barre « Total consolidé » (Excel, PDF, E-mail), complétude et actions de validation/révocation DC',
     );
     addBulletCard(
       s2,
@@ -751,69 +752,115 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
   }
 
   // =========================================================================
-  // VOLET 3 — DIRECTION RÉGIONALE & DIVISION (ONLY IF ALL OR REGIONAL)
+  // VOLET 3 — DIRECTION RÉGIONALE, DIRECTEUR DCSP & CHEF DE DIVISION (2 SLIDES)
   // =========================================================================
   if (!isSingle || scope === 'regional') {
-    const s = pptx.addSlide();
+    // Slide 3A — Droit de regard (Directeur régional & Directeur DCSP — équivalents, sans validation)
+    const sA = pptx.addSlide();
     addHeader(
-      s,
-      'Volet 3 · Direction régionale & Chef de division',
-      'Pilotage régional, Validation (VALIDE), Révocation DV & Consolidation régionale',
+      sA,
+      'Volet 3 · Directeur régional & Directeur DCSP (Droit de regard)',
+      'Supervision en lecture seule — Sans saisie et sans validation',
     );
     addImageFrame(
-      s,
-      '14_dr_dashboard.png',
+      sA,
+      '17_dr_dashboard.png',
       0.55,
       1.36,
       5.95,
       3.62,
-      'Direction régionale : tableau de bord filtré automatiquement sur les SV et DCSP de la région',
+      'Directeur régional : droit de regard sur les SV provinciaux & le service DCSP de la région',
     );
     addImageFrame(
-      s,
-      '15_division_validation.png',
+      sA,
+      '22_dcsp_directeur_dashboard.png',
       6.83,
       1.36,
       5.95,
       3.62,
-      'Chef de division : contrôle détaillé des rapports SOUMIS/CORRIGE, validation et Total consolidé',
+      'Directeur DCSP : droit de regard équivalent sur son poste frontalier DCSP (rattaché au DR)',
     );
     addBulletCard(
-      s,
+      sA,
       0.55,
       5.42,
       5.95,
       1.48,
       'Directeur régional (DIRECTEUR_REGIONAL)',
       [
-        'Suit en temps réel tous les SV provinciaux + le service DCSP rattaché à sa région.',
-        'Exporte le Total consolidé régional et compare ses services dans Reporting Power BI.',
+        'Droit de regard complet sur les SV territoriaux et le service DCSP de sa région (ne saisit pas, ne valide pas).',
+        'Exporte le Total consolidé régional et exploite le Reporting officiel Power BI de sa région.',
       ],
       C.navyMid,
     );
     addBulletCard(
-      s,
+      sA,
       6.83,
       5.42,
       5.95,
       1.48,
-      'Chef de division (CHEF_DIVISION)',
+      'Directeur DCSP (DIRECTEUR_DCSP — Équivalent DR)',
       [
-        'Contrôle les dossiers SOUMIS/CORRIGE via la cloche « À traiter » avant validation.',
-        'En cas d’anomalie, renvoie en REVOQUE DV avec motif obligatoire pour correction.',
+        'Rôle strictement équivalent au Directeur régional : droit de regard uniquement (ne saisit pas, ne valide pas).',
+        'Suit la Section IV de son service DCSP en lecture seule, télécharge les exports validés et utilise Power BI.',
       ],
       C.teal,
+    );
+
+    // Slide 3B — Validation régionale (Chef de division)
+    const sB = pptx.addSlide();
+    addHeader(
+      sB,
+      'Volet 3 · Chef de division vétérinaire (CHEF_DIVISION)',
+      'Contrôle qualité, Validation (VALIDE), Révocation (REVOQUE DV) & Total consolidé',
+    );
+    addImageFrame(
+      sB,
+      '18_division_validation.png',
+      0.55,
+      1.36,
+      7.95,
+      5.14,
+      'Chef de division — Contrôle détaillé des dossiers SOUMIS/CORRIGE (SV & DCSP), validation et Total consolidé division',
+    );
+    addBulletCard(
+      sB,
+      8.78,
+      1.36,
+      4.0,
+      2.62,
+      'Arbitrage exclusif au niveau régional',
+      [
+        'Seul le Chef de division valide (VALIDE) ou révoque (REVOQUE DV) les rapports de la division.',
+        'Valide à la fois les SV territoriaux et le service frontalier DCSP rattaché.',
+        'La validation alimente aussitôt les tableaux BI du DR, du Dir. DCSP et de la DC.',
+      ],
+      C.teal,
+    );
+    addBulletCard(
+      sB,
+      8.78,
+      4.2,
+      4.0,
+      2.66,
+      'Révocation motivée & Consolidation',
+      [
+        'En cas d’anomalie, renvoie en REVOQUE DV avec motif obligatoire précis.',
+        'Le rapport se déverrouille aussitôt chez le Chef de service pour retransmission (CORRIGE).',
+        'Export 1 clic du Total consolidé division en Excel / PDF.',
+      ],
+      C.rose,
     );
   }
 
   // =========================================================================
-  // VOLET 4 — CHEF DE SERVICE & DIRECTEUR DCSP (ONLY IF ALL OR SERVICE)
+  // VOLET 4 — CHEF DE SERVICE (PROVINCIAL & FRONTALIER DCSP)
   // =========================================================================
   if (!isSingle || scope === 'service') {
     const s1 = pptx.addSlide();
     addHeader(
       s1,
-      'Volet 4 · Chef de service & Directeur DCSP',
+      'Volet 4 · Chef de service vétérinaire (CHEF_SERVICE)',
       'Parcours guidé de saisie mensuelle en cascade (Section › Sous-section › Rubrique)',
     );
     addImageFrame(
@@ -829,35 +876,35 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     const s2 = pptx.addSlide();
     addHeader(
       s2,
-      'Volet 4 · Chef de service & Directeur DCSP',
-      'Saisie terrain (SV Provincial & DCSP), Sommaire, Soumission et Correction',
+      'Volet 4 · Chef de service vétérinaire (SV Provincial & Frontalier DCSP)',
+      'Saisie en cascade, Sommaire du canevas, Saisie DCSP (Section IV) et Correction',
     );
     addImageFrame(
       s2,
-      '19_chef_saisie_active.png',
+      '19_chef_saisie_cascade.png',
       0.55,
       1.36,
       3.92,
       3.12,
-      'SV Provincial : saisie progressive & totaux Σ',
+      'SV Provincial : cascade & totaux Σ',
     );
     addImageFrame(
       s2,
-      '18_chef_saisie_dcsp.png',
+      '20_chef_saisie_sommaire.png',
       4.7,
       1.36,
       3.92,
       3.12,
-      'Directeur DCSP : Section IV (Importation)',
+      'Panneau « Sommaire » : coches 100 %',
     );
     addImageFrame(
       s2,
-      '17_chef_saisie_canevas_dock.png',
+      '21_dcsp_saisie.png',
       8.85,
       1.36,
       3.92,
       3.12,
-      'Tiroir « Sommaire » : contrôle d’avancement',
+      'SV Frontalier DCSP : Section IV',
     );
     addBulletCard(
       s2,
@@ -869,7 +916,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       [
         'Enregistrement en brouillon illimité et totaux automatiques Σ en temps réel.',
         'Rubrique I.D (TIAC) : ajoutez 1 ligne par foyer ou validez à vide si aucun foyer.',
-        'Soumission sécurisée dès 100 % et téléchargement immédiat en Excel / PDF.',
+        'Soumission sécurisée à 100 % : le DR / Dir. DCSP consulte et le Chef de division valide.',
       ],
       C.teal,
     );
@@ -890,7 +937,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
   }
 
   // =========================================================================
-  // REPORTING OFFICIEL POWER BI (3 RICH ILLUSTRATED SLIDES FOR ALL PROFILES)
+  // REPORTING OFFICIEL POWER BI (4 RICH ILLUSTRATED SLIDES FOR ALL PROFILES)
   // =========================================================================
   {
     const s1 = pptx.addSlide();
@@ -914,17 +961,26 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     const s2 = pptx.addSlide();
     addHeader(
       s2,
-      'Reporting officiel (Power BI) · Studio multi-paramètres',
-      'Sélectionner 1 à 8 paramètres : Période / Année / Entre années · Ensemble vs Séparément',
+      'Reporting officiel (Power BI) · Tableau de bord BI & Architecture Studio',
+      'Ruban des 8 KPI DPA avec sparklines & Anatomie du Studio multi-paramètres',
+    );
+    addImageFrame(
+      s2,
+      '11_reporting_bi_kpi.png',
+      0.55,
+      1.36,
+      5.95,
+      4.9,
+      'Onglet « Tableau de bord BI » : filtres Mensuel/Annuel, 4 onglets et 8 cartes KPI sparklines',
     );
     addImageFrame(
       s2,
       WORKFLOW_DIAGRAMS.studioPowerBi.filename,
-      0.55,
-      1.32,
-      12.23,
-      5.24,
-      'Guide visuel annoté : filtrage Section › Rubrique, pré-sélections métier, comparaison 2024–2026, mode Ensemble (Superposé) vs Séparément (Fiches) et tableau croisé',
+      6.83,
+      1.36,
+      5.95,
+      4.9,
+      'Guide visuel annoté : 1 à 8 paramètres, 3 horizons temporels et mode Ensemble vs Séparément',
     );
   }
 
@@ -932,27 +988,90 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     const s3 = pptx.addSlide();
     addHeader(
       s3,
-      'Reporting officiel (Power BI) · Pilotage & Exports',
-      'Analyses mensuelles / interannuelles & Exports officiels Excel BI et PDF',
+      'Reporting officiel (Power BI) · Studio multi-paramètres en direct',
+      'Comparaison interannuelle (2024–2026) : Mode Ensemble vs Séparément (Fiches)',
     );
     addImageFrame(
       s3,
-      '12_central_reporting.png',
+      '12_reporting_studio_bi.png',
       0.55,
       1.36,
       5.95,
-      3.52,
-      'Bandeau Période & Périmètre, suivi de couverture et indicateurs consolidés',
+      3.62,
+      'Studio Power BI — Mode « Entre années · Ensemble (Superposé) » + tableau croisé',
     );
     addImageFrame(
       s3,
-      '20_central_reporting_2025.png',
+      '13_reporting_studio_fiches.png',
       6.83,
       1.36,
       5.95,
-      3.52,
-      'Bilan annuel complet et comparaisons pluri-exercices (2024, 2025, 2026)',
+      3.62,
+      'Studio Power BI — Mode « Séparément (Fiches) » : 1 carte graphique par paramètre',
     );
+    addBulletCard(
+      s3,
+      0.55,
+      5.42,
+      5.95,
+      1.48,
+      '3 horizons : Période · Sur l’année · Entre années',
+      [
+        'Sélectionnez 1 à 8 paramètres par Section / Rubrique ou via les pré-sélections métier.',
+        'Comparez M vs M-1, l’évolution Jan → Déc ou plusieurs exercices (2024, 2025, 2026).',
+      ],
+      C.navy,
+    );
+    addBulletCard(
+      s3,
+      6.83,
+      5.42,
+      5.95,
+      1.48,
+      'Séparément (Fiches) : idéal pour unités hétérogènes',
+      [
+        'Chaque paramètre dispose de sa propre échelle verticale (tonnes vs têtes vs actes).',
+        'Le choix Ensemble / Fiches est automatiquement reproduit dans les exports Excel & PDF.',
+      ],
+      C.teal,
+    );
+  }
+
+  {
+    const s4 = pptx.addSlide();
+    addHeader(
+      s4,
+      'Reporting officiel (Power BI) · Onglets complémentaires & Exports',
+      'Indicateurs DPA, Suivi des transmissions, Détail par rubrique & Exports BI',
+    );
+    addImageFrame(
+      s4,
+      '14_reporting_dpa.png',
+      0.55,
+      1.36,
+      3.92,
+      3.12,
+      'Onglet « Indicateurs DPA » (Synthèse & TIAC)',
+    );
+    addImageFrame(
+      s4,
+      '15_reporting_suivi.png',
+      4.7,
+      1.36,
+      3.92,
+      3.12,
+      'Onglet « Suivi des transmissions » (Couverture)',
+    );
+    addImageFrame(
+      s4,
+      '16_reporting_rubriques.png',
+      8.85,
+      1.36,
+      3.92,
+      3.12,
+      'Onglet « Détail par rubrique » (Exploration fine)',
+    );
+
     const highlights = [
       {
         t: 'Classeur Excel BI (.xlsx)',
@@ -961,7 +1080,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       },
       {
         t: 'Dossier exécutif PDF (.pdf)',
-        d: 'En-tête officiel au nom exact de votre service ou région, 8 KPI, graphiques Ensemble ou Fiches et synthèse active DPA.',
+        d: 'En-tête officiel ONSSA / e-Reporting au nom exact de votre service ou région, 8 KPI, graphiques Ensemble ou Fiches et synthèse DPA.',
         c: C.navy,
       },
       {
@@ -972,38 +1091,38 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     ];
     highlights.forEach((h, i) => {
       const hx = 0.55 + i * 4.14;
-      s3.addShape(pptx.ShapeType.roundRect, {
+      s4.addShape(pptx.ShapeType.roundRect, {
         x: hx,
-        y: 5.36,
+        y: 5.05,
         w: 3.94,
-        h: 1.5,
+        h: 1.8,
         rectRadius: 0.1,
         fill: { color: C.white },
         line: { color: C.border, width: 1 },
       });
-      s3.addShape(pptx.ShapeType.rect, {
+      s4.addShape(pptx.ShapeType.rect, {
         x: hx,
-        y: 5.36,
+        y: 5.05,
         w: 3.94,
         h: 0.08,
         fill: { color: h.c },
         line: { type: 'none' },
       });
-      s3.addText(h.t, {
+      s4.addText(h.t, {
         x: hx + 0.16,
-        y: 5.52,
+        y: 5.22,
         w: 3.62,
-        h: 0.32,
+        h: 0.34,
         fontFace: FONT,
         fontSize: 11.8,
         bold: true,
         color: h.c,
       });
-      s3.addText(h.d, {
+      s4.addText(h.d, {
         x: hx + 0.16,
-        y: 5.88,
+        y: 5.62,
         w: 3.62,
-        h: 0.88,
+        h: 1.12,
         fontFace: FONT,
         fontSize: 9.8,
         color: C.slate600,
@@ -1012,7 +1131,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
   }
 
   // =========================================================================
-  // FINAL SLIDE — ROLE-SCOPED PERMISSIONS MATRIX
+  // FINAL SLIDE — ROLE-SCOPED PERMISSIONS MATRIX (6 ROLES INCLUDING DIR. DCSP)
   // =========================================================================
   {
     const s = pptx.addSlide();
@@ -1021,7 +1140,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       'Synthèse & Matrice des droits (RBAC)',
       scope === 'regional' || scope === 'service'
         ? `Vos droits et périmètre — ${PROFILE_GUIDES[scope].title}`
-        : 'Matrice complète des droits et responsabilités par profil',
+        : 'Matrice complète des droits et responsabilités des 6 profils',
     );
 
     const headerCells: PptxGenJS.TableCell[] =
@@ -1029,20 +1148,22 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
         ? [
             { text: 'Module / Action', options: { bold: true, color: C.white, fill: { color: C.navy } } },
             { text: 'Directeur régional', options: { bold: true, color: C.white, fill: { color: C.navyMid }, align: 'center' } },
+            { text: 'Directeur DCSP', options: { bold: true, color: C.white, fill: { color: C.navyMid }, align: 'center' } },
             { text: 'Chef de division', options: { bold: true, color: C.white, fill: { color: C.teal }, align: 'center' } },
           ]
         : scope === 'service'
           ? [
               { text: 'Module / Action', options: { bold: true, color: C.white, fill: { color: C.navy } } },
-              { text: 'Chef de service / Directeur DCSP', options: { bold: true, color: C.white, fill: { color: C.teal }, align: 'center' } },
+              { text: 'Chef de service (SV provincial & frontalier DCSP)', options: { bold: true, color: C.white, fill: { color: C.teal }, align: 'center' } },
             ]
           : [
               { text: 'Module / Action', options: { bold: true, color: C.white, fill: { color: C.navy } } },
-              { text: 'Admin national', options: { bold: true, color: C.white, fill: { color: C.navy }, align: 'center' } },
+              { text: 'Admin', options: { bold: true, color: C.white, fill: { color: C.navy }, align: 'center' } },
               { text: 'Dir. centrale', options: { bold: true, color: C.white, fill: { color: C.teal }, align: 'center' } },
               { text: 'Dir. régionale', options: { bold: true, color: C.white, fill: { color: C.navyMid }, align: 'center' } },
-              { text: 'Chef division', options: { bold: true, color: C.white, fill: { color: C.navyMid }, align: 'center' } },
-              { text: 'Chef service / DCSP', options: { bold: true, color: C.white, fill: { color: C.navy }, align: 'center' } },
+              { text: 'Dir. DCSP', options: { bold: true, color: C.white, fill: { color: C.navyMid }, align: 'center' } },
+              { text: 'Chef division', options: { bold: true, color: C.white, fill: { color: C.teal }, align: 'center' } },
+              { text: 'Chef service', options: { bold: true, color: C.white, fill: { color: C.navy }, align: 'center' } },
             ];
 
     const bodyRows: PptxGenJS.TableRow[] = PERMISSION_MATRIX.map((r, idx) => {
@@ -1051,6 +1172,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
         return [
           { text: r.capability, options: { bold: true, color: C.navy, fill: { color: bg } } },
           { text: r.regional, options: { align: 'center', fill: { color: bg } } },
+          { text: r.dcspDirector, options: { align: 'center', fill: { color: bg } } },
           { text: r.division, options: { align: 'center', fill: { color: bg } } },
         ];
       }
@@ -1065,6 +1187,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
         { text: r.admin, options: { align: 'center', fill: { color: bg } } },
         { text: r.central, options: { align: 'center', fill: { color: bg } } },
         { text: r.regional, options: { align: 'center', fill: { color: bg } } },
+        { text: r.dcspDirector, options: { align: 'center', fill: { color: bg } } },
         { text: r.division, options: { align: 'center', fill: { color: bg } } },
         { text: r.service, options: { align: 'center', fill: { color: bg } } },
       ];
@@ -1072,19 +1195,19 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
 
     const colW =
       scope === 'regional'
-        ? [4.63, 3.8, 3.8]
+        ? [3.53, 2.9, 2.9, 2.9]
         : scope === 'service'
           ? [5.43, 6.8]
-          : [2.83, 1.88, 1.88, 1.88, 1.88, 1.88];
+          : [2.51, 1.62, 1.62, 1.62, 1.62, 1.62, 1.62];
 
     s.addTable([headerCells, ...bodyRows], {
       x: 0.55,
-      y: 1.34,
+      y: 1.32,
       w: 12.23,
       colW,
-      rowH: 0.45,
+      rowH: 0.44,
       fontFace: FONT,
-      fontSize: scope === 'all' || scope === 'admin' || scope === 'central' ? 9.2 : 10.5,
+      fontSize: scope === 'all' || scope === 'admin' || scope === 'central' ? 8.3 : 9.8,
       color: C.slate900,
       border: { type: 'solid', color: C.border, pt: 0.7 },
       valign: 'middle',
@@ -1101,14 +1224,14 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       line: { color: C.teal, width: 1 },
     });
     s.addText(
-      'Cloisonnement serveur strict : les données, les consolidations, le Reporting Power BI et le présent manuel (Web, PDF & PPTX) s’adaptent automatiquement à votre profil.',
+      'Règle de gouvernance : le Directeur régional et le Directeur DCSP exercent un droit de regard en lecture seule (ne saisissent pas, ne valident pas) ; la validation relève du Chef de division ou de la Direction centrale.',
       {
         x: 0.75,
         y: 6.46,
         w: 11.83,
         h: 0.34,
         fontFace: FONT,
-        fontSize: 10.4,
+        fontSize: 9.8,
         bold: true,
         color: C.navy,
       },
@@ -1117,7 +1240,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
 
   const out = (await pptx.write({ outputType: 'nodebuffer' })) as Buffer;
   const slug = isSingle ? scope : 'complet';
-  const filename = `Presentation_VETRA_ONSSA_${slug}.pptx`;
+  const filename = `Presentation_e-Reporting_ONSSA_${slug}.pptx`;
 
   return new Response(new Uint8Array(out), {
     headers: {
