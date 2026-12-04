@@ -94,6 +94,15 @@ export default function Reporting({
     trend: filters.trend,
     span: String(filters.span),
   });
+  if (filters.trend === 'months' && filters.compareMonths?.length) {
+    filters.compareMonths.forEach((m) => params.append('compareMonth', String(m)));
+  }
+  if (filters.trend === 'years' && filters.compareYears?.length) {
+    filters.compareYears.forEach((y) => params.append('compareYear', String(y)));
+  }
+  if (filters.trend === 'years' && filters.compareYearScope === 'month') {
+    params.set('compareYearScope', 'month');
+  }
   filters.ids.forEach((id) => params.append('id', id));
   filters.rubrics.forEach((id) => params.append('rubric', id));
   const key = params.toString();
@@ -119,7 +128,7 @@ export default function Reporting({
     return () => controller.abort();
   }, [key, canQuery]);
 
-  const found = canQuery && result?.key === key ? result.analysis : null;
+  const found = canQuery && result ? result.analysis : null;
   const analysis = found
     ? {
         ...found,
@@ -247,6 +256,10 @@ export default function Reporting({
                     update({
                       mode,
                       trend: mode === 'year' ? 'years' : 'months',
+                      compareMode: mode === 'year' ? 'interannual' : 'year',
+                      compareMonths: undefined,
+                      compareYears: undefined,
+                      compareYearScope: undefined,
                     });
                   }}
                 >
@@ -492,10 +505,10 @@ export default function Reporting({
           {/* TAB 1: Power BI Executive Canvas */}
           {activeTab === 'bi' && (
             <ReportingBiDashboard
-              key={key}
               analysis={analysis}
               filters={filters}
               onUpdateFilters={update}
+              yearOptions={yearOptions}
               forcedCurveMode={forcedCurveMode}
               onClearForcedMode={() => setForcedCurveMode(null)}
             />

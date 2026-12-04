@@ -1322,17 +1322,27 @@ export async function handlePreviewRoute(
         503,
       );
     }
+    const minCompareYear = filters.compareYears?.length
+      ? Math.min(...filters.compareYears)
+      : filters.year;
+    const maxCompareYear = filters.compareYears?.length
+      ? Math.max(...filters.compareYears)
+      : filters.year;
     const minYear = Math.max(
       1900,
-      filters.year - (filters.trend === 'years' ? filters.span - 1 : 1),
+      Math.min(
+        filters.year - (filters.trend === 'years' ? filters.span - 1 : 1),
+        minCompareYear - 1,
+      ),
     );
+    const maxYear = Math.max(filters.year, maxCompareYear);
     const eligibleIds = new Set(eligible.map((s) => s.id));
     const reports = store.reports.filter(
       (r) =>
         r.divisionCode === division &&
         eligibleIds.has(r.serviceId) &&
         r.year >= minYear &&
-        r.year <= filters.year,
+        r.year <= maxYear,
     );
     if (division === 'DPPA') {
       const analysis = analyzeDppa(

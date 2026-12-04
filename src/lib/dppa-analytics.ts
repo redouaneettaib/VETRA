@@ -2,6 +2,8 @@ import {
   formatDeltaPct,
   formatVariationLabel,
   months,
+  parseTemporalFilters,
+  resolveAnalysisPeriods,
   resolveGlobalScopeLabel,
   type BiKpi,
   type Entity,
@@ -76,20 +78,7 @@ function round2(n: number): number {
 }
 
 export function parseDppaFilters(params: URLSearchParams): Filters {
-  const year = Number(params.get('year'));
-  const month = Number(params.get('month') ?? 1);
-  const span = Number(params.get('span') ?? 5);
-  if (
-    !Number.isInteger(year) ||
-    year < 1900 ||
-    year > 9999 ||
-    !Number.isInteger(month) ||
-    month < 1 ||
-    month > 12 ||
-    ![3, 5, 10].includes(span)
-  ) {
-    throw Error('Période invalide');
-  }
+  const temporal = parseTemporalFilters(params);
   const rubrics = [...new Set(params.getAll('rubric'))];
   if (rubrics.some((id) => !Object.hasOwn(dppaRubricLabels, id))) {
     throw Error('Rubrique DPPA invalide');
@@ -108,17 +97,13 @@ export function parseDppaFilters(params: URLSearchParams): Filters {
   const layout: 'combined' | 'separate' =
     params.get('layout') === 'separate' ? 'separate' : 'combined';
   return {
-    year,
-    month,
-    span,
+    ...temporal,
     group,
     rubrics,
     metric,
     metrics: requestedMetrics,
     layout,
     ids: [...new Set(params.getAll('id'))],
-    mode: params.get('mode') === 'year' ? 'year' : 'month',
-    trend: params.get('trend') === 'years' ? 'years' : 'months',
   };
 }
 
@@ -189,6 +174,8 @@ export function aggregateDppaSynthesisFromReports(
 
 export type DppaBiVolumePoint = {
   label: string;
+  year: number;
+  month: number;
   localInspecteT: number;
   localSaisiesT: number;
   importT: number;
@@ -260,19 +247,7 @@ export function analyzeDppa(
           .filter((e) => filters.ids.includes(e.id))
           .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 
-  const periods =
-    filters.trend === 'months'
-      ? months.map((label, index) => ({
-          label,
-          year: filters.year,
-          month: index + 1,
-        }))
-      : Array.from(
-          { length: filters.span },
-          (_, index) => filters.year - filters.span + 1 + index,
-        )
-          .filter((year) => year >= 1900)
-          .map((year) => ({ label: String(year), year, month: 0 }));
+  const periods = resolveAnalysisPeriods(filters);
 
   const indicators = [...dppaMetrics].filter(
     ([, field]) =>
@@ -431,6 +406,8 @@ export function analyzeDppa(
     ).length;
     return {
       label: p.label,
+      year: p.year,
+      month: p.month,
       localInspecteT: round2(
         pSyn.totals.localInspecteT + pSyn.totals.restaurationQteT,
       ),

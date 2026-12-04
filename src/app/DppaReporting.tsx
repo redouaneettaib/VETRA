@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import {
   Activity,
   Anchor,
@@ -9,18 +9,13 @@ import {
   BarChart3,
   Calendar,
   CalendarDays,
-  Check,
   ChevronDown,
   ClipboardCheck,
-  Columns2,
   FileBarChart2,
   Globe,
-  Grid2x2,
   Layers,
   LayoutDashboard,
   Minus,
-  RotateCcw,
-  SlidersHorizontal,
   Table2,
   TrendingUp,
 } from 'lucide-react';
@@ -32,7 +27,6 @@ import {
   type Service,
 } from '@/lib/analytics';
 import {
-  dppaMetrics,
   dppaRubricLabels,
   formatDppa,
   type DppaAnalysis,
@@ -41,6 +35,7 @@ import { DPPA_RUBRIC_DEFS } from '@/lib/dppa-canevas';
 import { formatDppaValue } from '@/lib/dppa-forms';
 import ReportEmail from './ReportEmail';
 import ReportShare from './ReportShare';
+import ReportingBiExplorer from './ReportingBiExplorer';
 import RubricIcon from './RubricIcon';
 
 type DppaBiTab = 'bi' | 'dppa' | 'suivi' | 'rubrics';
@@ -171,10 +166,6 @@ export default function DppaReporting({
     key: string;
     analysis: DppaAnalysis;
   } | null>(null);
-  const [explorerRubric, setExplorerRubric] = useState('ALL');
-  const [explorerChartKind, setExplorerChartKind] = useState<'line' | 'bar'>(
-    'line',
-  );
   const chartTitleId = useId();
 
   const currentMaxYear = Math.max(initialYear, new Date().getFullYear()) + 1;
@@ -208,6 +199,15 @@ export default function DppaReporting({
     trend: filters.trend,
     span: String(filters.span),
   });
+  if (filters.trend === 'months' && filters.compareMonths?.length) {
+    filters.compareMonths.forEach((m) => params.append('compareMonth', String(m)));
+  }
+  if (filters.trend === 'years' && filters.compareYears?.length) {
+    filters.compareYears.forEach((y) => params.append('compareYear', String(y)));
+  }
+  if (filters.trend === 'years' && filters.compareYearScope === 'month') {
+    params.set('compareYearScope', 'month');
+  }
   filters.ids.forEach((id) => params.append('id', id));
   filters.rubrics.forEach((id) => params.append('rubric', id));
   const key = params.toString();
@@ -235,7 +235,7 @@ export default function DppaReporting({
     return () => controller.abort();
   }, [key, canQuery]);
 
-  const found = canQuery && result?.key === key ? result.analysis : null;
+  const found = canQuery && result ? result.analysis : null;
   const analysis = found
     ? {
         ...found,
@@ -269,23 +269,6 @@ export default function DppaReporting({
     (filters.mode === 'year'
       ? String(filters.year)
       : `${months[filters.month - 1]} ${filters.year}`);
-
-  // Explorer metrics selection
-  const selectedExplorerIds = useMemo(() => {
-    if (!analysis) return [];
-    const valid = (filters.metrics ?? []).filter((id) =>
-      analysis.indicators.some((ind) => ind.id === id),
-    );
-    if (valid.length > 0) return valid;
-    const defaults = [
-      'I_total_inspecte',
-      'V_pp_total_imp_admis',
-      'VI_total_t_exporte',
-    ].filter((id) => analysis.indicators.some((ind) => ind.id === id));
-    return defaults.length > 0
-      ? defaults
-      : analysis.indicators.slice(0, 2).map((i) => i.id);
-  }, [analysis, filters.metrics]);
 
   const tabs: { id: DppaBiTab; label: string; icon: typeof LayoutDashboard }[] =
     [
@@ -383,6 +366,10 @@ export default function DppaReporting({
                     update({
                       mode,
                       trend: mode === 'year' ? 'years' : 'months',
+                      compareMode: mode === 'year' ? 'interannual' : 'year',
+                      compareMonths: undefined,
+                      compareYears: undefined,
+                      compareYearScope: undefined,
                     });
                   }}
                 >
@@ -894,7 +881,15 @@ export default function DppaReporting({
                                 ? 'font-bold text-sky-800'
                                 : 'text-slate-500'
                             }
-                            onClick={() => update({ trend: 'months' })}
+                            onClick={() =>
+                              update({
+                                trend: 'months',
+                                compareMode: 'year',
+                                compareMonths: undefined,
+                                compareYears: undefined,
+                                compareYearScope: undefined,
+                              })
+                            }
                           >
                             12 mois
                           </button>
@@ -906,7 +901,14 @@ export default function DppaReporting({
                                 ? 'font-bold text-sky-800'
                                 : 'text-slate-500'
                             }
-                            onClick={() => update({ trend: 'years' })}
+                            onClick={() =>
+                              update({
+                                trend: 'years',
+                                compareMode: 'interannual',
+                                compareMonths: undefined,
+                                compareYears: undefined,
+                              })
+                            }
                           >
                             Pluriannuel
                           </button>
@@ -1183,162 +1185,14 @@ export default function DppaReporting({
                 )}
               </div>
 
-              {/* Multi-parameter DPPA BI Explorer */}
-              <article className="panel space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-bold text-navy flex items-center gap-2">
-                      <SlidersHorizontal size={17} className="text-sky-700" />
-                      Explorateur multi-paramètres DPPA
-                    </h3>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Comparez plusieurs indicateurs DPPA en courbe ou barres
-                      (séries combinées ou panneaux séparés)
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label="Filtrer les indicateurs par section DPPA"
-                      className="text-xs border rounded-lg px-2.5 py-1.5"
-                      value={explorerRubric}
-                      onChange={(e) => setExplorerRubric(e.target.value)}
-                    >
-                      <option value="ALL">Toutes sections DPPA</option>
-                      {DPPA_RUBRIC_DEFS.map((def) => (
-                        <option key={def.id} value={def.id}>
-                          {def.sectionCode} · {def.shortTitle}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExplorerChartKind((k) =>
-                          k === 'line' ? 'bar' : 'line',
-                        )
-                      }
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 inline-flex items-center gap-1"
-                    >
-                      <BarChart3 size={13} />
-                      {explorerChartKind === 'line' ? 'Courbes' : 'Barres'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        update({
-                          layout:
-                            filters.layout === 'separate'
-                              ? 'combined'
-                              : 'separate',
-                        })
-                      }
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 inline-flex items-center gap-1"
-                    >
-                      {filters.layout === 'separate' ? (
-                        <Grid2x2 size={13} />
-                      ) : (
-                        <Columns2 size={13} />
-                      )}
-                      {filters.layout === 'separate'
-                        ? 'Graphiques séparés'
-                        : 'Combinés'}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-48 overflow-y-auto border rounded-xl p-3">
-                  {analysis.indicators
-                    .filter(
-                      (ind) =>
-                        explorerRubric === 'ALL' ||
-                        ind.rubric === explorerRubric,
-                    )
-                    .map((ind) => {
-                      const active = selectedExplorerIds.includes(ind.id);
-                      return (
-                        <button
-                          key={ind.id}
-                          type="button"
-                          onClick={() => {
-                            const next = active
-                              ? selectedExplorerIds.filter((x) => x !== ind.id)
-                              : [...selectedExplorerIds, ind.id].slice(0, 6);
-                            update({ metrics: next });
-                          }}
-                          className={`text-left text-xs px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 transition-colors ${
-                            active
-                              ? 'border-sky-700 bg-sky-50 text-sky-950 font-semibold'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <span className="truncate">
-                            <span className="text-[10px] text-slate-500 mr-1">
-                              {ind.rubric}
-                            </span>
-                            {ind.label}
-                          </span>
-                          {active && (
-                            <Check
-                              size={13}
-                              className="text-sky-700 shrink-0"
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                </div>
-
-                {selectedExplorerIds.length > 0 && (
-                  <div className="scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Indicateur DPPA</th>
-                          {analysis.results.map((g) => (
-                            <th key={g.id} className="text-right">
-                              {g.name} (Actuel / Préc.)
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {selectedExplorerIds.map((id) => {
-                          const meta = dppaMetrics.get(id);
-                          const kind = meta?.kind ?? 'decimal';
-                          return (
-                            <tr key={id}>
-                              <th scope="row">
-                                <span className="text-xs text-slate-500 mr-1.5">
-                                  {meta?.rubric}
-                                </span>
-                                {meta?.label ?? id}
-                              </th>
-                              {analysis.results.map((g) => {
-                                const now = g.current.values[id] ?? null;
-                                const prev = g.previous.values[id] ?? null;
-                                return (
-                                  <td
-                                    key={g.id}
-                                    className="text-right tabular-nums"
-                                  >
-                                    <b className="text-navy">
-                                      {formatDppa(now, kind, meta?.unit)}
-                                    </b>
-                                    <div className="text-[11px] text-slate-500">
-                                      Préc. :{' '}
-                                      {formatDppa(prev, kind, meta?.unit)}
-                                    </div>
-                                  </td>
-                                );
-                              })}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </article>
+              {/* Full Interactive Multi-Parameter DPPA BI Studio */}
+              <ReportingBiExplorer
+                division="DPPA"
+                analysis={analysis}
+                filters={filters}
+                onUpdateFilters={update}
+                yearOptions={yearOptions}
+              />
             </div>
           )}
 

@@ -79,6 +79,10 @@ export type Filters = {
   mode: 'month' | 'year';
   trend: 'months' | 'years';
   span: number;
+  compareMonths?: number[];
+  compareYears?: number[];
+  compareYearScope?: 'full' | 'month';
+  compareMode?: 'period' | 'range' | 'months' | 'year' | 'interannual';
   group: 'all' | 'region' | 'service';
   ids: string[];
   rubrics: string[];
@@ -116,6 +120,8 @@ export type BiKpi = {
 
 export type BiVolumePoint = {
   label: string;
+  year: number;
+  month: number;
   localControleT: number;
   localSaisiesT: number;
   importT: number;
@@ -203,7 +209,7 @@ export function resolveGlobalScopeLabel(services: Service[]): string {
   return `Périmètre national (${uniqueRegions.length} DR · ${services.length} SV)`;
 }
 
-export function parseFilters(params: URLSearchParams): Filters {
+export function parseTemporalFilters(params: URLSearchParams) {
   const year = Number(params.get('year'));
   const month = Number(params.get('month') ?? 1);
   const span = Number(params.get('span') ?? 5);
@@ -214,9 +220,138 @@ export function parseFilters(params: URLSearchParams): Filters {
     !Number.isInteger(month) ||
     month < 1 ||
     month > 12 ||
-    ![3, 5, 10].includes(span)
+    !Number.isInteger(span) ||
+    span < 1 ||
+    span > 15
   )
     throw Error('Période invalide');
+
+  const rawCompareMonths = params
+    .getAll('compareMonth')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  const compareMonthsParsed = rawCompareMonths.map((m) => Number(m));
+  if (
+    compareMonthsParsed.some(
+      (m) => !Number.isInteger(m) || m < 1 || m > 12,
+    )
+  ) {
+    throw Error('Mois de comparaison invalide');
+  }
+  const compareMonths = compareMonthsParsed.length
+    ? [...new Set(compareMonthsParsed)].sort((a, b) => a - b)
+    : undefined;
+
+  const rawCompareYears = params
+    .getAll('compareYear')
+    .map((y) => y.trim())
+    .filter(Boolean);
+  const compareYearsParsed = rawCompareYears.map((y) => Number(y));
+  if (
+    compareYearsParsed.some(
+      (y) => !Number.isInteger(y) || y < 1900 || y > 9999,
+    )
+  ) {
+    throw Error('Année de comparaison invalide');
+  }
+  const compareYears = compareYearsParsed.length
+    ? [...new Set(compareYearsParsed)].sort((a, b) => a - b)
+    : undefined;
+
+  const compareYearScope: 'full' | 'month' | undefined =
+    params.get('compareYearScope') === 'month' ? 'month' : undefined;
+
+  return {
+    year,
+    month,
+    span,
+    compareMonths,
+    compareYears,
+    compareYearScope,
+    mode: (params.get('mode') === 'year' ? 'year' : 'month') as 'month' | 'year',
+    trend: (params.get('trend') === 'years' ? 'years' : 'months') as
+      | 'months'
+      | 'years',
+  };
+}
+
+export function resolveAnalysisPeriods(filters: Filters) {
+  if (filters.trend === 'months') {
+    const selectedMonths =
+      filters.compareMonths && filters.compareMonths.length > 0
+        ? [...new Set(filters.compareMonths)]
+            .filter((m) => Number.isInteger(m) && m >= 1 && m <= 12)
+            .sort((a, b) => a - b)
+        : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    const effectiveMonths = selectedMonths.length
+      ? selectedMonths
+      : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    return effectiveMonths.map((m) => ({
+      label: months[m - 1],
+      year: filters.year,
+      month: m,
+    }));
+  }
+
+  const selectedYears =
+    filters.compareYears && filters.compareYears.length > 0
+      ? [...new Set(filters.compareYears)]
+          .filter((y) => Number.isInteger(y) && y >= 1900 && y <= 9999)
+          .sort((a, b) => a - b)
+      : Array.from(
+          { length: filters.span },
+          (_, index) => filters.year - filters.span + 1 + index,
+        ).filter((year) => year >= 1900);
+  const yearMonth =
+    filters.compareYearScope === 'month' ? filters.month : 0;
+
+  return selectedYears.map((year) => ({
+    label:
+      yearMonth > 0
+        ? `${months[yearMonth - 1].slice(0, 3)} ${year}`
+        : String(year),
+    year,
+    month: yearMonth,
+  }));
+}
+
+export function formatHorizonLabel(
+  filters: Filters,
+  periods?: { label: string; year: number; month: number }[],
+): string {
+  if (filters.trend === 'years') {
+    const yrs =
+      filters.compareYears && filters.compareYears.length > 0
+        ? [...new Set(filters.compareYears)].sort((a, b) => a - b)
+        : periods?.map((p) => p.year);
+    const scopeSuffix =
+      filters.compareYearScope === 'month'
+        ? ` · ${months[filters.month - 1]}`
+        : '';
+    if (yrs && yrs.length > 0) {
+      return yrs.length === 1
+        ? `Année ${yrs[0]}${scopeSuffix}`
+        : `Années ${yrs.join(', ')}${scopeSuffix}`;
+    }
+    return `${filters.span} dernières années${scopeSuffix}`;
+  }
+  const ms =
+    filters.compareMonths && filters.compareMonths.length > 0
+      ? [...new Set(filters.compareMonths)].sort((a, b) => a - b)
+      : null;
+  if (ms && ms.length > 0 && ms.length < 12) {
+    const isContiguous =
+      ms.length >= 2 && ms.every((m, idx) => idx === 0 || m === ms[idx - 1] + 1);
+    if (isContiguous) {
+      return `${months[ms[0] - 1]} – ${months[ms[ms.length - 1] - 1]} ${filters.year}`;
+    }
+    return `${ms.map((m) => months[m - 1].slice(0, 3)).join(', ')} ${filters.year}`;
+  }
+  return `Année ${filters.year} (12 mois)`;
+}
+
+export function parseFilters(params: URLSearchParams): Filters {
+  const temporal = parseTemporalFilters(params);
   const rubrics = [...new Set(params.getAll('rubric'))];
   if (rubrics.some((id) => !Object.hasOwn(rubricLabels, id)))
     throw Error('Rubrique invalide');
@@ -232,17 +367,13 @@ export function parseFilters(params: URLSearchParams): Filters {
   const layout: 'combined' | 'separate' =
     params.get('layout') === 'separate' ? 'separate' : 'combined';
   return {
-    year,
-    month,
-    span,
+    ...temporal,
     group,
     rubrics,
     metric,
     metrics: requestedMetrics,
     layout,
     ids: [...new Set(params.getAll('id'))],
-    mode: params.get('mode') === 'year' ? 'year' : 'month',
-    trend: params.get('trend') === 'years' ? 'years' : 'months',
   };
 }
 
@@ -483,19 +614,7 @@ export function analyze(
       : catalog
           .filter((entity) => filters.ids.includes(entity.id))
           .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  const periods =
-    filters.trend === 'months'
-      ? months.map((label, index) => ({
-          label,
-          year: filters.year,
-          month: index + 1,
-        }))
-      : Array.from(
-          { length: filters.span },
-          (_, index) => filters.year - filters.span + 1 + index,
-        )
-          .filter((year) => year >= 1900)
-          .map((year) => ({ label: String(year), year, month: 0 }));
+  const periods = resolveAnalysisPeriods(filters);
   const indicators = [...metrics].filter(
     ([, field]) =>
       !filters.rubrics.length || filters.rubrics.includes(field.rubric),
@@ -659,6 +778,8 @@ export function analyze(
     ).length;
     return {
       label: p.label,
+      year: p.year,
+      month: p.month,
       localControleT: pHead.localControleT,
       localSaisiesT: pHead.localSaisiesT,
       importT: pHead.importT,

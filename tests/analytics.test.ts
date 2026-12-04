@@ -238,5 +238,129 @@ describe('Reporting BI officiel & nommage du périmètre', () => {
       (await PDFDocument.load(await pdf.arrayBuffer())).getPageCount(),
     ).toBeGreaterThan(0);
   });
-});
 
+  it('compare les paramètres sur une plage de mois, des mois au choix, ou 1 à plusieurs années (DPA + exports)', async () => {
+    const multiYearReports = [
+      { serviceId: 's1', year: 2024, month: 1, data: { B9: 4, K297: 8 } },
+      { serviceId: 's1', year: 2024, month: 5, data: { B9: 11 } },
+      { serviceId: 's1', year: 2025, month: 1, data: { B9: 7 } },
+      { serviceId: 's1', year: 2025, month: 12, data: { B9: 3 } },
+      { serviceId: 's1', year: 2026, month: 1, data: { B9: 10, K297: 5 } },
+      { serviceId: 's1', year: 2026, month: 2, data: { B9: 12 } },
+      { serviceId: 's1', year: 2026, month: 3, data: { B9: 6, K297: 10 } },
+      { serviceId: 's2', year: 2026, month: 1, data: { B9: 9 } },
+    ];
+
+    // 1. Plage donnée : Janvier, Février et Mars 2026
+    const rangeFilters = parseFilters(
+      new URLSearchParams(
+        'year=2026&month=1&trend=months&compareMonth=1&compareMonth=2&compareMonth=3&metric=H9&metric=B9',
+      ),
+    );
+    const rangeAnalysis = analyze(rangeFilters, services, multiYearReports);
+    expect(rangeAnalysis.periods.map((p) => p.label)).toEqual([
+      'Janvier',
+      'Février',
+      'Mars',
+    ]);
+    expect(rangeAnalysis.bi.volumesTrend).toHaveLength(3);
+    expect(rangeAnalysis.bi.volumesTrend.map((v) => v.month)).toEqual([1, 2, 3]);
+    expect(rangeAnalysis.results[0].trend.map((t) => t.values.B9)).toEqual([
+      19, 12, 6,
+    ]);
+
+    const rangeXlsx = await exportAnalysis(rangeAnalysis, 'xlsx');
+    const rangeBook = new ExcelJS.Workbook();
+    await rangeBook.xlsx.load(await rangeXlsx.arrayBuffer());
+    expect(rangeBook.getWorksheet('Analyse comparative')).toBeDefined();
+    const rangePdf = await exportAnalysis(rangeAnalysis, 'pdf');
+    expect(
+      (await PDFDocument.load(await rangePdf.arrayBuffer())).getPageCount(),
+    ).toBeGreaterThan(0);
+
+    // 2. Plusieurs mois non contigus de l'année (Janvier & Mars)
+    const sparseMonthsAnalysis = analyze(
+      parseFilters(
+        new URLSearchParams(
+          'year=2026&month=1&trend=months&compareMonth=1&compareMonth=3&metric=B9',
+        ),
+      ),
+      services,
+      multiYearReports,
+    );
+    expect(sparseMonthsAnalysis.periods.map((p) => p.label)).toEqual([
+      'Janvier',
+      'Mars',
+    ]);
+    expect(
+      sparseMonthsAnalysis.results[0].trend.map((t) => t.values.B9),
+    ).toEqual([19, 6]);
+
+    // 3. Comparaison sur 1 année seule (2026)
+    const oneYearAnalysis = analyze(
+      parseFilters(
+        new URLSearchParams(
+          'year=2026&month=1&trend=years&compareYear=2026&metric=B9',
+        ),
+      ),
+      services,
+      multiYearReports,
+    );
+    expect(oneYearAnalysis.periods.map((p) => p.label)).toEqual(['2026']);
+    expect(oneYearAnalysis.results[0].trend[0].values.B9).toBe(37);
+
+    // 4. Comparaison entre 2 années choisies (2024 et 2026) — année complète
+    const twoYearsAnalysis = analyze(
+      parseFilters(
+        new URLSearchParams(
+          'year=2026&month=1&trend=years&compareYear=2024&compareYear=2026&metric=B9',
+        ),
+      ),
+      services,
+      multiYearReports,
+    );
+    expect(twoYearsAnalysis.periods.map((p) => p.label)).toEqual([
+      '2024',
+      '2026',
+    ]);
+    expect(twoYearsAnalysis.results[0].trend.map((t) => t.values.B9)).toEqual([
+      15, 37,
+    ]);
+
+    // 5. Comparaison interannuelle sur un même mois (Janvier 2024, 2025, 2026)
+    const sameMonthYearsAnalysis = analyze(
+      parseFilters(
+        new URLSearchParams(
+          'year=2026&month=1&trend=years&compareYear=2024&compareYear=2025&compareYear=2026&compareYearScope=month&metric=B9',
+        ),
+      ),
+      services,
+      multiYearReports,
+    );
+    expect(sameMonthYearsAnalysis.periods.map((p) => p.label)).toEqual([
+      'Jan 2024',
+      'Jan 2025',
+      'Jan 2026',
+    ]);
+    expect(
+      sameMonthYearsAnalysis.results[0].trend.map((t) => t.values.B9),
+    ).toEqual([4, 7, 19]);
+
+    const yearsXlsx = await exportAnalysis(sameMonthYearsAnalysis, 'xlsx');
+    expect(
+      Buffer.from(await yearsXlsx.arrayBuffer()).subarray(0, 2).toString('ascii'),
+    ).toBe('PK');
+    const yearsPdf = await exportAnalysis(sameMonthYearsAnalysis, 'pdf');
+    expect(
+      (await PDFDocument.load(await yearsPdf.arrayBuffer())).getPageCount(),
+    ).toBeGreaterThan(0);
+
+    // 6. Rejet des paramètres temporels invalides
+    expect(() =>
+      parseFilters(new URLSearchParams('year=2026&month=1&compareMonth=13')),
+    ).toThrow();
+    expect(() =>
+      parseFilters(new URLSearchParams('year=2026&month=1&compareYear=1800')),
+    ).toThrow();
+  });
+});

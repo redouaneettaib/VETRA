@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   BarChart3,
   Calendar,
+  CalendarRange,
   Check,
   ChevronDown,
   Columns2,
@@ -21,12 +22,14 @@ import {
 import {
   format,
   formatDeltaPct,
+  formatHorizonLabel,
   formatVariationLabel,
-  type Analysis,
+  months,
   type Filters,
 } from '@/lib/analytics';
+import { formatDppa } from '@/lib/dppa-analytics';
 
-const BI_SERIES_COLORS = [
+const BI_SERIES_COLORS_DPA = [
   '#0B6E69', // ONSSA Teal
   '#1D4ED8', // Royal Blue
   '#D97706', // Amber
@@ -37,7 +40,18 @@ const BI_SERIES_COLORS = [
   '#334155', // Slate
 ];
 
-const SECTION_SHORT: Record<string, string> = {
+const BI_SERIES_COLORS_DPPA = [
+  '#0369A1', // Maritime Blue
+  '#0B6E69', // ONSSA Teal
+  '#D97706', // Amber
+  '#BE123C', // Crimson
+  '#4F46E5', // Indigo
+  '#0F766E', // Deep Cyan
+  '#7C3AED', // Violet
+  '#334155', // Slate
+];
+
+const DPA_SECTION_SHORT: Record<string, string> = {
   I: 'I · Marché local',
   II: 'II · Établissements',
   III: 'III · Transport',
@@ -46,11 +60,63 @@ const SECTION_SHORT: Record<string, string> = {
   VI: 'VI · Laboratoire',
 };
 
-type TimeScope = 'period' | 'year' | 'interannual';
+const DPPA_SECTION_SHORT: Record<string, string> = {
+  I: 'I · Quais, halles & MG',
+  II: 'II · Restauration & PDV',
+  III: 'III · Rappel et retrait',
+  IV: 'IV · Établissements PP/PDP',
+  'IV bis': 'IV bis · Mollusques & Aq.',
+  V: 'V · Import / Export PP',
+  VI: 'VI · Export par destination',
+  VII: 'VII · Suivi établissements',
+  VIII: 'VIII · Prélèvements labo',
+  IX: 'IX · Certification auto',
+  X: 'X · Nature des PV',
+};
+
+type TimeScope = 'period' | 'range' | 'months' | 'year' | 'interannual';
 type ChartKind = 'line' | 'bar';
 type ViewContent = 'both' | 'chart' | 'table';
 
-function fmtCompact(val: number): string {
+export type ExplorerIndicator = {
+  id: string;
+  rubric: string;
+  label: string;
+  percent?: boolean;
+  integer?: boolean;
+  kind?: 'decimal' | 'integer';
+  unit?: string;
+  sectionCode: string;
+  sectionTitle: string;
+  rubricTitle: string;
+};
+
+export type ExplorerAnalysis = {
+  period: string;
+  periods: { label: string; year: number; month: number }[];
+  metric: string;
+  selectedMetrics: string[];
+  bi: { scopeLabel: string };
+  results: {
+    id: string;
+    name: string;
+    current: { values: Record<string, number | null> };
+    previous: { values: Record<string, number | null> };
+    trend: { values: Record<string, number | null> }[];
+  }[];
+  indicators: ExplorerIndicator[];
+};
+
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function fmtCompact(val: number, allowDecimal = false): string {
+  if (allowDecimal && Math.abs(val) > 0 && Math.abs(val) < 100) {
+    return new Intl.NumberFormat('fr-FR', {
+      maximumFractionDigits: 2,
+    }).format(round2(val));
+  }
   return new Intl.NumberFormat('fr-FR', {
     notation: Math.abs(val) >= 100000 ? 'compact' : 'standard',
     maximumFractionDigits: Math.abs(val) >= 100000 ? 1 : 0,
@@ -76,13 +142,30 @@ type SeriesItem = {
   rubric: string;
   color: string;
   percent: boolean;
+  kind: 'decimal' | 'integer';
+  unit?: string;
   current: number | null;
   previous: number | null;
   values: (number | null)[];
   total: number;
+  compStart: number | null;
+  compEnd: number | null;
+  compHint: string;
 };
 
+function formatSeriesValue(
+  division: 'DPA' | 'DPPA',
+  val: number | null | undefined,
+  item: Pick<SeriesItem, 'percent' | 'kind' | 'unit'>,
+): string {
+  if (division === 'DPPA') {
+    return formatDppa(val, item.kind, item.unit);
+  }
+  return format(val, item.percent);
+}
+
 function CombinedSvgChart({
+  division,
   series,
   labels,
   isMonths,
@@ -92,6 +175,7 @@ function CombinedSvgChart({
   hoverIdx,
   onHover,
 }: {
+  division: 'DPA' | 'DPPA';
   series: SeriesItem[];
   labels: string[];
   isMonths: boolean;
@@ -114,7 +198,10 @@ function CombinedSvgChart({
   const allVals = effectiveSeries.flatMap((s) =>
     s.plotValues.filter((v): v is number => v != null && Number.isFinite(v)),
   );
-  const allPercent = series.length > 0 && series.every((s) => s.percent);
+  const allPercent =
+    division === 'DPA' && series.length > 0 && series.every((s) => s.percent);
+  const hasDecimals =
+    division === 'DPPA' && series.some((s) => s.kind === 'decimal');
   const maxY = allPercent ? 100 : niceMax(Math.max(0, ...allVals));
 
   const svgW = 860;
@@ -126,7 +213,8 @@ function CombinedSvgChart({
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
   const count = Math.max(1, effectiveLabels.length);
-  const useBars = chartKind === 'bar' || timeScope === 'period';
+  const useBars =
+    chartKind === 'bar' || timeScope === 'period' || count === 1;
 
   const xLine = (i: number) =>
     count <= 1 ? padL + plotW / 2 : padL + (plotW * i) / (count - 1);
@@ -175,7 +263,7 @@ function CombinedSvgChart({
                 fill="#475569"
                 fontSize={11}
               >
-                {fmtCompact(v)}
+                {fmtCompact(v, hasDecimals)}
                 {allPercent ? ' %' : ''}
               </text>
             </g>
@@ -185,10 +273,10 @@ function CombinedSvgChart({
         {useBars ? (
           effectiveLabels.map((lbl, idx) => {
             const groupCenter = padL + slotW * idx + slotW / 2;
-            const groupW = Math.min(slotW * 0.76, effectiveSeries.length * 36);
+            const groupW = Math.min(slotW * 0.76, effectiveSeries.length * 40);
             const barW = Math.max(
-              6,
-              (groupW - (effectiveSeries.length - 1) * 3) /
+              8,
+              (groupW - (effectiveSeries.length - 1) * 4) /
                 Math.max(1, effectiveSeries.length),
             );
             const startX = groupCenter - groupW / 2;
@@ -211,7 +299,7 @@ function CombinedSvgChart({
                     val > 0 ? 2 : 0,
                     (plotH * Math.max(0, val)) / (maxY || 1),
                   );
-                  const bx = startX + sIdx * (barW + 3);
+                  const bx = startX + sIdx * (barW + 4);
                   const by = padT + plotH - barH;
                   return (
                     <rect
@@ -227,7 +315,7 @@ function CombinedSvgChart({
                       }
                     >
                       <title>
-                        {s.label} · {lbl} : {format(val, s.percent)}
+                        {s.label} · {lbl} : {formatSeriesValue(division, val, s)}
                       </title>
                     </rect>
                   );
@@ -240,7 +328,7 @@ function CombinedSvgChart({
                   fontWeight={activeHover === idx ? 700 : 500}
                   fill={activeHover === idx ? '#0F2D47' : '#475569'}
                 >
-                  {timeScope === 'period'
+                  {timeScope === 'period' || count <= 4
                     ? lbl
                     : shortPeriodLabel(lbl, isMonths)}
                 </text>
@@ -279,7 +367,7 @@ function CombinedSvgChart({
                 fontWeight={activeHover === idx ? 700 : 500}
                 fill={activeHover === idx ? '#0F2D47' : '#475569'}
               >
-                {shortPeriodLabel(lbl, isMonths)}
+                {count <= 4 ? lbl : shortPeriodLabel(lbl, isMonths)}
               </text>
             ))}
             {effectiveSeries.map((s) => (
@@ -307,14 +395,14 @@ function CombinedSvgChart({
                       key={i}
                       cx={xLine(i)}
                       cy={yAt(v)}
-                      r={activeHover === i ? 5.2 : 3.4}
+                      r={activeHover === i ? 5.2 : 3.6}
                       fill={s.color}
                       stroke="#FFFFFF"
                       strokeWidth={1.6}
                     >
                       <title>
                         {s.label} · {effectiveLabels[i]} :{' '}
-                        {format(v, s.percent)}
+                        {formatSeriesValue(division, v, s)}
                       </title>
                     </circle>
                   );
@@ -341,6 +429,7 @@ function CombinedSvgChart({
 }
 
 function SmallMultipleCard({
+  division,
   item,
   labels,
   isMonths,
@@ -348,6 +437,7 @@ function SmallMultipleCard({
   timeScope,
   periodLabel,
 }: {
+  division: 'DPA' | 'DPPA';
   item: SeriesItem;
   labels: string[];
   isMonths: boolean;
@@ -362,13 +452,14 @@ function SmallMultipleCard({
       ? [item.previous ?? 0, item.current ?? 0]
       : item.values;
   const nums = vals.filter((v): v is number => v != null && Number.isFinite(v));
-  const maxY = item.percent ? 100 : niceMax(Math.max(0, ...nums));
+  const maxY =
+    division === 'DPA' && item.percent ? 100 : niceMax(Math.max(0, ...nums));
   const delta =
-    item.current != null && item.previous != null
-      ? Math.round(item.current - item.previous)
+    item.compEnd != null && item.compStart != null
+      ? round2(item.compEnd - item.compStart)
       : null;
-  const pct = formatDeltaPct(item.current, item.previous);
-  const varLabel = formatVariationLabel(item.current, item.previous, pct);
+  const pct = formatDeltaPct(item.compEnd, item.compStart);
+  const varLabel = formatVariationLabel(item.compEnd, item.compStart, pct);
 
   const W = 400;
   const H = 156;
@@ -379,7 +470,8 @@ function SmallMultipleCard({
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
   const count = Math.max(1, effectiveLabels.length);
-  const useBars = chartKind === 'bar' || timeScope === 'period';
+  const useBars =
+    chartKind === 'bar' || timeScope === 'period' || count === 1;
   const xLine = (i: number) =>
     count <= 1 ? padL + plotW / 2 : padL + (plotW * i) / (count - 1);
   const yAt = (v: number) =>
@@ -408,12 +500,14 @@ function SmallMultipleCard({
           </div>
           <div className="text-right shrink-0 tabular-nums">
             <div className="text-lg font-bold text-navy">
-              {format(
+              {formatSeriesValue(
+                division,
                 timeScope === 'period' ? item.current : item.total,
-                item.percent,
+                item,
               )}
             </div>
             <div
+              title={item.compHint}
               className={`inline-flex items-center gap-0.5 text-[11px] font-bold ${
                 delta == null || delta === 0
                   ? 'text-slate-500'
@@ -460,7 +554,7 @@ function SmallMultipleCard({
                   fontSize={9.5}
                   fill="#64748B"
                 >
-                  {fmtCompact(v)}
+                  {fmtCompact(v, division === 'DPPA' && item.kind === 'decimal')}
                 </text>
               </g>
             );
@@ -469,7 +563,7 @@ function SmallMultipleCard({
           {useBars ? (
             effectiveLabels.map((lbl, i) => {
               const v = vals[i] ?? 0;
-              const barW = Math.min(34, slotW * 0.58);
+              const barW = Math.min(36, slotW * 0.58);
               const barH = Math.max(
                 v > 0 ? 2 : 0,
                 (plotH * Math.max(0, v)) / (maxY || 1),
@@ -488,7 +582,7 @@ function SmallMultipleCard({
                     fillOpacity="0.88"
                   >
                     <title>
-                      {lbl} : {format(v, item.percent)}
+                      {lbl} : {formatSeriesValue(division, v, item)}
                     </title>
                   </rect>
                   {(count <= 6 || i % 2 === 0 || i === count - 1) && (
@@ -531,13 +625,14 @@ function SmallMultipleCard({
                     key={i}
                     cx={xLine(i)}
                     cy={yAt(v)}
-                    r={2.8}
+                    r={3}
                     fill={item.color}
                     stroke="#FFFFFF"
                     strokeWidth={1.2}
                   >
                     <title>
-                      {effectiveLabels[i]} : {format(v, item.percent)}
+                      {effectiveLabels[i]} :{' '}
+                      {formatSeriesValue(division, v, item)}
                     </title>
                   </circle>
                 ),
@@ -562,12 +657,21 @@ function SmallMultipleCard({
 
         <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1.5 border-t border-slate-100 tabular-nums">
           <span>
-            Actuel ({periodLabel}) :{' '}
+            {timeScope === 'period' ? `Actuel (${periodLabel})` : 'Cumul période'}{' '}
+            :{' '}
             <strong className="text-navy">
-              {format(item.current, item.percent)}
+              {formatSeriesValue(
+                division,
+                timeScope === 'period' ? item.current : item.total,
+                item,
+              )}
             </strong>
           </span>
-          <span>Préc. : {format(item.previous, item.percent)}</span>
+          <span>
+            {timeScope === 'period'
+              ? `Préc. : ${formatSeriesValue(division, item.previous, item)}`
+              : item.compHint}
+          </span>
         </div>
       </div>
     </div>
@@ -575,35 +679,190 @@ function SmallMultipleCard({
 }
 
 export default function ReportingBiExplorer({
+  division = 'DPA',
   analysis,
   filters,
   onUpdateFilters,
+  yearOptions,
 }: {
-  analysis: Analysis;
+  division?: 'DPA' | 'DPPA';
+  analysis: ExplorerAnalysis;
   filters: Filters;
   onUpdateFilters: (changes: Partial<Filters>) => void;
+  yearOptions?: number[];
 }) {
   const { indicators, periods, results, bi } = analysis;
+  const isDppa = division === 'DPPA';
+  const palette = isDppa ? BI_SERIES_COLORS_DPPA : BI_SERIES_COLORS_DPA;
+  const sectionShort = isDppa ? DPPA_SECTION_SHORT : DPA_SECTION_SHORT;
+  const sectionOrder = isDppa
+    ? ['I', 'II', 'III', 'IV', 'IV bis', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+    : ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
   const availableSections = useMemo(() => {
     const set = new Set<string>();
     for (const ind of indicators) {
       if (ind.sectionCode) set.add(ind.sectionCode);
     }
-    return ['I', 'II', 'III', 'IV', 'V', 'VI'].filter((s) => set.has(s));
-  }, [indicators]);
+    return sectionOrder.filter((s) => set.has(s));
+  }, [indicators, sectionOrder]);
+
+  const availableYears = useMemo(() => {
+    const base =
+      yearOptions && yearOptions.length > 0
+        ? [...yearOptions]
+        : Array.from(
+            { length: 7 },
+            (_, i) => Math.max(filters.year, new Date().getFullYear()) - i,
+          );
+    return [...new Set(base)].sort((a, b) => a - b);
+  }, [yearOptions, filters.year]);
 
   const [sectionFilter, setSectionFilter] = useState<string>('ALL');
   const [rubricFilter, setRubricFilter] = useState<string>('ALL');
   const [paramSearch, setParamSearch] = useState<string>('');
-  const [timeScope, setTimeScope] = useState<TimeScope>(
-    filters.trend === 'years' ? 'interannual' : 'year',
-  );
   const [chartKind, setChartKind] = useState<ChartKind>('line');
   const [viewContent, setViewContent] = useState<ViewContent>('both');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const layout: 'combined' | 'separate' = filters.layout ?? 'combined';
+
+  // Derive active TimeScope deterministically from filters
+  const activeTimeScope: TimeScope = useMemo(() => {
+    if (filters.trend === 'years') return 'interannual';
+    if (filters.compareMode && filters.compareMode !== 'interannual') {
+      return filters.compareMode;
+    }
+    if (filters.compareMonths && filters.compareMonths.length > 0) {
+      const sorted = [...new Set(filters.compareMonths)].sort((a, b) => a - b);
+      const isRange =
+        sorted.length >= 2 &&
+        sorted.every((m, idx) => idx === 0 || m === sorted[idx - 1] + 1);
+      return isRange ? 'range' : 'months';
+    }
+    return 'year';
+  }, [filters.trend, filters.compareMode, filters.compareMonths]);
+
+  // Derived month range bounds for 'range' tab
+  const currentRange = useMemo(() => {
+    const ms =
+      filters.compareMonths && filters.compareMonths.length > 0
+        ? [...new Set(filters.compareMonths)].sort((a, b) => a - b)
+        : [1, Math.min(12, Math.max(3, filters.month))];
+    return { from: ms[0], to: ms[ms.length - 1] };
+  }, [filters.compareMonths, filters.month]);
+
+  // Derived selected months list for 'months' tab
+  const currentSelectedMonths = useMemo(() => {
+    if (filters.compareMonths && filters.compareMonths.length > 0) {
+      return [...new Set(filters.compareMonths)].sort((a, b) => a - b);
+    }
+    return [1, 2, 3];
+  }, [filters.compareMonths]);
+
+  // Derived selected years list for 'interannual' tab
+  const currentSelectedYears = useMemo(() => {
+    if (filters.compareYears && filters.compareYears.length > 0) {
+      return [...new Set(filters.compareYears)].sort((a, b) => a - b);
+    }
+    return Array.from(
+      { length: filters.span },
+      (_, idx) => filters.year - filters.span + 1 + idx,
+    ).filter((y) => y >= 1900);
+  }, [filters.compareYears, filters.span, filters.year]);
+
+  const applyRange = (from: number, to: number) => {
+    const start = Math.max(1, Math.min(12, Math.min(from, to)));
+    const end = Math.max(start, Math.min(12, Math.max(from, to)));
+    const rangeMonths = Array.from(
+      { length: end - start + 1 },
+      (_, i) => start + i,
+    );
+    onUpdateFilters({
+      compareMode: 'range',
+      trend: 'months',
+      compareMonths: rangeMonths,
+      compareYears: undefined,
+    });
+  };
+
+  const toggleMonthChip = (m: number) => {
+    const exists = currentSelectedMonths.includes(m);
+    if (exists && currentSelectedMonths.length <= 1) return;
+    const next = exists
+      ? currentSelectedMonths.filter((x) => x !== m)
+      : [...currentSelectedMonths, m].sort((a, b) => a - b);
+    onUpdateFilters({
+      compareMode: 'months',
+      trend: 'months',
+      compareMonths: next,
+      compareYears: undefined,
+    });
+  };
+
+  const toggleYearChip = (y: number) => {
+    const exists = currentSelectedYears.includes(y);
+    if (exists && currentSelectedYears.length <= 1) return;
+    const next = exists
+      ? currentSelectedYears.filter((x) => x !== y)
+      : [...currentSelectedYears, y].sort((a, b) => a - b);
+    onUpdateFilters({
+      compareMode: 'interannual',
+      trend: 'years',
+      compareMonths: undefined,
+      compareYears: next,
+    });
+  };
+
+  const handleTimeScopeChange = (nextScope: TimeScope) => {
+    if (nextScope === 'period') {
+      onUpdateFilters({
+        compareMode: 'period',
+        trend: 'months',
+        compareMonths: undefined,
+        compareYears: undefined,
+      });
+    } else if (nextScope === 'range') {
+      const defFrom =
+        filters.compareMonths?.length && filters.compareMonths.length < 12
+          ? Math.min(...filters.compareMonths)
+          : 1;
+      const defTo =
+        filters.compareMonths?.length && filters.compareMonths.length < 12
+          ? Math.max(...filters.compareMonths)
+          : Math.max(3, Math.min(12, filters.month));
+      applyRange(defFrom, defTo);
+    } else if (nextScope === 'months') {
+      const next =
+        filters.compareMonths?.length && filters.compareMonths.length > 0
+          ? [...new Set(filters.compareMonths)].sort((a, b) => a - b)
+          : [1, Math.min(12, Math.max(2, filters.month)), 3].filter(
+              (v, idx, arr) => arr.indexOf(v) === idx,
+            );
+      onUpdateFilters({
+        compareMode: 'months',
+        trend: 'months',
+        compareMonths: next.sort((a, b) => a - b),
+        compareYears: undefined,
+      });
+    } else if (nextScope === 'year') {
+      onUpdateFilters({
+        compareMode: 'year',
+        trend: 'months',
+        compareMonths: undefined,
+        compareYears: undefined,
+      });
+    } else {
+      onUpdateFilters({
+        compareMode: 'interannual',
+        trend: 'years',
+        compareMonths: undefined,
+        compareYears: currentSelectedYears.length
+          ? currentSelectedYears
+          : [Math.max(2020, filters.year - 1), filters.year],
+      });
+    }
+  };
 
   const availableRubrics = useMemo(() => {
     const map = new Map<string, string>();
@@ -655,83 +914,159 @@ export default function ReportingBiExplorer({
     }
   };
 
-  const handleTimeScopeChange = (nextScope: TimeScope) => {
-    setTimeScope(nextScope);
-    if (nextScope === 'interannual') {
-      onUpdateFilters({ trend: 'years', span: Math.max(3, filters.span) });
-    } else if (nextScope === 'year') {
-      onUpdateFilters({ trend: 'months' });
-    } else {
-      onUpdateFilters({ trend: 'months' });
-    }
-  };
-
-  // Presets matching ONSSA real analytical questions
   const presets = useMemo(() => {
     const byId = new Set(indicators.map((i) => i.id));
-    const defs = [
-      {
-        id: 'abattages',
-        label: 'Abattages viandes rouges (I.A.1)',
-        ids: ['B9', 'C9', 'D9', 'H9'].filter((id) => byId.has(id)),
-      },
-      {
-        id: 'tonnages_ml',
-        label: 'Tonnages contrôlés & saisis (I.A.1)',
-        ids: ['H10', 'H12'].filter((id) => byId.has(id)),
-      },
-      {
-        id: 'etab_ctrl',
-        label: 'Évaluations vs Inspections (II.A)',
-        ids: ['B153', 'C153', 'D153', 'E153'].filter((id) => byId.has(id)),
-      },
-      {
-        id: 'frontieres',
-        label: 'Import vs Export PAOA (IV & V)',
-        ids: ['C189', 'C237'].filter((id) => byId.has(id)),
-      },
-    ];
+    const defs = isDppa
+      ? [
+          {
+            id: 'dppa_ml',
+            label: 'Marché local & Halles (I & II)',
+            ids: [
+              'I_total_inspecte',
+              'I_total_saisie',
+              'II_qte_controlee',
+              'II_qte_saisie',
+            ].filter((id) => byId.has(id)),
+          },
+          {
+            id: 'dppa_etab',
+            label: 'Établissements PP/PDP & Aq. (IV)',
+            ids: [
+              'IVA_pp_total_insp',
+              'IVA_pdp_total_insp',
+              'IVB_total_insp',
+            ].filter((id) => byId.has(id)),
+          },
+          {
+            id: 'dppa_front',
+            label: 'Import vs Export PP (V & VI)',
+            ids: ['V_pp_total_imp_admis', 'VI_total_t_exporte'].filter((id) =>
+              byId.has(id),
+            ),
+          },
+          {
+            id: 'dppa_suivi',
+            label: 'Suivi, Labo & Certificats (VII–IX)',
+            ids: ['VII_total', 'VIII_tot_microbio', 'IX_total_general'].filter(
+              (id) => byId.has(id),
+            ),
+          },
+        ]
+      : [
+          {
+            id: 'abattages',
+            label: 'Abattages viandes rouges (I.A.1)',
+            ids: ['B9', 'C9', 'D9', 'H9'].filter((id) => byId.has(id)),
+          },
+          {
+            id: 'tonnages_ml',
+            label: 'Tonnages contrôlés & saisis (I.A.1)',
+            ids: ['H10', 'H12'].filter((id) => byId.has(id)),
+          },
+          {
+            id: 'etab_ctrl',
+            label: 'Évaluations vs Inspections (II.A)',
+            ids: ['B153', 'C153', 'D153', 'E153'].filter((id) => byId.has(id)),
+          },
+          {
+            id: 'frontieres',
+            label: 'Import vs Export PAOA (IV & V)',
+            ids: ['C189', 'C237'].filter((id) => byId.has(id)),
+          },
+        ];
     return defs.filter((p) => p.ids.length >= 2);
-  }, [indicators]);
+  }, [indicators, isDppa]);
 
-  // Build series:
-  // - If 1 entity in scope (global/single service/single region): each selected parameter is a series
-  // - If comparing multiple entities AND 1 parameter selected: each entity is a series
-  // - If comparing multiple entities AND multiple parameters selected: aggregate across selected entities per parameter
   const series: SeriesItem[] = useMemo(() => {
     const indMap = new Map(indicators.map((i) => [i.id, i]));
+
+    const buildComp = (
+      vals: (number | null)[],
+      current: number | null,
+      previous: number | null,
+    ) => {
+      if (activeTimeScope === 'period') {
+        return {
+          compStart: previous,
+          compEnd: current,
+          compHint: `vs période précédente`,
+        };
+      }
+      if (periods.length === 1) {
+        const p = periods[0];
+        const matchesHeaderScope =
+          p.year === filters.year &&
+          (p.month === 0
+            ? filters.mode === 'year'
+            : filters.mode === 'month' && p.month === filters.month);
+        return {
+          compStart: matchesHeaderScope ? previous : null,
+          compEnd: vals[0] ?? null,
+          compHint: matchesHeaderScope ? 'vs période précédente' : p.label,
+        };
+      }
+      const nonNullIdxs = vals
+        .map((v, i) => (v != null ? i : -1))
+        .filter((i) => i >= 0);
+      if (nonNullIdxs.length >= 2) {
+        const firstI = nonNullIdxs[0];
+        const lastI = nonNullIdxs[nonNullIdxs.length - 1];
+        return {
+          compStart: vals[firstI],
+          compEnd: vals[lastI],
+          compHint: `${periods[firstI]?.label} → ${periods[lastI]?.label}`,
+        };
+      }
+      return {
+        compStart: previous,
+        compEnd: current,
+        compHint: 'vs période précédente',
+      };
+    };
+
     if (results.length > 1 && selectedIds.length === 1) {
       const ind = indMap.get(selectedIds[0]);
       if (!ind) return [];
+      const kind: 'decimal' | 'integer' =
+        ind.kind ?? (ind.integer ? 'integer' : isDppa ? 'decimal' : 'integer');
       return results.map((group, idx) => {
         const vals = group.trend.map((pt) => pt.values[ind.id] ?? null);
-        const total = vals.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+        const rawSum = vals.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+        const total = kind === 'decimal' ? round2(rawSum) : Math.round(rawSum);
+        const current = group.current.values[ind.id] ?? null;
+        const previous = group.previous.values[ind.id] ?? null;
+        const comp = buildComp(vals, current, previous);
         return {
           id: `${group.id}:${ind.id}`,
           label: `${group.name} — ${ind.label}`,
           rubric: ind.rubric,
-          color: BI_SERIES_COLORS[idx % BI_SERIES_COLORS.length],
-          percent: ind.percent,
-          current: group.current.values[ind.id] ?? null,
-          previous: group.previous.values[ind.id] ?? null,
+          color: palette[idx % palette.length],
+          percent: Boolean(ind.percent),
+          kind,
+          unit: ind.unit,
+          current,
+          previous,
           values: vals,
           total,
+          ...comp,
         };
       });
     }
 
     return selectedIds
-      .map((id, idx) => {
+      .map((id, idx): SeriesItem | null => {
         const ind = indMap.get(id);
         if (!ind) return null;
+        const kind: 'decimal' | 'integer' =
+          ind.kind ??
+          (ind.integer ? 'integer' : isDppa ? 'decimal' : 'integer');
+        const isPercent = Boolean(ind.percent);
         const sumAt = (vals: (number | null)[]) => {
           const present = vals.filter((v): v is number => v != null);
           if (!present.length) return null;
-          return ind.percent
-            ? Math.round(
-                present.reduce((a, b) => a + b, 0) / present.length,
-              )
-            : present.reduce((a, b) => a + b, 0);
+          const sum = present.reduce((a, b) => a + b, 0);
+          if (isPercent) return Math.round(sum / present.length);
+          return kind === 'decimal' ? round2(sum) : Math.round(sum);
         };
         const current = sumAt(results.map((r) => r.current.values[id] ?? null));
         const previous = sumAt(
@@ -740,59 +1075,92 @@ export default function ReportingBiExplorer({
         const values = periods.map((_, pIdx) =>
           sumAt(results.map((r) => r.trend[pIdx]?.values[id] ?? null)),
         );
-        const total = values.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+        const presentVals = values.filter((v): v is number => v != null);
+        const rawSum = presentVals.reduce<number>((sum, v) => sum + v, 0);
+        const total = isPercent
+          ? presentVals.length
+            ? Math.round(rawSum / presentVals.length)
+            : 0
+          : kind === 'decimal'
+            ? round2(rawSum)
+            : Math.round(rawSum);
+        const comp = buildComp(values, current, previous);
         return {
           id,
           label: ind.label,
           rubric: ind.rubric,
-          color: BI_SERIES_COLORS[idx % BI_SERIES_COLORS.length],
-          percent: ind.percent,
+          color: palette[idx % palette.length],
+          percent: isPercent,
+          kind,
+          unit: ind.unit,
           current,
           previous,
           values,
           total,
+          ...comp,
         };
       })
       .filter((x): x is SeriesItem => x !== null);
-  }, [indicators, results, selectedIds, periods]);
+  }, [
+    indicators,
+    results,
+    selectedIds,
+    periods,
+    activeTimeScope,
+    filters.year,
+    filters.month,
+    filters.mode,
+    isDppa,
+    palette,
+  ]);
 
   const periodLabels = periods.map((p) => p.label);
-  const activeTimeScope: TimeScope =
-    filters.trend === 'years' ? 'interannual' : timeScope;
   const effectiveTableLabels =
     activeTimeScope === 'period'
       ? ['Précédente', analysis.period]
       : periodLabels;
+  const horizonSummary =
+    activeTimeScope === 'period'
+      ? `${analysis.period} vs précédente`
+      : formatHorizonLabel(filters, periods);
+
+  const accentBg = isDppa ? 'bg-sky-800 text-white' : 'bg-navy text-white';
+  const accentText = isDppa ? 'text-sky-700' : 'text-teal';
+  const secondaryBg = isDppa ? 'bg-sky-700 text-white' : 'bg-teal text-white';
 
   return (
     <article className="panel space-y-4">
-      {/* Header + Temporal Analysis Mode Switch */}
+      {/* Header + 5 Temporal Comparison Modes */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-bold text-navy flex items-center gap-2 text-base">
             <SlidersHorizontal
               size={18}
-              className="text-teal"
+              className={accentText}
               aria-hidden="true"
             />
-            Studio d’analyse multi-paramètres (Power BI)
+            {isDppa
+              ? 'Studio d’analyse multi-paramètres DPPA'
+              : 'Studio d’analyse multi-paramètres (Power BI)'}
           </h3>
           <p className="text-xs text-slate-600 mt-0.5">
-            Sélectionnez un ou plusieurs paramètres d’une ou plusieurs sections
-            pour les comparer ensemble ou séparément · {bi.scopeLabel}
+            Comparez un ou plusieurs paramètres sur une plage de mois, entre
+            plusieurs mois ou entre années · {bi.scopeLabel} ·{' '}
+            <strong className="text-navy">{horizonSummary}</strong>
           </p>
         </div>
 
-        {/* 3 Explicit Temporal Modes: Period | Year | Interannual */}
         <div
           className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold"
           role="tablist"
-          aria-label="Horizon d’analyse"
+          aria-label="Horizon d’analyse comparative"
         >
           {(
             [
-              ['period', 'Sur la période'],
-              ['year', `Sur l’année (${filters.year})`],
+              ['period', 'M vs M-1'],
+              ['range', 'Plage de mois'],
+              ['months', 'Mois au choix'],
+              ['year', `12 mois (${filters.year})`],
               ['interannual', 'Entre années'],
             ] as const
           ).map(([id, label]) => (
@@ -804,7 +1172,7 @@ export default function ReportingBiExplorer({
               onClick={() => handleTimeScopeChange(id)}
               className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
                 activeTimeScope === id
-                  ? 'bg-navy text-white shadow-xs'
+                  ? `${accentBg} shadow-xs`
                   : 'text-slate-600 hover:text-navy'
               }`}
             >
@@ -814,7 +1182,338 @@ export default function ReportingBiExplorer({
         </div>
       </div>
 
-      {/* Cascading Section + Rubric + Span Slicers */}
+      {/* Contextual Temporal Selection Panel */}
+      {activeTimeScope === 'range' && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-navy">
+              <CalendarRange
+                size={15}
+                className={accentText}
+                aria-hidden="true"
+              />
+              Comparer sur une période donnée
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ['T1 · Jan–Mar', 1, 3],
+                  ['T2 · Avr–Juin', 4, 6],
+                  ['T3 · Jul–Sep', 7, 9],
+                  ['T4 · Oct–Déc', 10, 12],
+                  ['S1 · Jan–Juin', 1, 6],
+                  ['S2 · Jul–Déc', 7, 12],
+                ] as const
+              ).map(([lbl, from, to]) => {
+                const isActive =
+                  currentRange.from === from && currentRange.to === to;
+                return (
+                  <button
+                    key={lbl}
+                    type="button"
+                    onClick={() => applyRange(from, to)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                      isActive
+                        ? `${secondaryBg} border-transparent`
+                        : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <span>Année</span>
+              <select
+                aria-label="Année de la plage"
+                className="!py-1 !px-2.5 text-xs bg-white border border-slate-200 rounded-lg"
+                value={filters.year}
+                onChange={(e) =>
+                  onUpdateFilters({ year: Number(e.target.value) })
+                }
+              >
+                {[...availableYears].reverse().map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <span>Du mois</span>
+              <select
+                aria-label="Mois de début de la plage"
+                className="!py-1 !px-2.5 text-xs bg-white border border-slate-200 rounded-lg"
+                value={currentRange.from}
+                onChange={(e) => {
+                  const nextFrom = Number(e.target.value);
+                  applyRange(nextFrom, Math.max(nextFrom, currentRange.to));
+                }}
+              >
+                {months.map((m, i) => (
+                  <option key={m} value={i + 1}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <span>Au mois</span>
+              <select
+                aria-label="Mois de fin de la plage"
+                className="!py-1 !px-2.5 text-xs bg-white border border-slate-200 rounded-lg"
+                value={currentRange.to}
+                onChange={(e) => {
+                  const nextTo = Number(e.target.value);
+                  applyRange(Math.min(currentRange.from, nextTo), nextTo);
+                }}
+              >
+                {months.map((m, i) => (
+                  <option key={m} value={i + 1}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <span className="text-xs text-slate-600 tabular-nums">
+              {currentRange.to - currentRange.from + 1} mois sélectionnés
+            </span>
+          </div>
+        </div>
+      )}
+
+      {activeTimeScope === 'months' && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-navy">
+                <Calendar size={15} className={accentText} aria-hidden="true" />
+                Comparer plusieurs mois de l’année ({currentSelectedMonths.length}{' '}
+                sélectionné{currentSelectedMonths.length > 1 ? 's' : ''})
+              </span>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <span>Année :</span>
+                <select
+                  aria-label="Année des mois à comparer"
+                  className="!py-1 !px-2 text-xs bg-white border border-slate-200 rounded-lg"
+                  value={filters.year}
+                  onChange={(e) =>
+                    onUpdateFilters({ year: Number(e.target.value) })
+                  }
+                >
+                  {[...availableYears].reverse().map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateFilters({
+                    compareMode: 'months',
+                    trend: 'months',
+                    compareMonths: [1, 2, 3],
+                    compareYears: undefined,
+                  })
+                }
+                className="px-2 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+              >
+                Jan–Mar
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateFilters({
+                    compareMode: 'months',
+                    trend: 'months',
+                    compareMonths: [1, 3, 6, 9, 12],
+                    compareYears: undefined,
+                  })
+                }
+                className="px-2 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+              >
+                Jalons (T1–T4)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateFilters({
+                    compareMode: 'months',
+                    trend: 'months',
+                    compareMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+                    compareYears: undefined,
+                  })
+                }
+                className="px-2 py-1 rounded-md text-[11px] font-semibold border border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+              >
+                Tous (12)
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-1.5">
+            {months.map((m, idx) => {
+              const num = idx + 1;
+              const checked = currentSelectedMonths.includes(num);
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={checked}
+                  onClick={() => toggleMonthChip(num)}
+                  className={`px-2 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
+                    checked
+                      ? `${secondaryBg} border-transparent shadow-2xs`
+                      : 'bg-white border-slate-200 text-slate-600 hover:text-navy hover:border-slate-300'
+                  }`}
+                >
+                  {m.slice(0, 4)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {activeTimeScope === 'interannual' && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-navy">
+              <Calendar size={15} className={accentText} aria-hidden="true" />
+              Comparer entre une, deux ou plusieurs années (
+              {currentSelectedYears.length} sélectionnée
+              {currentSelectedYears.length > 1 ? 's' : ''})
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ['1 an', [filters.year]],
+                  ['2 ans', [filters.year - 1, filters.year]],
+                  ['3 ans', [filters.year - 2, filters.year - 1, filters.year]],
+                  [
+                    '5 ans',
+                    Array.from({ length: 5 }, (_, i) => filters.year - 4 + i),
+                  ],
+                ] as const
+              ).map(([lbl, yrs]) => {
+                const validYrs = yrs.filter((y) => y >= 1900);
+                const isMatch =
+                  currentSelectedYears.length === validYrs.length &&
+                  validYrs.every((y, i) => currentSelectedYears[i] === y);
+                return (
+                  <button
+                    key={lbl}
+                    type="button"
+                    onClick={() =>
+                      onUpdateFilters({
+                        compareMode: 'interannual',
+                        trend: 'years',
+                        compareMonths: undefined,
+                        compareYears: [...validYrs],
+                      })
+                    }
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                      isMatch
+                        ? `${accentBg} border-transparent`
+                        : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {availableYears.map((y) => {
+                const checked = currentSelectedYears.includes(y);
+                return (
+                  <button
+                    key={y}
+                    type="button"
+                    aria-pressed={checked}
+                    onClick={() => toggleYearChip(y)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold tabular-nums transition-colors ${
+                      checked
+                        ? `${secondaryBg} border-transparent shadow-2xs`
+                        : 'bg-white border-slate-200 text-slate-600 hover:text-navy hover:border-slate-300'
+                    }`}
+                  >
+                    {checked && <Check size={12} aria-hidden="true" />}
+                    {y}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-semibold"
+                role="group"
+                aria-label="Base de comparaison annuelle"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateFilters({ compareYearScope: undefined })
+                  }
+                  className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
+                    filters.compareYearScope !== 'month'
+                      ? `${accentBg}`
+                      : 'text-slate-600 hover:text-navy'
+                  }`}
+                >
+                  Année complète
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateFilters({ compareYearScope: 'month' })
+                  }
+                  className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
+                    filters.compareYearScope === 'month'
+                      ? `${accentBg}`
+                      : 'text-slate-600 hover:text-navy'
+                  }`}
+                >
+                  Même mois ({months[filters.month - 1].slice(0, 4)})
+                </button>
+              </div>
+              {filters.compareYearScope === 'month' && (
+                <select
+                  aria-label="Mois de référence entre années"
+                  className="!py-1 !px-2 text-xs bg-white border border-slate-200 rounded-lg"
+                  value={filters.month}
+                  onChange={(e) =>
+                    onUpdateFilters({ month: Number(e.target.value) })
+                  }
+                >
+                  {months.map((m, i) => (
+                    <option key={m} value={i + 1}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cascading Section + Rubric Slicers */}
       <div className="vetra-scope-bar is-reporting">
         <label className="vetra-scope-field">
           <span className="vetra-scope-icon is-region" aria-hidden="true">
@@ -835,7 +1534,7 @@ export default function ReportingBiExplorer({
                 <option value="ALL">Toutes les sections</option>
                 {availableSections.map((sec) => (
                   <option key={sec} value={sec}>
-                    {SECTION_SHORT[sec] ?? `Section ${sec}`}
+                    {sectionShort[sec] ?? `Section ${sec}`}
                   </option>
                 ))}
               </select>
@@ -880,44 +1579,9 @@ export default function ReportingBiExplorer({
             </span>
           </span>
         </label>
-
-        {activeTimeScope === 'interannual' && (
-          <>
-            <span className="vetra-scope-divider" aria-hidden="true" />
-            <label className="vetra-scope-field">
-              <span className="vetra-scope-icon is-region" aria-hidden="true">
-                <Calendar size={16} />
-              </span>
-              <span className="vetra-scope-body">
-                <span className="vetra-scope-label">Comparaison</span>
-                <span className="vetra-scope-select-wrap">
-                  <select
-                    aria-label="Nombre d’années à comparer"
-                    className="vetra-scope-select"
-                    value={filters.span}
-                    onChange={(e) =>
-                      onUpdateFilters({ span: Number(e.target.value) })
-                    }
-                  >
-                    {[3, 5, 10].map((sp) => (
-                      <option key={sp} value={sp}>
-                        {sp} dernières années
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={15}
-                    className="vetra-scope-chevron"
-                    aria-hidden="true"
-                  />
-                </span>
-              </span>
-            </label>
-          </>
-        )}
       </div>
 
-      {/* Multi-Parameter Picker (Power BI Field Well) */}
+      {/* Multi-Parameter Picker */}
       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -953,7 +1617,7 @@ export default function ReportingBiExplorer({
                     filteredIndicators.slice(0, 6).map((i) => i.id),
                   )
                 }
-                className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-semibold text-navy hover:bg-slate-100"
+                className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-semibold text-navy hover:bg-slate-100 whitespace-nowrap"
               >
                 Comparer les 6 premiers
               </button>
@@ -964,7 +1628,7 @@ export default function ReportingBiExplorer({
                 setSelectedIds(indicators.slice(0, 1).map((i) => i.id))
               }
               title="Réinitialiser la sélection"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-navy"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-navy whitespace-nowrap"
             >
               <RotateCcw size={12} aria-hidden="true" />
               Réinitialiser
@@ -972,7 +1636,6 @@ export default function ReportingBiExplorer({
           </div>
         </div>
 
-        {/* Scrollable clean checkbox grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-1.5 max-h-44 overflow-y-auto pr-1">
           {filteredIndicators.map((ind) => {
             const isChecked = selectedIds.includes(ind.id);
@@ -997,10 +1660,8 @@ export default function ReportingBiExplorer({
                   style={
                     isChecked
                       ? {
-                          backgroundColor:
-                            BI_SERIES_COLORS[colorIdx % BI_SERIES_COLORS.length],
-                          borderColor:
-                            BI_SERIES_COLORS[colorIdx % BI_SERIES_COLORS.length],
+                          backgroundColor: palette[colorIdx % palette.length],
+                          borderColor: palette[colorIdx % palette.length],
                         }
                       : { borderColor: '#CBD5E1', backgroundColor: '#FFFFFF' }
                   }
@@ -1010,7 +1671,7 @@ export default function ReportingBiExplorer({
                   )}
                 </span>
                 <span className="min-w-0 leading-snug">
-                  <span className="text-[10px] font-bold text-teal mr-1">
+                  <span className={`text-[10px] font-bold ${accentText} mr-1`}>
                     {ind.rubric}
                   </span>
                   <span>{ind.label}</span>
@@ -1026,7 +1687,7 @@ export default function ReportingBiExplorer({
         </div>
       </div>
 
-      {/* Visualization Toolbar: Combined vs Separate | Line vs Bar | Chart / Table / Both */}
+      {/* Visualization Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div className="flex flex-wrap items-center gap-2">
           <div
@@ -1037,9 +1698,9 @@ export default function ReportingBiExplorer({
             <button
               type="button"
               onClick={() => onUpdateFilters({ layout: 'combined' })}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
                 layout === 'combined'
-                  ? 'bg-teal text-white'
+                  ? secondaryBg
                   : 'text-slate-600 hover:text-navy'
               }`}
             >
@@ -1049,9 +1710,9 @@ export default function ReportingBiExplorer({
             <button
               type="button"
               onClick={() => onUpdateFilters({ layout: 'separate' })}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
                 layout === 'separate'
-                  ? 'bg-teal text-white'
+                  ? secondaryBg
                   : 'text-slate-600 hover:text-navy'
               }`}
             >
@@ -1068,9 +1729,9 @@ export default function ReportingBiExplorer({
             <button
               type="button"
               onClick={() => setChartKind('line')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
                 chartKind === 'line'
-                  ? 'bg-navy text-white'
+                  ? accentBg
                   : 'text-slate-600 hover:text-navy'
               }`}
             >
@@ -1080,9 +1741,9 @@ export default function ReportingBiExplorer({
             <button
               type="button"
               onClick={() => setChartKind('bar')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
                 chartKind === 'bar'
-                  ? 'bg-navy text-white'
+                  ? accentBg
                   : 'text-slate-600 hover:text-navy'
               }`}
             >
@@ -1108,9 +1769,9 @@ export default function ReportingBiExplorer({
               key={id}
               type="button"
               onClick={() => setViewContent(id)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
                 viewContent === id
-                  ? 'bg-navy text-white'
+                  ? accentBg
                   : 'text-slate-600 hover:text-navy'
               }`}
             >
@@ -1121,7 +1782,7 @@ export default function ReportingBiExplorer({
         </div>
       </div>
 
-      {/* Live Hover Legend Bar when Combined Chart is visible */}
+      {/* Live Hover Legend Bar */}
       {viewContent !== 'table' && layout === 'combined' && series.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 border border-slate-200/80 px-3.5 py-2 text-xs">
           <span className="font-semibold text-navy">
@@ -1153,7 +1814,7 @@ export default function ReportingBiExplorer({
                   </span>
                   {hoverIdx != null && (
                     <strong className="text-navy">
-                      {format(val, s.percent)}
+                      {formatSeriesValue(division, val, s)}
                     </strong>
                   )}
                 </span>
@@ -1167,6 +1828,7 @@ export default function ReportingBiExplorer({
       {viewContent !== 'table' && series.length > 0 && (
         layout === 'combined' ? (
           <CombinedSvgChart
+            division={division}
             series={series}
             labels={periodLabels}
             isMonths={filters.trend === 'months'}
@@ -1181,6 +1843,7 @@ export default function ReportingBiExplorer({
             {series.map((item) => (
               <SmallMultipleCard
                 key={item.id}
+                division={division}
                 item={item}
                 labels={periodLabels}
                 isMonths={filters.trend === 'months'}
@@ -1202,15 +1865,24 @@ export default function ReportingBiExplorer({
                 <th className="min-w-56">Paramètre sélectionné</th>
                 {effectiveTableLabels.map((lbl, idx) => (
                   <th key={lbl + idx} className="text-right whitespace-nowrap">
-                    {activeTimeScope === 'period'
+                    {activeTimeScope === 'period' ||
+                    effectiveTableLabels.length <= 4
                       ? lbl
                       : shortPeriodLabel(lbl, filters.trend === 'months')}
                   </th>
                 ))}
-                {activeTimeScope !== 'period' && (
-                  <th className="text-right whitespace-nowrap">Total</th>
-                )}
-                <th className="text-right whitespace-nowrap">Var.</th>
+                {activeTimeScope !== 'period' &&
+                  effectiveTableLabels.length > 1 && (
+                    <th className="text-right whitespace-nowrap">
+                      {series.every((s) => s.percent) ? 'Moy.' : 'Total'}
+                    </th>
+                  )}
+                <th
+                  className="text-right whitespace-nowrap"
+                  title="Variation sur la fenêtre comparée"
+                >
+                  Var.
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -1219,15 +1891,15 @@ export default function ReportingBiExplorer({
                   activeTimeScope === 'period'
                     ? [s.previous, s.current]
                     : s.values;
-                const pct = formatDeltaPct(s.current, s.previous);
+                const pct = formatDeltaPct(s.compEnd, s.compStart);
                 const varTxt = formatVariationLabel(
-                  s.current,
-                  s.previous,
+                  s.compEnd,
+                  s.compStart,
                   pct,
                 );
                 const delta =
-                  s.current != null && s.previous != null
-                    ? s.current - s.previous
+                  s.compEnd != null && s.compStart != null
+                    ? s.compEnd - s.compStart
                     : 0;
                 return (
                   <tr key={s.id}>
@@ -1238,7 +1910,9 @@ export default function ReportingBiExplorer({
                           style={{ backgroundColor: s.color }}
                         />
                         <span>
-                          <span className="text-xs font-bold text-teal mr-1">
+                          <span
+                            className={`text-xs font-bold ${accentText} mr-1`}
+                          >
                             {s.rubric}
                           </span>
                           {s.label}
@@ -1247,17 +1921,17 @@ export default function ReportingBiExplorer({
                     </th>
                     {rowVals.map((val, idx) => (
                       <td key={idx} className="text-right tabular-nums">
-                        {format(val, s.percent)}
+                        {formatSeriesValue(division, val, s)}
                       </td>
                     ))}
-                    {activeTimeScope !== 'period' && (
-                      <td className="text-right tabular-nums font-bold text-navy">
-                        {s.percent
-                          ? format(s.current, true)
-                          : format(s.total, false)}
-                      </td>
-                    )}
+                    {activeTimeScope !== 'period' &&
+                      effectiveTableLabels.length > 1 && (
+                        <td className="text-right tabular-nums font-bold text-navy">
+                          {formatSeriesValue(division, s.total, s)}
+                        </td>
+                      )}
                     <td
+                      title={s.compHint}
                       className={`text-right tabular-nums font-semibold whitespace-nowrap ${
                         delta > 0
                           ? 'text-emerald-700'

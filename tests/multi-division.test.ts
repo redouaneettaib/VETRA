@@ -415,4 +415,102 @@ describe('Architecture multi-divisionnelle DCA / DPA / DPPA', () => {
       Buffer.from(await biXlsx.arrayBuffer()).subarray(0, 2).toString('ascii'),
     ).toBe('PK');
   });
+
+  it('compare les paramètres DPPA sur une plage de mois, plusieurs mois et 1 à plusieurs années (+ exports)', async () => {
+    const store = getPreviewStore();
+    const services = store.services.map((s) => {
+      const div = store.divisions.find((d) => d.id === s.divisionId)!;
+      const reg = store.regions.find((r) => r.id === div.regionId)!;
+      return {
+        id: s.id,
+        name: s.name,
+        kind: s.kind,
+        divisionName: div.name,
+        region: { id: reg.id, name: reg.name },
+        rights: s.rights,
+      };
+    });
+    const dppaReports = store.reports.filter((r) => r.divisionCode === 'DPPA');
+    const validated = dppaReports.filter((r) => r.status === 'VALIDE');
+
+    // Plage T1 : Janvier, Février et Mars 2026
+    const q1 = analyzeDppa(
+      parseDppaFilters(
+        new URLSearchParams(
+          'year=2026&month=1&trend=months&compareMonth=1&compareMonth=2&compareMonth=3&metric=I_total_inspecte&metric=VI_total_t_exporte',
+        ),
+      ),
+      services,
+      validated,
+      dppaReports,
+    );
+    expect(q1.periods.map((p) => p.label)).toEqual(['Janvier', 'Février', 'Mars']);
+    expect(q1.selectedMetrics).toEqual(['I_total_inspecte', 'VI_total_t_exporte']);
+    expect(q1.bi.volumesTrend.map((v) => v.month)).toEqual([1, 2, 3]);
+    expect(q1.results[0].trend).toHaveLength(3);
+
+    const q1Pdf = await exportDppaAnalysis(q1, 'pdf');
+    expect(
+      Buffer.from(await q1Pdf.arrayBuffer()).subarray(0, 5).toString('ascii'),
+    ).toBe('%PDF-');
+    const q1Xlsx = await exportDppaAnalysis(q1, 'xlsx');
+    expect(
+      Buffer.from(await q1Xlsx.arrayBuffer()).subarray(0, 2).toString('ascii'),
+    ).toBe('PK');
+
+    // Mois non contigus : Janvier, Avril, Octobre 2026
+    const customMonths = analyzeDppa(
+      parseDppaFilters(
+        new URLSearchParams(
+          'year=2026&month=1&trend=months&compareMonth=1&compareMonth=4&compareMonth=10&metric=I_total_inspecte',
+        ),
+      ),
+      services,
+      validated,
+      dppaReports,
+    );
+    expect(customMonths.periods.map((p) => p.label)).toEqual([
+      'Janvier',
+      'Avril',
+      'Octobre',
+    ]);
+
+    // 1 année seule (2026)
+    const oneYear = analyzeDppa(
+      parseDppaFilters(
+        new URLSearchParams(
+          'year=2026&month=10&trend=years&compareYear=2026&metric=I_total_inspecte',
+        ),
+      ),
+      services,
+      validated,
+      dppaReports,
+    );
+    expect(oneYear.periods.map((p) => p.label)).toEqual(['2026']);
+
+    // Comparaison interannuelle sur un même mois (Octobre 2025 vs Octobre 2026)
+    const multiYearsSameMonth = analyzeDppa(
+      parseDppaFilters(
+        new URLSearchParams(
+          'year=2026&month=10&trend=years&compareYear=2025&compareYear=2026&compareYearScope=month&metric=I_total_inspecte&metric=IX_total_general&layout=separate',
+        ),
+      ),
+      services,
+      validated,
+      dppaReports,
+    );
+    expect(multiYearsSameMonth.periods.map((p) => p.label)).toEqual([
+      'Oct 2025',
+      'Oct 2026',
+    ]);
+    const multiYearsXlsx = await exportDppaAnalysis(multiYearsSameMonth, 'xlsx');
+    expect(
+      Buffer.from(await multiYearsXlsx.arrayBuffer()).subarray(0, 2).toString('ascii'),
+    ).toBe('PK');
+    const multiYearsPdf = await exportDppaAnalysis(multiYearsSameMonth, 'pdf');
+    expect(
+      Buffer.from(await multiYearsPdf.arrayBuffer()).subarray(0, 5).toString('ascii'),
+    ).toBe('%PDF-');
+  });
 });
+

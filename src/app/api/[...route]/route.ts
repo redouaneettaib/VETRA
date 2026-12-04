@@ -1652,6 +1652,12 @@ async function handle(
         'Le service d’envoi d’e-mails de e-Reporting n’est pas configuré.',
         503,
       );
+    const minCompareYear = filters.compareYears?.length
+      ? Math.min(...filters.compareYears)
+      : filters.year;
+    const maxCompareYear = filters.compareYears?.length
+      ? Math.max(...filters.compareYears)
+      : filters.year;
     const reports = await db.report.findMany({
       where: {
         divisionCode: division,
@@ -1659,9 +1665,12 @@ async function handle(
         year: {
           gte: Math.max(
             1900,
-            filters.year - (filters.trend === 'years' ? filters.span - 1 : 1),
+            Math.min(
+              filters.year - (filters.trend === 'years' ? filters.span - 1 : 1),
+              minCompareYear - 1,
+            ),
           ),
-          lte: filters.year,
+          lte: Math.max(filters.year, maxCompareYear),
         },
       },
       select: {

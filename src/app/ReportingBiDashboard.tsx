@@ -131,12 +131,14 @@ export default function ReportingBiDashboard({
   analysis,
   filters,
   onUpdateFilters,
+  yearOptions,
   forcedCurveMode,
   onClearForcedMode,
 }: {
   analysis: Analysis;
   filters: Filters;
   onUpdateFilters: (changes: Partial<Filters>) => void;
+  yearOptions?: number[];
   forcedCurveMode?: CurveMode | null;
   onClearForcedMode?: () => void;
 }) {
@@ -319,9 +321,15 @@ export default function ReportingBiDashboard({
   const maxCols = Math.max(1, ...monthCols.map((m) => m.count));
   const monthSorties =
     filters.trend === 'months'
-      ? bi.volumesTrend.map((v) => v.sorties)
-      : monthCols.map(() => 0);
-  const maxSortiesLine = Math.max(1, ...monthSorties);
+      ? monthCols.map(
+          (_, idx) =>
+            bi.volumesTrend.find((v) => v.month === idx + 1)?.sorties ?? null,
+        )
+      : monthCols.map(() => null);
+  const maxSortiesLine = Math.max(
+    1,
+    ...monthSorties.filter((v): v is number => v != null),
+  );
 
   return (
     <div className="space-y-5">
@@ -428,9 +436,11 @@ export default function ReportingBiDashboard({
 
       {/* 1.5 Interactive Power BI Multi-Parameter Explorer */}
       <ReportingBiExplorer
+        division="DPA"
         analysis={analysis}
         filters={filters}
         onUpdateFilters={onUpdateFilters}
+        yearOptions={yearOptions}
       />
 
       {/* 2. Primary Interactive Power BI Trend Curve */}
@@ -489,11 +499,17 @@ export default function ReportingBiDashboard({
                   aria-label="Fréquence"
                   className="vetra-scope-select"
                   value={filters.trend}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextTrend = e.target.value as Filters['trend'];
                     onUpdateFilters({
-                      trend: e.target.value as Filters['trend'],
-                    })
-                  }
+                      trend: nextTrend,
+                      compareMode:
+                        nextTrend === 'years' ? 'interannual' : 'year',
+                      compareMonths: undefined,
+                      compareYears: undefined,
+                      compareYearScope: undefined,
+                    });
+                  }}
                 >
                   <option value="months">Mois de l’année</option>
                   <option value="years">Évolution annuelle</option>
@@ -1213,33 +1229,45 @@ export default function ReportingBiDashboard({
             })}
 
             {filters.trend === 'months' &&
-              monthSorties.some((v) => v > 0) &&
+              monthSorties.some((v) => v != null && v > 0) &&
               (() => {
                 const slotW = (808 - 52) / 12;
-                const pts = monthSorties.map((v, i) => ({
-                  x: 52 + i * slotW + slotW / 2,
-                  y: 174 - (v / maxSortiesLine) * 156,
-                  v,
-                }));
+                const pts = monthSorties
+                  .map((v, i) =>
+                    v == null
+                      ? null
+                      : {
+                          i,
+                          x: 52 + i * slotW + slotW / 2,
+                          y: 174 - (v / maxSortiesLine) * 156,
+                          v,
+                        },
+                  )
+                  .filter(
+                    (p): p is { i: number; x: number; y: number; v: number } =>
+                      p != null,
+                  );
                 const d = pts
                   .map(
-                    (p, i) =>
-                      `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
+                    (p, idx) =>
+                      `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
                   )
                   .join(' ');
                 return (
                   <g>
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke="#D97706"
-                      strokeWidth={2.4}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    {pts.map((p, i) => (
+                    {pts.length > 1 && (
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke="#D97706"
+                        strokeWidth={2.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+                    {pts.map((p) => (
                       <circle
-                        key={i}
+                        key={p.i}
                         cx={p.x}
                         cy={p.y}
                         r={3.5}
@@ -1248,7 +1276,7 @@ export default function ReportingBiDashboard({
                         strokeWidth={1.5}
                       >
                         <title>
-                          {monthCols[i].label} : {format(p.v)} sorties de
+                          {monthCols[p.i].label} : {format(p.v)} sorties de
                           contrôle
                         </title>
                       </circle>

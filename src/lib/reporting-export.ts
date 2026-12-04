@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import {
   format,
   formatDeltaPct,
+  formatHorizonLabel,
   formatVariationLabel,
   rubricLabels,
   type Analysis,
@@ -222,6 +223,11 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
       .slice(0, 10);
   })();
 
+  const horizonLabel = formatHorizonLabel(filters, periods);
+  const isCustomComparison = Boolean(
+    filters.compareMonths?.length || filters.compareYears?.length,
+  );
+
   const pivotSeries = pivotItems.map((item, idx) => {
     const current = aggregateValues(
       results.map((r) => r.current.values[item.id] ?? null),
@@ -238,6 +244,17 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
       ),
     );
     const total = trendValues.reduce<number>((s, v) => s + (v ?? 0), 0);
+    const nonNullIdxs = trendValues
+      .map((v, i) => (v != null ? i : -1))
+      .filter((i) => i >= 0);
+    const compStart =
+      isCustomComparison && nonNullIdxs.length >= 2
+        ? trendValues[nonNullIdxs[0]]
+        : previous;
+    const compEnd =
+      isCustomComparison && nonNullIdxs.length >= 2
+        ? trendValues[nonNullIdxs[nonNullIdxs.length - 1]]
+        : current;
     return {
       item,
       color: CHART_PALETTE[idx % CHART_PALETTE.length],
@@ -245,6 +262,8 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
       previous,
       trendValues,
       total,
+      compStart,
+      compEnd,
     };
   });
 
@@ -272,7 +291,9 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
   });
 
   const shortPeriods = periods.map((p) =>
-    filters.trend === 'months' ? p.label.slice(0, 3) : p.label,
+    filters.trend === 'months' && periods.length > 4
+      ? p.label.slice(0, 3)
+      : p.label,
   );
 
   // =========================================================================
@@ -304,7 +325,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
     if (pivotSeries.length > 0 && explicitMetrics.length > 0) {
       pdf.sectionBanner(
         `2. Analyse comparative multi-paramètres (${pivotSeries.length} paramètre${pivotSeries.length > 1 ? 's' : ''})`,
-        `${bi.scopeLabel} · Horizon : ${filters.trend === 'years' ? `${filters.span} ans` : `Année ${filters.year}`} · Affichage : ${isSeparateLayout ? 'Fiches séparées' : 'Comparaison superposée'}`,
+        `${bi.scopeLabel} · Horizon : ${horizonLabel} · Affichage : ${isSeparateLayout ? 'Fiches séparées' : 'Comparaison superposée'}`,
       );
 
       if (isSeparateLayout) {
@@ -352,17 +373,19 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
         [
           'Paramètre',
           ...shownIdx.map((i) => shortPeriods[i]),
-          'Total',
+          ...(shownIdx.length > 1 ? ['Total'] : []),
           'Var.',
         ],
         pivotSeries.map((s) => [
           `${s.item.rubric} · ${s.item.label}`,
           ...shownIdx.map((i) => format(s.trendValues[i], s.item.percent)),
-          s.item.percent ? format(s.current, true) : format(s.total),
+          ...(shownIdx.length > 1
+            ? [s.item.percent ? format(s.current, true) : format(s.total)]
+            : []),
           formatVariationLabel(
-            s.current,
-            s.previous,
-            formatDeltaPct(s.current, s.previous),
+            s.compEnd,
+            s.compStart,
+            formatDeltaPct(s.compEnd, s.compStart),
           ),
         ]),
       );
@@ -796,7 +819,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
           title:
             pivotSeries.length === 1
               ? `Évolution · ${pivotSeries[0].item.rubric} · ${pivotSeries[0].item.label}`
-              : `Comparaison multi-paramètres (${pivotSeries.length}) · ${filters.trend === 'months' ? filters.year : `${filters.span} ans`}`,
+              : `Comparaison multi-paramètres (${pivotSeries.length}) · ${horizonLabel}`,
           subtitle: bi.scopeLabel,
           labels: chartLabels,
           percent: pivotSeries.every((s) => s.item.percent),
@@ -817,7 +840,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
         })
       : hasVolumeCurve
         ? renderTrendChartSvg({
-            title: `Évolution des volumes PAOA contrôlés · ${filters.trend === 'months' ? filters.year : `${filters.span} ans`}`,
+            title: `Évolution des volumes PAOA contrôlés · ${horizonLabel}`,
             subtitle: bi.scopeLabel,
             labels: chartLabels,
             unit: 'tonnes',
@@ -899,17 +922,21 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
           });
 
   // Chart 3: Monthly Transmission Cadence + Field Activity Combo Chart
+  const fullYearSorties =
+    filters.trend === 'months' && bi.volumesTrend.length === 12
+      ? analysis.operational.byMonth.map(
+          (_, idx) =>
+            bi.volumesTrend.find((v) => v.month === idx + 1)?.sorties ?? 0,
+        )
+      : undefined;
   const chart3Svg = renderColumnComboChartSvg({
     title: `Cadence des transmissions & Sorties de contrôle · ${filters.year}`,
     subtitle: bi.scopeLabel,
     labels: analysis.operational.byMonth.map((m) => m.label),
     columns: analysis.operational.byMonth.map((m) => m.count),
     columnLabel: 'Rapports transmis',
-    line:
-      filters.trend === 'months'
-        ? bi.volumesTrend.map((v) => v.sorties)
-        : undefined,
-    lineLabel: filters.trend === 'months' ? 'Sorties de contrôle' : undefined,
+    line: fullYearSorties,
+    lineLabel: fullYearSorties ? 'Sorties de contrôle' : undefined,
   });
 
   // Chart 4: Comparative Ranking (Regions/Services) OR PV & Decisions Breakdown
@@ -1045,8 +1072,8 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
   let pivotRowIdx = 4;
   pivotSeries.forEach((s, idx) => {
     const r = pivotWs.getRow(pivotRowIdx++);
-    const pct = formatDeltaPct(s.current, s.previous);
-    const varTxt = formatVariationLabel(s.current, s.previous, pct);
+    const pct = formatDeltaPct(s.compEnd, s.compStart);
+    const varTxt = formatVariationLabel(s.compEnd, s.compStart, pct);
     const zebra = idx % 2 === 1;
     r.height = calcRowHeight([{ text: s.item.label, colWidth: 42 }], 22);
     r.values = [
@@ -1072,7 +1099,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
       fillArgb: 'FFE6F4F1',
     });
     const delta =
-      s.current != null && s.previous != null ? s.current - s.previous : 0;
+      s.compEnd != null && s.compStart != null ? s.compEnd - s.compStart : 0;
     styleDataCell(r.getCell(4 + shortPeriods.length), {
       bold: true,
       align: 'right',
@@ -1089,7 +1116,7 @@ export async function exportAnalysis(analysis: Analysis, type: 'pdf' | 'xlsx') {
         svgToPngBuffer(
           renderTrendChartSvg({
             title: `${s.item.rubric} · ${s.item.label}`,
-            subtitle: `${bi.scopeLabel} · ${filters.trend === 'months' ? filters.year : `${filters.span} ans`}`,
+            subtitle: `${bi.scopeLabel} · ${horizonLabel}`,
             labels: chartLabels,
             percent: s.item.percent,
             series: [{ name: s.item.label, values: s.trendValues, color: s.color }],

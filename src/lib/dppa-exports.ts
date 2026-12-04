@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { formatHorizonLabel } from './analytics';
 import type { ConsolidatedServiceItem } from './consolidated-export';
 import {
   dppaRubricLabels,
@@ -1119,14 +1120,29 @@ export async function exportDppaAnalysis(
 ) {
   const { filters, period, results, indicators, periods, metric, bi } = analysis;
   const indicatorMap = new Map(indicators.map((item) => [item.id, item]));
-  const selectedIds = (filters.metrics?.length ? filters.metrics : [metric]).filter(
-    (id) => indicatorMap.has(id),
+  const explicitMetrics = (filters.metrics ?? []).filter((id) =>
+    indicatorMap.has(id),
   );
+  const selectedIds = (
+    explicitMetrics.length
+      ? explicitMetrics
+      : metric && indicatorMap.has(metric)
+        ? [metric]
+        : []
+  ).slice(0, 12);
   const selectedItems = selectedIds
     .map((id) => indicatorMap.get(id))
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const horizonLabel = formatHorizonLabel(filters, periods);
+  const isCustomComparison = Boolean(
+    filters.compareMonths?.length || filters.compareYears?.length,
+  );
+  const isSeparateLayout =
+    filters.layout === 'separate' && selectedItems.length > 1;
   const shortPeriods = periods.map((p) =>
-    filters.trend === 'months' ? p.label.slice(0, 3) : p.label,
+    filters.trend === 'months' && periods.length > 4
+      ? p.label.slice(0, 3)
+      : p.label,
   );
   const slugScope = bi.scopeLabel
     .normalize('NFD')
@@ -1138,11 +1154,54 @@ export async function exportDppaAnalysis(
   const title = `Reporting BI DPPA ${filters.mode === 'year' ? 'annuel' : 'mensuel'} · ${period}`;
   const subtitle = `${bi.scopeLabel} · ${bi.validatedCount}/${bi.expectedCount} rapports DPPA validés (${bi.coverageRate} %)`;
 
+  const pivotItems = selectedItems.length
+    ? selectedItems
+    : indicators.slice(0, 10);
+  const pivotSeries = pivotItems.map((item, idx) => {
+    const sumVals = (vals: (number | null)[]) => {
+      const present = vals.filter((v): v is number => v != null);
+      if (!present.length) return null;
+      const sum = present.reduce((a, b) => a + b, 0);
+      return item.kind === 'integer' ? Math.round(sum) : round2(sum);
+    };
+    const current = sumVals(results.map((r) => r.current.values[item.id] ?? null));
+    const previous = sumVals(
+      results.map((r) => r.previous.values[item.id] ?? null),
+    );
+    const trendValues = periods.map((_, pi) =>
+      sumVals(results.map((r) => r.trend[pi]?.values[item.id] ?? null)),
+    );
+    const rawTotal = trendValues.reduce<number>((a, v) => a + (v ?? 0), 0);
+    const total =
+      item.kind === 'integer' ? Math.round(rawTotal) : round2(rawTotal);
+    const nonNullIdxs = trendValues
+      .map((v, i) => (v != null ? i : -1))
+      .filter((i) => i >= 0);
+    const compStart =
+      isCustomComparison && nonNullIdxs.length >= 2
+        ? trendValues[nonNullIdxs[0]]
+        : previous;
+    const compEnd =
+      isCustomComparison && nonNullIdxs.length >= 2
+        ? trendValues[nonNullIdxs[nonNullIdxs.length - 1]]
+        : current;
+    return {
+      item,
+      color: DPPA_PALETTE[idx % DPPA_PALETTE.length],
+      current,
+      previous,
+      trendValues,
+      total,
+      compStart,
+      compEnd,
+    };
+  });
+
   if (type === 'pdf') {
     const pdf = await pdfTables(title, subtitle);
     pdf.sectionBanner(
       '1. Synthèse exécutive — Indicateurs clés DPPA (Pêche & Aquaculture)',
-      `Périmètre : ${bi.scopeLabel}`,
+      `Périmètre : ${bi.scopeLabel} · Horizon : ${horizonLabel}`,
     );
     const cards: PdfKpiCard[] = bi.kpis.map((kpi) => ({
       label: kpi.shortLabel,
@@ -1159,8 +1218,74 @@ export async function exportDppaAnalysis(
     }));
     pdf.kpiCards(cards);
 
+    if (explicitMetrics.length > 0 && pivotSeries.length > 0) {
+      pdf.sectionBanner(
+        `2. Analyse comparative multi-paramètres DPPA (${pivotSeries.length})`,
+        `${bi.scopeLabel} · Horizon : ${horizonLabel} · ${isSeparateLayout ? 'Fiches séparées' : 'Comparaison superposée'}`,
+      );
+      if (isSeparateLayout) {
+        for (const s of pivotSeries.slice(0, 6)) {
+          pdf.chart(
+            `${s.item.rubric} · ${s.item.label}`,
+            shortPeriods,
+            results.length > 1
+              ? results.slice(0, 5).map((g) => ({
+                  name: g.name,
+                  values: g.trend.map((pt) => pt.values[s.item.id] ?? null),
+                }))
+              : [{ name: s.item.label, values: s.trendValues }],
+            false,
+          );
+        }
+      } else {
+        pdf.chart(
+          `Comparaison des paramètres DPPA · ${horizonLabel}`,
+          shortPeriods,
+          results.length > 1 && pivotSeries.length === 1
+            ? results.slice(0, 5).map((g) => ({
+                name: g.name,
+                values: g.trend.map(
+                  (pt) => pt.values[pivotSeries[0].item.id] ?? null,
+                ),
+              }))
+            : pivotSeries.slice(0, 6).map((s) => ({
+                name: `${s.item.rubric} · ${s.item.label}`,
+                values: s.trendValues,
+              })),
+          false,
+        );
+      }
+
+      const shownIdx = periods
+        .map((_, i) => i)
+        .slice(-8);
+      pdf.table(
+        'Tableau croisé comparatif des paramètres DPPA',
+        [
+          'Paramètre DPPA',
+          ...shownIdx.map((i) => shortPeriods[i]),
+          ...(shownIdx.length > 1 ? ['Total'] : []),
+          'Var.',
+        ],
+        pivotSeries.map((s) => [
+          `${s.item.rubric} · ${s.item.label}`,
+          ...shownIdx.map((i) =>
+            formatDppa(s.trendValues[i], s.item.kind, s.item.unit),
+          ),
+          ...(shownIdx.length > 1
+            ? [formatDppa(s.total, s.item.kind, s.item.unit)]
+            : []),
+          formatVariationLabel(
+            s.compEnd,
+            s.compStart,
+            formatDeltaPct(s.compEnd, s.compStart),
+          ),
+        ]),
+      );
+    }
+
     pdf.chart(
-      `Évolution des volumes PP & Aquaculture (T) · ${bi.scopeLabel}`,
+      `Évolution des volumes PP & Aquaculture (T) · ${horizonLabel}`,
       shortPeriods,
       [
         { name: 'Marché local & halles (T)', values: bi.volumesTrend.map((v) => v.localInspecteT) },
@@ -1415,49 +1540,68 @@ export async function exportDppaAnalysis(
   pivotWs.columns = [
     { width: 14 },
     { width: 44 },
-    ...shortPeriods.map(() => ({ width: 12 })),
+    ...shortPeriods.map(() => ({ width: 13 })),
+    { width: 14 },
     { width: 14 },
   ];
   const pHead = pivotWs.getRow(1);
   pHead.height = 24;
-  pHead.values = ['Rubrique', 'Paramètre DPPA', ...shortPeriods, 'Actuel'];
-  for (let c = 1; c <= 3 + shortPeriods.length; c++) {
+  pHead.values = [
+    'Rubrique',
+    `Paramètre DPPA (${horizonLabel})`,
+    ...shortPeriods,
+    'Total',
+    'Variation',
+  ];
+  for (let c = 1; c <= 4 + shortPeriods.length; c++) {
     pHead.getCell(c).fill = solidFill('FF0F2D47');
     pHead.getCell(c).font = { bold: true, color: { argb: 'FFFFFFFF' } };
     pHead.getCell(c).border = THIN_BORDER;
   }
-  const pivotItems = selectedItems.length
-    ? selectedItems.slice(0, 12)
-    : indicators.slice(0, 10);
-  pivotItems.forEach((item, idx) => {
+  pivotSeries.forEach((s, idx) => {
     const r = pivotWs.getRow(2 + idx);
     r.height = 21;
-    const fmt = item.kind === 'integer' ? '#,##0' : '#,##0.00';
-    const curSum = results.reduce<number>(
-      (acc, g) => acc + (g.current.values[item.id] ?? 0),
-      0,
-    );
-    const trendVals = periods.map((_, pi) => {
-      const vals = results
-        .map((g) => g.trend[pi]?.values[item.id])
-        .filter((v): v is number => v != null);
-      if (!vals.length) return null;
-      const sum = vals.reduce((a, b) => a + b, 0);
-      return item.kind === 'integer' ? Math.round(sum) : round2(sum);
-    });
+    const fmt = s.item.kind === 'integer' ? '#,##0' : '#,##0.00';
+    const pct = formatDeltaPct(s.compEnd, s.compStart);
+    const varTxt = formatVariationLabel(s.compEnd, s.compStart, pct);
     r.values = [
-      item.rubric,
-      `${dppaRubricLabels[item.rubric] ?? item.rubric} · ${item.label}`,
-      ...trendVals,
-      item.kind === 'integer' ? Math.round(curSum) : round2(curSum),
+      s.item.rubric,
+      `${dppaRubricLabels[s.item.rubric] ?? s.item.rubric} · ${s.item.label}`,
+      ...s.trendValues,
+      s.total,
+      varTxt,
     ];
-    for (let c = 1; c <= 3 + shortPeriods.length; c++) {
+    for (let c = 1; c <= 4 + shortPeriods.length; c++) {
       r.getCell(c).border = LIGHT_BORDER;
-      if (c >= 3) r.getCell(c).numFmt = fmt;
+      if (c >= 3 && c <= 3 + shortPeriods.length) r.getCell(c).numFmt = fmt;
       if (idx % 2 === 1) r.getCell(c).fill = solidFill('FFF8FAFC');
     }
-    void DPPA_PALETTE;
+    r.getCell(3 + shortPeriods.length).font = { bold: true };
+    r.getCell(4 + shortPeriods.length).font = { bold: true };
+    r.getCell(4 + shortPeriods.length).alignment = { horizontal: 'right' };
   });
+
+  if (pivotSeries.length > 0 && shortPeriods.length > 0) {
+    const compChartSvg = renderTrendChartSvg({
+      title: `Analyse comparative DPPA · ${horizonLabel}`,
+      subtitle: bi.scopeLabel,
+      labels: periods.map((p) => p.label),
+      series: pivotSeries.slice(0, 6).map((s) => ({
+        name: `${s.item.rubric} · ${s.item.label}`,
+        values: s.trendValues,
+        color: s.color,
+      })),
+    });
+    const compPng = await svgToPngBuffer(compChartSvg);
+    const compImg = book.addImage({
+      buffer: compPng as unknown as ExcelJS.Buffer,
+      extension: 'png',
+    });
+    pivotWs.addImage(compImg, {
+      tl: { col: 0, row: pivotSeries.length + 3 },
+      ext: { width: 640, height: 280 },
+    });
+  }
 
   const buffer = new Uint8Array((await book.xlsx.writeBuffer()) as ArrayBuffer);
   return attachment(buffer, filename, type);
