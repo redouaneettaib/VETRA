@@ -16,7 +16,7 @@ import { defaultDppaRubricsForKind, effectiveDppaRubrics } from './dppa-forms';
 import { defaultRubricsForKind, effectiveRubrics, rubricIds } from './forms';
 
 export const PREVIEW_PASSWORD = 'VetraPreview2026!';
-const PREVIEW_STORE_VERSION = '2026-12-dca-multidiv-v5';
+const PREVIEW_STORE_VERSION = '2026-12-dca-multidiv-5y-v6';
 
 /**
  * Mode aperçu autonome strictement réservé à l'environnement de prévisualisation
@@ -311,6 +311,8 @@ function createInitialState(): PreviewState {
   let seq = 1;
 
   const yearRanges: [number, number][] = [
+    [currentYear - 4, 12],
+    [currentYear - 3, 12],
     [currentYear - 2, 12],
     [currentYear - 1, 12],
     [currentYear, Math.max(currentMonth, 10)],

@@ -20,12 +20,15 @@ import {
   needsDcspDemoNormalization,
 } from '../src/lib/demo-dcsp';
 import {
+  isCasablancaPrefectoralService,
   isFullReportingPeriod,
   planDemoReport,
   PRESENTATION_CHEF_ACCOUNTS,
   PRESENTATION_DCSP_DIRECTORS,
   PRESENTATION_SERVICES,
 } from '../src/lib/demo-presentation';
+import { planDppaDemoReport } from '../src/lib/demo-dppa';
+import { effectiveDppaRubrics } from '../src/lib/dppa-forms';
 import { effectiveRubrics } from '../src/lib/forms';
 import { ensureOfficialCatalogSynced } from '../src/lib/org-sync';
 import { provinceKey, regionKey } from '../src/lib/regional-progress';
@@ -161,15 +164,16 @@ async function main() {
     console.log(`${ids.length} ancienne(s) donnée(s) fictive(s) supprimée(s).`);
   }
 
-  // Précharger tous les rapports existants sur 2025..currentYear en une seule requête
+  // Précharger tous les rapports existants sur 5 ans (2022..currentYear) en une seule requête
   const existingReports = await db.report.findMany({
     where: {
       serviceId: { in: allServices.map((s) => s.id) },
-      year: { gte: currentYear - 1, lte: currentYear },
+      year: { gte: currentYear - 4, lte: currentYear },
     },
     select: {
       id: true,
       serviceId: true,
+      divisionCode: true,
       year: true,
       month: true,
       status: true,
@@ -177,7 +181,10 @@ async function main() {
     },
   });
   const existingMap = new Map(
-    existingReports.map((r) => [`${r.serviceId}:${r.year}:${r.month}`, r]),
+    existingReports.map((r) => [
+      `${r.serviceId}:${r.divisionCode}:${r.year}:${r.month}`,
+      r,
+    ]),
   );
 
   // Regrouper les services par région pour calculer l'index dans chaque région
@@ -190,6 +197,9 @@ async function main() {
   }
 
   const yearRanges: [number, number][] = [
+    [currentYear - 4, 12],
+    [currentYear - 3, 12],
+    [currentYear - 2, 12],
     [currentYear - 1, 12],
     [currentYear, Math.max(currentMonth, 10)],
   ];
@@ -204,89 +214,116 @@ async function main() {
 
   for (const [serviceIndex, service] of allServices.entries()) {
     const dcsp = isDcspService(service);
+    const isCasaPref = isCasablancaPrefectoralService(service.name);
     const regionName = service.division.region.name;
     const regionList = servicesByRegion.get(regionName) ?? [service];
     const serviceIndexInRegion = regionList.findIndex(
       (s) => s.id === service.id,
     );
-    const permittedRubrics = effectiveRubrics(service.rights, service.kind);
+    const dpaRights = service.rights.filter((r) => r.divisionCode !== 'DPPA');
+    const dppaRights = service.rights.filter((r) => r.divisionCode === 'DPPA');
+    const permittedRubrics = effectiveRubrics(dpaRights, service.kind);
+    const permittedDppaRubrics = effectiveDppaRubrics(dppaRights, service.kind);
 
     for (const [year, lastMonth] of yearRanges) {
       for (let month = 1; month <= lastMonth; month++) {
-        const key = `${service.id}:${year}:${month}`;
-        const existing = existingMap.get(key);
-        const isDemo = existing ? isDemoRecord(existing.data) : false;
+        for (const divCode of ['DPA', 'DPPA'] as const) {
+          const key = `${service.id}:${divCode}:${year}:${month}`;
+          const existing = existingMap.get(key);
+          const isDemo = existing ? isDemoRecord(existing.data) : false;
 
-        const planned = planDemoReport({
-          serviceName: service.name,
-          serviceIndex,
-          serviceIndexInRegion: Math.max(0, serviceIndexInRegion),
-          regionServiceCount: regionList.length,
-          serviceKind: service.kind,
-          regionName,
-          year,
-          month,
-          currentYear,
-          currentMonth,
-          permittedRubrics,
-        });
+          const planned =
+            divCode === 'DPA'
+              ? planDemoReport({
+                  serviceName: service.name,
+                  serviceIndex,
+                  serviceIndexInRegion: Math.max(0, serviceIndexInRegion),
+                  regionServiceCount: regionList.length,
+                  serviceKind: service.kind,
+                  regionName,
+                  year,
+                  month,
+                  currentYear,
+                  currentMonth,
+                  permittedRubrics,
+                })
+              : planDppaDemoReport({
+                  serviceName: service.name,
+                  serviceIndex,
+                  serviceIndexInRegion: Math.max(0, serviceIndexInRegion),
+                  regionServiceCount: regionList.length,
+                  serviceKind: service.kind,
+                  regionName,
+                  year,
+                  month,
+                  currentYear,
+                  currentMonth,
+                  permittedRubrics: permittedDppaRubrics,
+                });
 
-        if (!planned) {
-          // Retire tout ancien rapport __demo sur un mois désormais volontairement
-          // vide (décembre 2026 pour les tests, ou avec DEMO_OVERWRITE=true).
-          if (existing && isDemo && (overwrite || (year === 2026 && month === 12))) {
-            toDeleteDemoIds.push(existing.id);
-          } else {
-            skipped++;
+          if (!planned) {
+            if (
+              existing &&
+              ((isDemo && (overwrite || (year === 2026 && month === 12))) ||
+                (isCasaPref && year === 2026 && month === 12))
+            ) {
+              toDeleteDemoIds.push(existing.id);
+            } else {
+              skipped++;
+            }
+            continue;
           }
-          continue;
-        }
 
-        const fixNonCompliantDcsp =
-          dcsp && existing ? needsDcspDemoNormalization(existing.data) : false;
-        const completeFullPeriod =
-          existing &&
-          isDemo &&
-          isFullReportingPeriod(year, month, currentYear) &&
-          existing.status !== 'VALIDE';
+          const fixNonCompliantDcsp =
+            divCode === 'DPA' && dcsp && existing
+              ? needsDcspDemoNormalization(existing.data)
+              : false;
+          const completeFullPeriod =
+            existing &&
+            isDemo &&
+            isFullReportingPeriod(year, month, currentYear) &&
+            existing.status !== 'VALIDE';
 
-        if (
-          existing &&
-          !fixNonCompliantDcsp &&
-          !completeFullPeriod &&
-          (!overwrite || !isDemo)
-        ) {
-          skipped++;
-          continue;
-        }
+          if (
+            existing &&
+            !fixNonCompliantDcsp &&
+            !completeFullPeriod &&
+            (!overwrite || !isDemo)
+          ) {
+            skipped++;
+            continue;
+          }
 
-        const payload = planned.data as Prisma.InputJsonValue;
-        if (existing) {
-          toUpdate.push({
-            id: existing.id,
-            data: fixNonCompliantDcsp
-              ? { data: payload }
-              : {
-                  status: planned.status,
-                  data: payload,
-                  reason: planned.reason,
-                },
-          });
-        } else {
-          toCreate.push({
-            serviceId: service.id,
-            year,
-            month,
-            status: planned.status,
-            data: payload,
-            reason: planned.reason,
-          });
+          const payload = planned.data as Prisma.InputJsonValue;
+          if (existing) {
+            toUpdate.push({
+              id: existing.id,
+              data: fixNonCompliantDcsp
+                ? { data: payload }
+                : {
+                    status: planned.status,
+                    data: payload,
+                    reason: planned.reason,
+                  },
+            });
+          } else {
+            toCreate.push({
+              serviceId: service.id,
+              divisionCode: divCode,
+              year,
+              month,
+              status: planned.status,
+              data: payload,
+              reason: planned.reason,
+            });
+          }
         }
       }
     }
   }
 
   if (toDeleteDemoIds.length) {
+    await db.event.deleteMany({ where: { reportId: { in: toDeleteDemoIds } } });
     await db.report.deleteMany({ where: { id: { in: toDeleteDemoIds } } });
   }
   if (toCreate.length) {

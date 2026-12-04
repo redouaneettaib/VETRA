@@ -42,7 +42,7 @@ export function buildDcspDemoReportData(
   month: number,
 ): Record<string, unknown> {
   const s = Math.max(0, serviceIndex);
-  const yShift = Math.max(0, year - 2025);
+  const yShift = Math.max(0, year - 2022);
   const season = 1 + ((month + s) % 4) * 0.08 + yShift * 0.05;
   const qty = (base: number, step: number) =>
     Math.round((base + ((s * 7 + month * 3 + yShift * 5) % 9) * step) * season);

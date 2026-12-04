@@ -1,6 +1,7 @@
 import type { Kind, PrismaClient } from '@prisma/client';
 import provincesData from './provinces-maroc.json';
 import {
+  isCasablancaPrefectoralService,
   OFFICIAL_DCSP_SERVICES,
   OFFICIAL_VETERINARY_SERVICES,
   planDemoReport,
@@ -304,7 +305,7 @@ END
 $$;
 `;
 
-const SYNC_VERSION = '2026-12-dca-multidiv-v5';
+const SYNC_VERSION = '2026-12-dca-multidiv-5y-v6';
 let syncedVersion: string | null = null;
 let syncInFlight: Promise<void> | null = null;
 
@@ -498,22 +499,38 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
     }
   }
 
-  // 8. Backfill realistic 3-year monthly reports independently for DPA and DPPA
-  //    ONLY targets services that currently hold 0 reports in that division (never overwrites real data).
+  // 8. Backfill realistic 5-year monthly reports (2022–2026) independently for DPA and DPPA
+  //    per (service, division, year) so historical years are populated without overwriting real data.
   if (typeof prisma.report?.createMany === 'function') {
     const allServices = await prisma.service.findMany({
       include: {
         division: { include: { region: true } },
         rights: { select: { divisionCode: true, rubricId: true, enabled: true } },
-        reports: { select: { divisionCode: true } },
+        reports: { select: { divisionCode: true, year: true } },
       },
       orderBy: { name: 'asc' },
     });
 
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth() + 1;
+    const yearRanges: [number, number][] = [
+      [currentYear - 4, 12],
+      [currentYear - 3, 12],
+      [currentYear - 2, 12],
+      [currentYear - 1, 12],
+      [currentYear, Math.max(currentMonth, 10)],
+    ];
+    const targetYears = yearRanges.map(([y]) => y);
+
     const needsBackfill = allServices.some((s) => {
-      const dpaCount = s.reports.filter((r) => r.divisionCode === 'DPA').length;
-      const dppaCount = s.reports.filter((r) => r.divisionCode === 'DPPA').length;
-      return dpaCount === 0 || dppaCount === 0;
+      const dpaYears = new Set(
+        s.reports.filter((r) => r.divisionCode === 'DPA').map((r) => r.year),
+      );
+      const dppaYears = new Set(
+        s.reports.filter((r) => r.divisionCode === 'DPPA').map((r) => r.year),
+      );
+      return targetYears.some((y) => !dpaYears.has(y) || !dppaYears.has(y));
     });
 
     if (needsBackfill) {
@@ -524,15 +541,6 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
         list.push(svc);
         servicesByRegion.set(regName, list);
       }
-
-      const now = new Date();
-      const currentYear = now.getFullYear();
-      const currentMonth = now.getMonth() + 1;
-      const yearRanges: [number, number][] = [
-        [currentYear - 2, 12],
-        [currentYear - 1, 12],
-        [currentYear, Math.max(currentMonth, 10)],
-      ];
 
       const toInsert: {
         serviceId: string;
@@ -545,9 +553,15 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
       }[] = [];
 
       for (const [serviceIndex, svc] of allServices.entries()) {
-        const dpaCount = svc.reports.filter((r) => r.divisionCode === 'DPA').length;
-        const dppaCount = svc.reports.filter((r) => r.divisionCode === 'DPPA').length;
-        if (dpaCount > 0 && dppaCount > 0) continue;
+        const dpaYears = new Set(
+          svc.reports.filter((r) => r.divisionCode === 'DPA').map((r) => r.year),
+        );
+        const dppaYears = new Set(
+          svc.reports.filter((r) => r.divisionCode === 'DPPA').map((r) => r.year),
+        );
+        if (targetYears.every((y) => dpaYears.has(y) && dppaYears.has(y))) {
+          continue;
+        }
 
         const regName = svc.division?.region?.name ?? '';
         const regionList = servicesByRegion.get(regName) ?? [svc];
@@ -561,8 +575,12 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
         const permittedDppa = effectiveDppaRubrics(dppaRights, svc.kind);
 
         for (const [year, lastMonth] of yearRanges) {
+          const fillDpaYear = !dpaYears.has(year);
+          const fillDppaYear = !dppaYears.has(year);
+          if (!fillDpaYear && !fillDppaYear) continue;
+
           for (let month = 1; month <= lastMonth; month++) {
-            if (dpaCount === 0) {
+            if (fillDpaYear) {
               const plannedDpa = planDemoReport({
                 serviceName: svc.name,
                 serviceIndex,
@@ -588,7 +606,7 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
                 });
               }
             }
-            if (dppaCount === 0) {
+            if (fillDppaYear) {
               const plannedDppa = planDppaDemoReport({
                 serviceName: svc.name,
                 serviceIndex,
@@ -635,8 +653,9 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
       }
     }
 
-    // 9. Clear any demo-only reports (__demo: true) for December 2026 so the month
-    //    stays clean for user testing (never touches real user-entered reports).
+    // 9. Clear any demo-only reports (__demo: true) for December 2026 AND perform
+    //    a one-time idempotent reset of the December 2026 report(s) for
+    //    Service vétérinaire préfectoral de Casablanca.
     if (
       typeof prisma.report?.findMany === 'function' &&
       typeof prisma.report?.deleteMany === 'function'
@@ -644,20 +663,65 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
       try {
         const dec2026Reports = await prisma.report.findMany({
           where: { year: 2026, month: 12 },
-          select: { id: true, data: true },
+          select: {
+            id: true,
+            data: true,
+            service: { select: { name: true } },
+          },
         });
         const demoDecIds = dec2026Reports
           .filter((r) => isDemoData(r.data))
           .map((r) => r.id);
-        if (demoDecIds.length > 0) {
+
+        let casaResetAlreadyDone = false;
+        if (typeof prisma.event?.findFirst === 'function') {
+          const existingMarker = await prisma.event.findFirst({
+            where: { action: 'RESET_CASABLANCA_DEC_2026' },
+            select: { id: true },
+          });
+          casaResetAlreadyDone = Boolean(existingMarker);
+        }
+
+        const casaDecIds = !casaResetAlreadyDone
+          ? dec2026Reports
+              .filter((r) => isCasablancaPrefectoralService(r.service?.name ?? ''))
+              .map((r) => r.id)
+          : [];
+
+        const idsToDelete = [...new Set([...demoDecIds, ...casaDecIds])];
+        if (idsToDelete.length > 0) {
           await prisma.$transaction(async (tx) => {
             await tx.event.deleteMany({
-              where: { reportId: { in: demoDecIds } },
+              where: { reportId: { in: idsToDelete } },
             });
             await tx.report.deleteMany({
-              where: { id: { in: demoDecIds } },
+              where: { id: { in: idsToDelete } },
             });
           });
+        }
+
+        if (
+          !casaResetAlreadyDone &&
+          typeof prisma.user?.findFirst === 'function' &&
+          typeof prisma.event?.create === 'function'
+        ) {
+          const sentinelUser = await prisma.user.findFirst({
+            select: { id: true },
+            orderBy: { createdAt: 'asc' },
+          });
+          if (sentinelUser) {
+            await prisma.event.create({
+              data: {
+                userId: sentinelUser.id,
+                reportId: null,
+                action: 'RESET_CASABLANCA_DEC_2026',
+                oldStatus: null,
+                newStatus: null,
+                reason:
+                  'Réinitialisation du rapport de décembre 2026 pour le Service vétérinaire préfectoral de Casablanca',
+              },
+            });
+          }
         }
       } catch (err) {
         console.warn(

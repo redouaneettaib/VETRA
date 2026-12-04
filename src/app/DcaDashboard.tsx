@@ -63,6 +63,7 @@ export default function DcaDashboard({
   const [subTab, setSubTab] = useState<
     'synthese' | 'regions' | 'manquants' | 'matrice'
   >('synthese');
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const currentMaxYear = Math.max(initialYear, new Date().getFullYear()) + 1;
   const minYear = Math.min(2020, initialYear - 5);
@@ -700,115 +701,233 @@ export default function DcaDashboard({
                           `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(1)} ${yAt(v).toFixed(1)}`,
                       )
                       .join(' ');
+                  const activeHover =
+                    hoverIdx != null && hoverIdx < pts.length ? hoverIdx : null;
                   return (
                     <div className="overflow-x-auto">
-                      <svg
-                        className="min-w-[600px] w-full"
-                        viewBox={`0 0 ${svgW} ${svgH}`}
-                        role="img"
-                        aria-label="Courbe comparée des taux de transmission et validation DPA vs DPPA"
-                      >
-                        {[0, 25, 50, 75, 100].map((v) => {
-                          const yy = yAt(v);
-                          return (
-                            <g key={v}>
-                              <line
-                                x1={padL}
-                                x2={svgW - padR}
-                                y1={yy}
-                                y2={yy}
-                                stroke={v === 0 ? '#94A3B8' : '#E2E8F0'}
-                                strokeDasharray={v > 0 ? '4 3' : undefined}
+                      <div className="relative min-w-[600px]">
+                        <svg
+                          className="w-full block cursor-crosshair"
+                          viewBox={`0 0 ${svgW} ${svgH}`}
+                          role="img"
+                          aria-label="Courbe comparée des taux de transmission et validation DPA vs DPPA"
+                          onPointerMove={(e) => {
+                            if (!pts.length) return;
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            if (!rect.width) return;
+                            const relX =
+                              ((e.clientX - rect.left) / rect.width) * svgW;
+                            let best = 0;
+                            let bestDist = Infinity;
+                            for (let i = 0; i < pts.length; i++) {
+                              const dist = Math.abs(xAt(i) - relX);
+                              if (dist < bestDist) {
+                                bestDist = dist;
+                                best = i;
+                              }
+                            }
+                            setHoverIdx(best);
+                          }}
+                          onPointerLeave={() => setHoverIdx(null)}
+                        >
+                          {[0, 25, 50, 75, 100].map((v) => {
+                            const yy = yAt(v);
+                            return (
+                              <g key={v}>
+                                <line
+                                  x1={padL}
+                                  x2={svgW - padR}
+                                  y1={yy}
+                                  y2={yy}
+                                  stroke={v === 0 ? '#94A3B8' : '#E2E8F0'}
+                                  strokeDasharray={v > 0 ? '4 3' : undefined}
+                                />
+                                <text
+                                  x={padL - 8}
+                                  y={yy + 4}
+                                  textAnchor="end"
+                                  fontSize={11}
+                                  fill="#475569"
+                                >
+                                  {v}%
+                                </text>
+                              </g>
+                            );
+                          })}
+                          {activeHover != null && (
+                            <line
+                              x1={xAt(activeHover)}
+                              x2={xAt(activeHover)}
+                              y1={padT}
+                              y2={padT + plotH}
+                              stroke="#0F2D47"
+                              strokeOpacity="0.4"
+                              strokeDasharray="4 3"
+                            />
+                          )}
+                          {pts.map((p, i) => (
+                            <text
+                              key={p.label}
+                              x={xAt(i)}
+                              y={padT + plotH + 20}
+                              textAnchor="middle"
+                              fontSize={11}
+                              fontWeight={activeHover === i ? 700 : 400}
+                              fill={activeHover === i ? '#0F2D47' : '#475569'}
+                            >
+                              {p.label}
+                            </text>
+                          ))}
+                          {pts.length > 1 && (
+                            <>
+                              <path
+                                d={buildPath(
+                                  pts.map((p) => p.dpaTransmissionRate),
+                                )}
+                                fill="none"
+                                stroke="#0B6E69"
+                                strokeWidth={2.5}
                               />
-                              <text
-                                x={padL - 8}
-                                y={yy + 4}
-                                textAnchor="end"
-                                fontSize={11}
-                                fill="#475569"
-                              >
-                                {v}%
-                              </text>
-                            </g>
+                              <path
+                                d={buildPath(
+                                  pts.map((p) => p.dppaTransmissionRate),
+                                )}
+                                fill="none"
+                                stroke="#0369A1"
+                                strokeWidth={2.5}
+                              />
+                              <path
+                                d={buildPath(pts.map((p) => p.dpaValidationRate))}
+                                fill="none"
+                                stroke="#059669"
+                                strokeWidth={1.8}
+                                strokeDasharray="4 3"
+                              />
+                              <path
+                                d={buildPath(
+                                  pts.map((p) => p.dppaValidationRate),
+                                )}
+                                fill="none"
+                                stroke="#4F46E5"
+                                strokeWidth={1.8}
+                                strokeDasharray="4 3"
+                              />
+                            </>
+                          )}
+                          {pts.map((p, i) => {
+                            const isHot = activeHover === i;
+                            return (
+                              <g key={p.label}>
+                                <circle
+                                  cx={xAt(i)}
+                                  cy={yAt(p.dpaTransmissionRate)}
+                                  r={isHot ? 5.2 : 3.5}
+                                  fill="#0B6E69"
+                                  stroke="#FFFFFF"
+                                  strokeWidth={1.4}
+                                >
+                                  <title>
+                                    {p.label} · DPA Transmis :{' '}
+                                    {p.dpaTransmissionRate}% | Validés :{' '}
+                                    {p.dpaValidationRate}%
+                                  </title>
+                                </circle>
+                                <circle
+                                  cx={xAt(i)}
+                                  cy={yAt(p.dppaTransmissionRate)}
+                                  r={isHot ? 5.2 : 3.5}
+                                  fill="#0369A1"
+                                  stroke="#FFFFFF"
+                                  strokeWidth={1.4}
+                                >
+                                  <title>
+                                    {p.label} · DPPA Transmis :{' '}
+                                    {p.dppaTransmissionRate}% | Validés :{' '}
+                                    {p.dppaValidationRate}%
+                                  </title>
+                                </circle>
+                                {isHot && (
+                                  <>
+                                    <circle
+                                      cx={xAt(i)}
+                                      cy={yAt(p.dpaValidationRate)}
+                                      r={4}
+                                      fill="#059669"
+                                      stroke="#FFFFFF"
+                                      strokeWidth={1.2}
+                                    />
+                                    <circle
+                                      cx={xAt(i)}
+                                      cy={yAt(p.dppaValidationRate)}
+                                      r={4}
+                                      fill="#4F46E5"
+                                      stroke="#FFFFFF"
+                                      strokeWidth={1.2}
+                                    />
+                                  </>
+                                )}
+                              </g>
+                            );
+                          })}
+                        </svg>
+
+                        {activeHover != null && pts[activeHover] && (() => {
+                          const p = pts[activeHover];
+                          const leftPct = (xAt(activeHover) / svgW) * 100;
+                          const flipLeft = leftPct > 58;
+                          return (
+                            <div
+                              role="status"
+                              className="pointer-events-none absolute top-2 z-20 min-w-[215px] rounded-xl border border-slate-200 bg-white/95 backdrop-blur-xs px-3 py-2.5 shadow-lg text-xs space-y-1"
+                              style={
+                                flipLeft
+                                  ? { right: `calc(${(100 - leftPct).toFixed(2)}% + 12px)` }
+                                  : { left: `calc(${leftPct.toFixed(2)}% + 12px)` }
+                              }
+                            >
+                              <div className="font-bold text-navy border-b border-slate-100 pb-1">
+                                {p.label}
+                              </div>
+                              <div className="flex items-center justify-between gap-3 tabular-nums">
+                                <span className="inline-flex items-center gap-1.5 text-slate-600">
+                                  <span className="w-2 h-2 rounded-full bg-[#0B6E69] shrink-0" />
+                                  DPA Transmission
+                                </span>
+                                <strong className="text-navy">
+                                  {p.dpaTransmissionRate} %
+                                </strong>
+                              </div>
+                              <div className="flex items-center justify-between gap-3 tabular-nums">
+                                <span className="inline-flex items-center gap-1.5 text-slate-600">
+                                  <span className="w-2 h-2 rounded-full bg-[#0369A1] shrink-0" />
+                                  DPPA Transmission
+                                </span>
+                                <strong className="text-navy">
+                                  {p.dppaTransmissionRate} %
+                                </strong>
+                              </div>
+                              <div className="flex items-center justify-between gap-3 tabular-nums">
+                                <span className="inline-flex items-center gap-1.5 text-slate-600">
+                                  <span className="w-2 h-2 rounded-full bg-[#059669] shrink-0" />
+                                  DPA Validation
+                                </span>
+                                <strong className="text-navy">
+                                  {p.dpaValidationRate} %
+                                </strong>
+                              </div>
+                              <div className="flex items-center justify-between gap-3 tabular-nums">
+                                <span className="inline-flex items-center gap-1.5 text-slate-600">
+                                  <span className="w-2 h-2 rounded-full bg-[#4F46E5] shrink-0" />
+                                  DPPA Validation
+                                </span>
+                                <strong className="text-navy">
+                                  {p.dppaValidationRate} %
+                                </strong>
+                              </div>
+                            </div>
                           );
-                        })}
-                        {pts.map((p, i) => (
-                          <text
-                            key={p.label}
-                            x={xAt(i)}
-                            y={padT + plotH + 20}
-                            textAnchor="middle"
-                            fontSize={11}
-                            fill="#475569"
-                          >
-                            {p.label}
-                          </text>
-                        ))}
-                        {pts.length > 1 && (
-                          <>
-                            <path
-                              d={buildPath(
-                                pts.map((p) => p.dpaTransmissionRate),
-                              )}
-                              fill="none"
-                              stroke="#0B6E69"
-                              strokeWidth={2.5}
-                            />
-                            <path
-                              d={buildPath(
-                                pts.map((p) => p.dppaTransmissionRate),
-                              )}
-                              fill="none"
-                              stroke="#0369A1"
-                              strokeWidth={2.5}
-                            />
-                            <path
-                              d={buildPath(pts.map((p) => p.dpaValidationRate))}
-                              fill="none"
-                              stroke="#059669"
-                              strokeWidth={1.8}
-                              strokeDasharray="4 3"
-                            />
-                            <path
-                              d={buildPath(
-                                pts.map((p) => p.dppaValidationRate),
-                              )}
-                              fill="none"
-                              stroke="#4F46E5"
-                              strokeWidth={1.8}
-                              strokeDasharray="4 3"
-                            />
-                          </>
-                        )}
-                        {pts.map((p, i) => (
-                          <g key={p.label}>
-                            <circle
-                              cx={xAt(i)}
-                              cy={yAt(p.dpaTransmissionRate)}
-                              r={3.5}
-                              fill="#0B6E69"
-                            >
-                              <title>
-                                {p.label} · DPA Transmis :{' '}
-                                {p.dpaTransmissionRate}% | Validés :{' '}
-                                {p.dpaValidationRate}%
-                              </title>
-                            </circle>
-                            <circle
-                              cx={xAt(i)}
-                              cy={yAt(p.dppaTransmissionRate)}
-                              r={3.5}
-                              fill="#0369A1"
-                            >
-                              <title>
-                                {p.label} · DPPA Transmis :{' '}
-                                {p.dppaTransmissionRate}% | Validés :{' '}
-                                {p.dppaValidationRate}%
-                              </title>
-                            </circle>
-                          </g>
-                        ))}
-                      </svg>
+                        })()}
+                      </div>
                     </div>
                   );
                 })()}

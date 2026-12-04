@@ -823,6 +823,14 @@ export function isFullReportingMonth(month: number): boolean {
   return month === 8 || month === 10;
 }
 
+export function isCasablancaPrefectoralService(serviceName: string): boolean {
+  const normalized = serviceName
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase();
+  return normalized.includes('prefectoral de casablanca');
+}
+
 /**
  * Construit un jeu de données multi-rubriques réaliste pour un service provincial,
  * ne renseignant strictement que les cellules éditables des rubriques complétées.
@@ -836,7 +844,7 @@ export function buildProvincialDemoReportData(
 ): Record<string, unknown> {
   const done = new Set<string>(completedRubrics);
   const s = Math.max(0, serviceIndex);
-  const yShift = Math.max(0, year - 2025);
+  const yShift = Math.max(0, year - 2022);
   const season = 1 + ((month + s) % 5) * 0.06 + yShift * 0.04;
   const n = (base: number, step: number) =>
     Math.max(

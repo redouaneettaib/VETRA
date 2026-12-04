@@ -916,129 +916,230 @@ export default function DppaReporting({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-4 text-xs">
-                      {series.map((s) => (
-                        <span
-                          key={s.id}
-                          className="inline-flex items-center gap-1.5 font-medium text-slate-700"
-                        >
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: s.color }}
-                          />
-                          {s.name}
-                        </span>
-                      ))}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 border border-slate-200/80 px-3.5 py-2 text-xs">
+                      <span className="font-semibold text-navy">
+                        {hoverIdx != null && periods[hoverIdx]
+                          ? `Période inspectée : ${periods[hoverIdx].label}`
+                          : 'Survolez la courbe pour afficher les valeurs détaillées'}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-4">
+                        {series.map((s) => {
+                          const val =
+                            hoverIdx != null ? s.values[hoverIdx] : null;
+                          return (
+                            <span
+                              key={s.id}
+                              className="inline-flex items-center gap-1.5 tabular-nums"
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: s.color }}
+                              />
+                              <span className="text-slate-600">{s.name}</span>
+                              {hoverIdx != null && (
+                                <strong className="text-navy">
+                                  {formatDppaValue(val ?? 0, s.kind)}
+                                  {curveMode === 'volumes' ? ' T' : ''}
+                                </strong>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <div className="overflow-x-auto">
-                      <svg
-                        className="min-w-[620px] w-full"
-                        viewBox={`0 0 ${svgW} ${svgH}`}
-                        aria-labelledby={chartTitleId}
-                        onPointerLeave={() => setHoverIdx(null)}
-                      >
-                        {[0, 1, 2, 3, 4].map((grid) => {
-                          const v = (maxY * grid) / 4;
-                          const yy = yAt(v);
-                          return (
-                            <g key={grid}>
-                              <line
-                                x1={padL}
-                                x2={svgW - padR}
-                                y1={yy}
-                                y2={yy}
-                                stroke={grid === 0 ? '#94A3B8' : '#E2E8F0'}
-                                strokeDasharray={grid > 0 ? '4 3' : undefined}
-                              />
-                              <text
-                                x={padL - 10}
-                                y={yy + 4}
-                                textAnchor="end"
-                                fill="#475569"
-                                fontSize={11}
-                              >
-                                {fmtAxis(v)}
-                              </text>
-                            </g>
-                          );
-                        })}
-
-                        {periods.map((p, i) => (
-                          <text
-                            key={p.label}
-                            x={xAt(i)}
-                            y={padT + plotH + 22}
-                            textAnchor="middle"
-                            fontSize={11}
-                            fontWeight={hoverIdx === i ? 700 : 500}
-                            fill={hoverIdx === i ? '#0F2D47' : '#475569'}
-                          >
-                            {filters.trend === 'months'
-                              ? p.label.slice(0, 3)
-                              : p.label}
-                          </text>
-                        ))}
-
-                        {series.map((s) => {
-                          const pts = s.values.map((v, i) => ({
-                            x: xAt(i),
-                            y: yAt(v ?? 0),
-                            v: v ?? 0,
-                          }));
-                          const d = pts
-                            .map(
-                              (pt, i) =>
-                                `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`,
-                            )
-                            .join(' ');
-                          return (
-                            <g key={s.id}>
-                              {pts.length > 1 && (
-                                <path
-                                  d={d}
-                                  fill="none"
-                                  stroke={s.color}
-                                  strokeWidth={2.5}
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
+                      <div className="relative min-w-[620px]">
+                        <svg
+                          className="w-full block"
+                          viewBox={`0 0 ${svgW} ${svgH}`}
+                          aria-labelledby={chartTitleId}
+                          onPointerMove={(e) => {
+                            if (!periods.length) return;
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            if (!rect.width) return;
+                            const relX =
+                              ((e.clientX - rect.left) / rect.width) * svgW;
+                            let best = 0;
+                            let bestDist = Infinity;
+                            for (let i = 0; i < periods.length; i++) {
+                              const dist = Math.abs(xAt(i) - relX);
+                              if (dist < bestDist) {
+                                bestDist = dist;
+                                best = i;
+                              }
+                            }
+                            setHoverIdx(best);
+                          }}
+                          onPointerLeave={() => setHoverIdx(null)}
+                        >
+                          {[0, 1, 2, 3, 4].map((grid) => {
+                            const v = (maxY * grid) / 4;
+                            const yy = yAt(v);
+                            return (
+                              <g key={grid}>
+                                <line
+                                  x1={padL}
+                                  x2={svgW - padR}
+                                  y1={yy}
+                                  y2={yy}
+                                  stroke={grid === 0 ? '#94A3B8' : '#E2E8F0'}
+                                  strokeDasharray={grid > 0 ? '4 3' : undefined}
                                 />
-                              )}
-                              {pts.map((pt, i) => (
-                                <circle
-                                  key={i}
-                                  cx={pt.x}
-                                  cy={pt.y}
-                                  r={hoverIdx === i ? 5 : 3.2}
-                                  fill={s.color}
-                                  stroke="#fff"
-                                  strokeWidth={1.5}
+                                <text
+                                  x={padL - 10}
+                                  y={yy + 4}
+                                  textAnchor="end"
+                                  fill="#475569"
+                                  fontSize={11}
                                 >
-                                  <title>
-                                    {s.name} · {periods[i]?.label} :{' '}
-                                    {formatDppaValue(pt.v, s.kind)}
-                                  </title>
-                                </circle>
-                              ))}
-                            </g>
-                          );
-                        })}
+                                  {fmtAxis(v)}
+                                </text>
+                              </g>
+                            );
+                          })}
 
-                        {periods.map((p, i) => {
-                          const slotW = plotW / Math.max(1, periods.length);
-                          return (
-                            <rect
-                              key={p.label}
-                              x={Math.max(padL, xAt(i) - slotW / 2)}
-                              y={padT}
-                              width={slotW}
-                              height={plotH}
-                              fill="transparent"
-                              onPointerEnter={() => setHoverIdx(i)}
+                          {hoverIdx != null && hoverIdx < periods.length && (
+                            <line
+                              x1={xAt(hoverIdx)}
+                              x2={xAt(hoverIdx)}
+                              y1={padT}
+                              y2={padT + plotH}
+                              stroke="#0F2D47"
+                              strokeOpacity="0.4"
+                              strokeDasharray="4 3"
                             />
+                          )}
+
+                          {periods.map((p, i) => (
+                            <text
+                              key={p.label}
+                              x={xAt(i)}
+                              y={padT + plotH + 22}
+                              textAnchor="middle"
+                              fontSize={11}
+                              fontWeight={hoverIdx === i ? 700 : 500}
+                              fill={hoverIdx === i ? '#0F2D47' : '#475569'}
+                            >
+                              {filters.trend === 'months' && periods.length > 4
+                                ? p.label.slice(0, 3)
+                                : p.label}
+                            </text>
+                          ))}
+
+                          {series.map((s) => {
+                            const pts = s.values.map((v, i) => ({
+                              x: xAt(i),
+                              y: yAt(v ?? 0),
+                              v: v ?? 0,
+                            }));
+                            const d = pts
+                              .map(
+                                (pt, i) =>
+                                  `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`,
+                              )
+                              .join(' ');
+                            return (
+                              <g key={s.id}>
+                                {pts.length > 1 && (
+                                  <path
+                                    d={d}
+                                    fill="none"
+                                    stroke={s.color}
+                                    strokeWidth={2.5}
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  />
+                                )}
+                                {pts.map((pt, i) => (
+                                  <g key={i}>
+                                    {hoverIdx === i && (
+                                      <circle
+                                        cx={pt.x}
+                                        cy={pt.y}
+                                        r={9}
+                                        fill={s.color}
+                                        fillOpacity="0.16"
+                                      />
+                                    )}
+                                    <circle
+                                      cx={pt.x}
+                                      cy={pt.y}
+                                      r={hoverIdx === i ? 5.2 : 3.2}
+                                      fill={s.color}
+                                      stroke="#fff"
+                                      strokeWidth={1.5}
+                                    >
+                                      <title>
+                                        {s.name} · {periods[i]?.label} :{' '}
+                                        {formatDppaValue(pt.v, s.kind)}
+                                      </title>
+                                    </circle>
+                                  </g>
+                                ))}
+                              </g>
+                            );
+                          })}
+
+                          {periods.map((p, i) => {
+                            const slotW = plotW / Math.max(1, periods.length);
+                            return (
+                              <rect
+                                key={p.label}
+                                x={Math.max(padL, xAt(i) - slotW / 2)}
+                                y={padT}
+                                width={slotW}
+                                height={plotH}
+                                fill="transparent"
+                                className="cursor-crosshair"
+                                onPointerEnter={() => setHoverIdx(i)}
+                              />
+                            );
+                          })}
+                        </svg>
+
+                        {hoverIdx != null && periods[hoverIdx] && (() => {
+                          const anchorX = xAt(hoverIdx);
+                          const leftPct = (anchorX / svgW) * 100;
+                          const flipLeft = leftPct > 58;
+                          return (
+                            <div
+                              role="status"
+                              className="pointer-events-none absolute top-3 z-20 min-w-[210px] max-w-[285px] rounded-xl border border-slate-200 bg-white/95 backdrop-blur-xs px-3 py-2.5 shadow-lg text-xs space-y-1.5"
+                              style={
+                                flipLeft
+                                  ? { right: `calc(${(100 - leftPct).toFixed(2)}% + 12px)` }
+                                  : { left: `calc(${leftPct.toFixed(2)}% + 12px)` }
+                              }
+                            >
+                              <div className="font-bold text-navy border-b border-slate-100 pb-1">
+                                {periods[hoverIdx].label}
+                              </div>
+                              {series.map((s) => (
+                                <div
+                                  key={s.id}
+                                  className="flex items-center justify-between gap-3 tabular-nums"
+                                >
+                                  <span className="inline-flex items-center gap-1.5 text-slate-600 min-w-0 truncate">
+                                    <span
+                                      className="w-2 h-2 rounded-full shrink-0"
+                                      style={{ backgroundColor: s.color }}
+                                    />
+                                    <span className="truncate">{s.name}</span>
+                                  </span>
+                                  <strong className="text-navy shrink-0">
+                                    {formatDppaValue(
+                                      s.values[hoverIdx] ?? 0,
+                                      s.kind,
+                                    )}
+                                    {curveMode === 'volumes' ? ' T' : ''}
+                                  </strong>
+                                </div>
+                              ))}
+                            </div>
                           );
-                        })}
-                      </svg>
+                        })()}
+                      </div>
                     </div>
                   </article>
                 );

@@ -307,4 +307,102 @@ describe('reconcileCatalogPlan — legacy 43 services -> 76 official ONSSA servi
     // All 76 official services created (71 territorial SV + 5 DCSP frontier SV)
     expect(serviceCreate).toHaveBeenCalledTimes(76);
   });
+
+  it('resets Casablanca December 2026 reports once and respects the sentinel marker afterwards', async () => {
+    resetOrgSyncCache();
+    const deletedReportIds: string[][] = [];
+    const createdEvents: unknown[] = [];
+    let sentinelCreated = false;
+
+    const txMock = {
+      event: {
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      report: {
+        deleteMany: vi.fn().mockImplementation(async ({ where }) => {
+          deletedReportIds.push(where.id.in);
+          return { count: where.id.in.length };
+        }),
+      },
+    };
+
+    const mockPrisma = {
+      $executeRawUnsafe: vi.fn().mockResolvedValue(0),
+      $transaction: vi.fn().mockImplementation(async (fn) => fn(txMock)),
+      region: {
+        findMany: vi.fn().mockResolvedValue([]),
+        upsert: vi.fn().mockImplementation(async ({ create }) => ({
+          id: `reg-${create.name}`,
+          name: create.name,
+          divisions: [],
+        })),
+      },
+      division: {
+        upsert: vi.fn().mockImplementation(async ({ create }) => ({
+          id: `div-${create.regionId}`,
+          name: create.name,
+          regionId: create.regionId,
+        })),
+      },
+      service: {
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn().mockResolvedValue({}),
+        update: vi.fn(),
+        delete: vi.fn(),
+      },
+      rubricRight: {
+        createMany: vi.fn(),
+      },
+      report: {
+        createMany: vi.fn().mockResolvedValue({ count: 0 }),
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'rep-casa-dec-dpa',
+            data: { B5: 10 },
+            service: { name: 'Service vétérinaire préfectoral de Casablanca' },
+          },
+          {
+            id: 'rep-casa-dec-dppa',
+            data: { I_quais_poissons_insp: 15 },
+            service: { name: 'Service vétérinaire préfectoral de Casablanca' },
+          },
+          {
+            id: 'rep-other-dec-real',
+            data: { B5: 20 },
+            service: { name: 'Service vétérinaire provincial de Settat' },
+          },
+        ]),
+        deleteMany: vi.fn(),
+      },
+      user: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'usr-admin-1' }),
+      },
+      event: {
+        findFirst: vi.fn().mockImplementation(async () =>
+          sentinelCreated ? { id: 'evt-sentinel' } : null,
+        ),
+        create: vi.fn().mockImplementation(async ({ data }) => {
+          sentinelCreated = true;
+          createdEvents.push(data);
+          return { id: 'evt-sentinel', ...data };
+        }),
+      },
+    } as any;
+
+    await ensureOfficialCatalogSynced(mockPrisma);
+
+    expect(deletedReportIds).toEqual([['rep-casa-dec-dpa', 'rep-casa-dec-dppa']]);
+    expect(createdEvents).toHaveLength(1);
+    expect(createdEvents[0]).toMatchObject({
+      action: 'RESET_CASABLANCA_DEC_2026',
+      userId: 'usr-admin-1',
+    });
+
+    // Simulate a later boot after user enters a brand new Casablanca Dec 2026 report
+    resetOrgSyncCache();
+    await ensureOfficialCatalogSynced(mockPrisma);
+    // Sentinel exists -> deleteMany was NOT triggered a second time
+    expect(deletedReportIds).toHaveLength(1);
+  });
 });
+

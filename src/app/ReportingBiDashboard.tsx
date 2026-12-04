@@ -151,6 +151,7 @@ export default function ReportingBiDashboard({
   );
   const [selectedKpiId, setSelectedKpiId] = useState<string | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [comboHoverIdx, setComboHoverIdx] = useState<number | null>(null);
   const [rankMetric, setRankMetric] = useState<RankMetric>('volumes');
   const [showTrendTable, setShowTrendTable] = useState(false);
   const chartTitleId = useId();
@@ -655,173 +656,255 @@ export default function ReportingBiDashboard({
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <svg
-              className="min-w-[640px] w-full"
-              viewBox={`0 0 ${svgW} ${svgH}`}
-              role="img"
-              aria-labelledby={chartTitleId}
-              onPointerLeave={() => setHoverIdx(null)}
-            >
-              <title id={chartTitleId}>{plotSubtitle}</title>
-              <defs>
-                {plotSeries.slice(0, 1).map((s) => (
-                  <linearGradient
-                    key={s.id}
-                    id="biAreaPrimary"
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="1"
-                  >
-                    <stop offset="0%" stopColor={s.color} stopOpacity="0.18" />
-                    <stop offset="100%" stopColor={s.color} stopOpacity="0.01" />
-                  </linearGradient>
-                ))}
-              </defs>
-
-              {[0, 1, 2, 3, 4].map((grid) => {
-                const v = (maxY * grid) / 4;
-                const yy = yAt(v);
-                return (
-                  <g key={grid}>
-                    <line
-                      x1={padL}
-                      x2={svgW - padR}
-                      y1={yy}
-                      y2={yy}
-                      stroke={grid === 0 ? '#94A3B8' : '#E2E8F0'}
-                      strokeDasharray={grid > 0 ? '4 3' : undefined}
-                    />
-                    <text
-                      x={padL - 10}
-                      y={yy + 4}
-                      textAnchor="end"
-                      fill="#475569"
-                      fontSize={11}
-                    >
-                      {fmtCompact(v)}
-                      {plotPercent ? ' %' : ''}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {activeHoverIdx != null && (
-                <line
-                  x1={xAt(activeHoverIdx)}
-                  x2={xAt(activeHoverIdx)}
-                  y1={padT}
-                  y2={padT + plotH}
-                  stroke="#0F2D47"
-                  strokeOpacity="0.35"
-                  strokeDasharray="4 3"
-                />
-              )}
-
-              {periods.map((period, idx) => (
-                <text
-                  key={period.label}
-                  x={xAt(idx)}
-                  y={padT + plotH + 22}
-                  textAnchor="middle"
-                  fontSize={11}
-                  fontWeight={activeHoverIdx === idx ? 700 : 500}
-                  fill={activeHoverIdx === idx ? '#0F2D47' : '#475569'}
-                >
-                  {filters.trend === 'months'
-                    ? period.label.slice(0, 3)
-                    : period.label}
-                </text>
-              ))}
-
-              {/* Primary area fill */}
-              {plotSeries.slice(0, 1).map((s) => {
-                const pts = s.values
-                  .map((v, i) => (v != null ? { x: xAt(i), y: yAt(v) } : null))
-                  .filter((p): p is { x: number; y: number } => p != null);
-                if (pts.length < 2) return null;
-                const d =
-                  `M ${pts[0].x} ${padT + plotH} ` +
-                  pts.map((p) => `L ${p.x} ${p.y}`).join(' ') +
-                  ` L ${pts[pts.length - 1].x} ${padT + plotH} Z`;
-                return <path key="area" d={d} fill="url(#biAreaPrimary)" />;
-              })}
-
-              {/* Lines and markers */}
-              {plotSeries.map((s) => {
-                const segments: {
-                  x1: number;
-                  y1: number;
-                  x2: number;
-                  y2: number;
-                  i: number;
-                }[] = [];
-                s.values.forEach((v, i) => {
-                  const prev = i > 0 ? s.values[i - 1] : null;
-                  if (v != null && prev != null) {
-                    segments.push({
-                      x1: xAt(i - 1),
-                      y1: yAt(prev),
-                      x2: xAt(i),
-                      y2: yAt(v),
-                      i,
-                    });
+            <div className="relative min-w-[640px]">
+              <svg
+                className="w-full block"
+                viewBox={`0 0 ${svgW} ${svgH}`}
+                role="img"
+                aria-labelledby={chartTitleId}
+                onPointerMove={(e) => {
+                  if (!periods.length) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (!rect.width) return;
+                  const relX = ((e.clientX - rect.left) / rect.width) * svgW;
+                  let best = 0;
+                  let bestDist = Infinity;
+                  for (let i = 0; i < periods.length; i++) {
+                    const dist = Math.abs(xAt(i) - relX);
+                    if (dist < bestDist) {
+                      bestDist = dist;
+                      best = i;
+                    }
                   }
-                });
-                return (
-                  <g key={s.id}>
-                    {segments.map((seg) => (
+                  setHoverIdx(best);
+                }}
+                onPointerLeave={() => setHoverIdx(null)}
+              >
+                <title id={chartTitleId}>{plotSubtitle}</title>
+                <defs>
+                  {plotSeries.slice(0, 1).map((s) => (
+                    <linearGradient
+                      key={s.id}
+                      id="biAreaPrimary"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop offset="0%" stopColor={s.color} stopOpacity="0.18" />
+                      <stop offset="100%" stopColor={s.color} stopOpacity="0.01" />
+                    </linearGradient>
+                  ))}
+                </defs>
+
+                {[0, 1, 2, 3, 4].map((grid) => {
+                  const v = (maxY * grid) / 4;
+                  const yy = yAt(v);
+                  return (
+                    <g key={grid}>
                       <line
-                        key={seg.i}
-                        x1={seg.x1}
-                        y1={seg.y1}
-                        x2={seg.x2}
-                        y2={seg.y2}
-                        stroke={s.color}
-                        strokeWidth={2.5}
-                        strokeLinecap="round"
+                        x1={padL}
+                        x2={svgW - padR}
+                        y1={yy}
+                        y2={yy}
+                        stroke={grid === 0 ? '#94A3B8' : '#E2E8F0'}
+                        strokeDasharray={grid > 0 ? '4 3' : undefined}
                       />
-                    ))}
-                    {s.values.map((v, i) => {
-                      if (v == null) return null;
+                      <text
+                        x={padL - 10}
+                        y={yy + 4}
+                        textAnchor="end"
+                        fill="#475569"
+                        fontSize={11}
+                      >
+                        {fmtCompact(v)}
+                        {plotPercent ? ' %' : ''}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {activeHoverIdx != null && (
+                  <line
+                    x1={xAt(activeHoverIdx)}
+                    x2={xAt(activeHoverIdx)}
+                    y1={padT}
+                    y2={padT + plotH}
+                    stroke="#0F2D47"
+                    strokeOpacity="0.4"
+                    strokeDasharray="4 3"
+                  />
+                )}
+
+                {periods.map((period, idx) => (
+                  <text
+                    key={period.label}
+                    x={xAt(idx)}
+                    y={padT + plotH + 22}
+                    textAnchor="middle"
+                    fontSize={11}
+                    fontWeight={activeHoverIdx === idx ? 700 : 500}
+                    fill={activeHoverIdx === idx ? '#0F2D47' : '#475569'}
+                  >
+                    {filters.trend === 'months'
+                      ? period.label.slice(0, 3)
+                      : period.label}
+                  </text>
+                ))}
+
+                {/* Primary area fill */}
+                {plotSeries.slice(0, 1).map((s) => {
+                  const pts = s.values
+                    .map((v, i) => (v != null ? { x: xAt(i), y: yAt(v) } : null))
+                    .filter((p): p is { x: number; y: number } => p != null);
+                  if (pts.length < 2) return null;
+                  const d =
+                    `M ${pts[0].x} ${padT + plotH} ` +
+                    pts.map((p) => `L ${p.x} ${p.y}`).join(' ') +
+                    ` L ${pts[pts.length - 1].x} ${padT + plotH} Z`;
+                  return <path key="area" d={d} fill="url(#biAreaPrimary)" />;
+                })}
+
+                {/* Lines and markers */}
+                {plotSeries.map((s) => {
+                  const segments: {
+                    x1: number;
+                    y1: number;
+                    x2: number;
+                    y2: number;
+                    i: number;
+                  }[] = [];
+                  s.values.forEach((v, i) => {
+                    const prev = i > 0 ? s.values[i - 1] : null;
+                    if (v != null && prev != null) {
+                      segments.push({
+                        x1: xAt(i - 1),
+                        y1: yAt(prev),
+                        x2: xAt(i),
+                        y2: yAt(v),
+                        i,
+                      });
+                    }
+                  });
+                  return (
+                    <g key={s.id}>
+                      {segments.map((seg) => (
+                        <line
+                          key={seg.i}
+                          x1={seg.x1}
+                          y1={seg.y1}
+                          x2={seg.x2}
+                          y2={seg.y2}
+                          stroke={s.color}
+                          strokeWidth={2.5}
+                          strokeLinecap="round"
+                        />
+                      ))}
+                      {s.values.map((v, i) => {
+                        if (v == null) return null;
+                        const active = activeHoverIdx === i;
+                        return (
+                          <g key={i}>
+                            {active && (
+                              <circle
+                                cx={xAt(i)}
+                                cy={yAt(v)}
+                                r={9}
+                                fill={s.color}
+                                fillOpacity="0.16"
+                              />
+                            )}
+                            <circle
+                              cx={xAt(i)}
+                              cy={yAt(v)}
+                              r={active ? 5.5 : 3.5}
+                              fill={s.color}
+                              stroke="#FFFFFF"
+                              strokeWidth={1.6}
+                            >
+                              <title>
+                                {s.name} · {periods[i].label} ·{' '}
+                                {format(v, plotPercent)}
+                              </title>
+                            </circle>
+                          </g>
+                        );
+                      })}
+                    </g>
+                  );
+                })}
+
+                {/* Wide interactive hover zones */}
+                {periods.map((p, idx) => {
+                  const slotW = plotW / Math.max(1, periods.length);
+                  return (
+                    <rect
+                      key={p.label}
+                      x={Math.max(padL, xAt(idx) - slotW / 2)}
+                      y={padT}
+                      width={slotW}
+                      height={plotH}
+                      fill="transparent"
+                      className="cursor-crosshair"
+                      onPointerEnter={() => setHoverIdx(idx)}
+                    />
+                  );
+                })}
+              </svg>
+
+              {activeHoverIdx != null && periods[activeHoverIdx] && (() => {
+                const anchorX = xAt(activeHoverIdx);
+                const leftPct = (anchorX / svgW) * 100;
+                const flipLeft = leftPct > 58;
+                return (
+                  <div
+                    role="status"
+                    className="pointer-events-none absolute top-3 z-20 min-w-[210px] max-w-[280px] rounded-xl border border-slate-200 bg-white/95 backdrop-blur-xs px-3 py-2.5 shadow-lg text-xs space-y-1.5"
+                    style={
+                      flipLeft
+                        ? { right: `calc(${(100 - leftPct).toFixed(2)}% + 12px)` }
+                        : { left: `calc(${leftPct.toFixed(2)}% + 12px)` }
+                    }
+                  >
+                    <div className="font-bold text-navy border-b border-slate-100 pb-1">
+                      {periods[activeHoverIdx].label}
+                    </div>
+                    {plotSeries.map((s) => {
+                      const val = s.values[activeHoverIdx];
+                      const prev =
+                        activeHoverIdx > 0 ? s.values[activeHoverIdx - 1] : null;
+                      const pct = formatDeltaPct(val, prev);
                       return (
-                        <circle
-                          key={i}
-                          cx={xAt(i)}
-                          cy={yAt(v)}
-                          r={activeHoverIdx === i ? 5.5 : 3.5}
-                          fill={s.color}
-                          stroke="#FFFFFF"
-                          strokeWidth={1.6}
+                        <div
+                          key={s.id}
+                          className="flex items-center justify-between gap-3 tabular-nums"
                         >
-                          <title>
-                            {s.name} · {periods[i].label} ·{' '}
-                            {format(v, plotPercent)}
-                          </title>
-                        </circle>
+                          <span className="inline-flex items-center gap-1.5 text-slate-600 min-w-0 truncate">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: s.color }}
+                            />
+                            <span className="truncate">{s.name}</span>
+                          </span>
+                          <span className="font-bold text-navy shrink-0">
+                            {format(val, plotPercent)}
+                            {pct != null && (
+                              <span
+                                className={`ml-1 text-[10px] font-semibold ${
+                                  pct >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                                }`}
+                              >
+                                ({fmtPct(pct)})
+                              </span>
+                            )}
+                          </span>
+                        </div>
                       );
                     })}
-                  </g>
+                  </div>
                 );
-              })}
-
-              {/* Wide interactive hover zones */}
-              {periods.map((p, idx) => {
-                const slotW = plotW / Math.max(1, periods.length);
-                return (
-                  <rect
-                    key={p.label}
-                    x={Math.max(padL, xAt(idx) - slotW / 2)}
-                    y={padT}
-                    width={slotW}
-                    height={plotH}
-                    fill="transparent"
-                    className="cursor-crosshair"
-                    onPointerEnter={() => setHoverIdx(idx)}
-                  />
-                );
-              })}
-            </svg>
+              })()}
+            </div>
           </div>
         )}
 
@@ -1143,148 +1226,215 @@ export default function ReportingBiDashboard({
         </div>
 
         <div className="overflow-x-auto">
-          <svg
-            className="min-w-[620px] w-full"
-            viewBox="0 0 860 220"
-            role="img"
-            aria-labelledby={comboTitleId}
-          >
-            <title id={comboTitleId}>
-              Cadence mensuelle des remontées et sorties de contrôle ·{' '}
-              {filters.year}
-            </title>
-            {[0, 1, 2, 3, 4].map((g) => {
-              const yy = 18 + (156 * (4 - g)) / 4;
-              const val = Math.round((maxCols * g) / 4);
-              return (
-                <g key={g}>
-                  <line
-                    x1={52}
-                    x2={808}
-                    y1={yy}
-                    y2={yy}
-                    stroke={g === 0 ? '#94A3B8' : '#E2E8F0'}
-                    strokeDasharray={g > 0 ? '4 3' : undefined}
-                  />
-                  <text
-                    x={44}
-                    y={yy + 4}
-                    textAnchor="end"
-                    fontSize={10.5}
-                    fill="#475569"
-                  >
-                    {format(val)}
-                  </text>
-                </g>
-              );
-            })}
-
-            {monthCols.map((m, i) => {
-              const slotW = (808 - 52) / 12;
-              const cx = 52 + i * slotW + slotW / 2;
-              const colW = Math.min(28, slotW * 0.54);
-              const h = (m.count / maxCols) * 156;
-              const yy = 174 - h;
-              const isCurrent =
-                filters.mode === 'month' && filters.month === i + 1;
-              return (
-                <g key={m.label}>
-                  <rect
-                    x={cx - colW / 2}
-                    y={yy}
-                    width={colW}
-                    height={Math.max(0, h)}
-                    rx={3}
-                    fill={isCurrent ? '#0F2D47' : '#1D4ED8'}
-                    fillOpacity={isCurrent ? 0.95 : 0.72}
-                  >
-                    <title>
-                      {m.label} : {format(m.count)} rapport(s) transmis
-                    </title>
-                  </rect>
-                  {m.count > 0 && (
-                    <text
-                      x={cx}
-                      y={yy - 5}
-                      textAnchor="middle"
-                      fontSize={9.5}
-                      fontWeight={700}
-                      fill="#1E3A8A"
-                    >
-                      {m.count}
-                    </text>
-                  )}
-                  <text
-                    x={cx}
-                    y={195}
-                    textAnchor="middle"
-                    fontSize={10.5}
-                    fontWeight={isCurrent ? 700 : 500}
-                    fill={isCurrent ? '#0F2D47' : '#475569'}
-                  >
-                    {m.label.slice(0, 3)}
-                  </text>
-                </g>
-              );
-            })}
-
-            {filters.trend === 'months' &&
-              monthSorties.some((v) => v != null && v > 0) &&
-              (() => {
+          <div className="relative min-w-[620px]">
+            <svg
+              className="w-full block"
+              viewBox="0 0 860 220"
+              role="img"
+              aria-labelledby={comboTitleId}
+              onPointerMove={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (!rect.width) return;
+                const relX = ((e.clientX - rect.left) / rect.width) * 860;
                 const slotW = (808 - 52) / 12;
-                const pts = monthSorties
-                  .map((v, i) =>
-                    v == null
-                      ? null
-                      : {
-                          i,
-                          x: 52 + i * slotW + slotW / 2,
-                          y: 174 - (v / maxSortiesLine) * 156,
-                          v,
-                        },
-                  )
-                  .filter(
-                    (p): p is { i: number; x: number; y: number; v: number } =>
-                      p != null,
-                  );
-                const d = pts
-                  .map(
-                    (p, idx) =>
-                      `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
-                  )
-                  .join(' ');
+                const idx = Math.max(
+                  0,
+                  Math.min(11, Math.floor((relX - 52) / slotW)),
+                );
+                setComboHoverIdx(idx);
+              }}
+              onPointerLeave={() => setComboHoverIdx(null)}
+            >
+              <title id={comboTitleId}>
+                Cadence mensuelle des remontées et sorties de contrôle ·{' '}
+                {filters.year}
+              </title>
+              {[0, 1, 2, 3, 4].map((g) => {
+                const yy = 18 + (156 * (4 - g)) / 4;
+                const val = Math.round((maxCols * g) / 4);
                 return (
-                  <g>
-                    {pts.length > 1 && (
-                      <path
-                        d={d}
-                        fill="none"
-                        stroke="#D97706"
-                        strokeWidth={2.4}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    )}
-                    {pts.map((p) => (
-                      <circle
-                        key={p.i}
-                        cx={p.x}
-                        cy={p.y}
-                        r={3.5}
-                        fill="#D97706"
-                        stroke="#FFFFFF"
-                        strokeWidth={1.5}
-                      >
-                        <title>
-                          {monthCols[p.i].label} : {format(p.v)} sorties de
-                          contrôle
-                        </title>
-                      </circle>
-                    ))}
+                  <g key={g}>
+                    <line
+                      x1={52}
+                      x2={808}
+                      y1={yy}
+                      y2={yy}
+                      stroke={g === 0 ? '#94A3B8' : '#E2E8F0'}
+                      strokeDasharray={g > 0 ? '4 3' : undefined}
+                    />
+                    <text
+                      x={44}
+                      y={yy + 4}
+                      textAnchor="end"
+                      fontSize={10.5}
+                      fill="#475569"
+                    >
+                      {format(val)}
+                    </text>
                   </g>
                 );
-              })()}
-          </svg>
+              })}
+
+              {monthCols.map((m, i) => {
+                const slotW = (808 - 52) / 12;
+                const cx = 52 + i * slotW + slotW / 2;
+                const colW = Math.min(28, slotW * 0.54);
+                const h = (m.count / maxCols) * 156;
+                const yy = 174 - h;
+                const isCurrent =
+                  filters.mode === 'month' && filters.month === i + 1;
+                const isHovered = comboHoverIdx === i;
+                return (
+                  <g key={m.label}>
+                    {isHovered && (
+                      <rect
+                        x={52 + i * slotW + 2}
+                        y={18}
+                        width={slotW - 4}
+                        height={156}
+                        rx={4}
+                        fill="#0F2D47"
+                        fillOpacity="0.05"
+                      />
+                    )}
+                    <rect
+                      x={cx - colW / 2}
+                      y={yy}
+                      width={colW}
+                      height={Math.max(0, h)}
+                      rx={3}
+                      fill={isCurrent || isHovered ? '#0F2D47' : '#1D4ED8'}
+                      fillOpacity={isCurrent || isHovered ? 0.95 : 0.72}
+                    >
+                      <title>
+                        {m.label} : {format(m.count)} rapport(s) transmis
+                      </title>
+                    </rect>
+                    {m.count > 0 && (
+                      <text
+                        x={cx}
+                        y={yy - 5}
+                        textAnchor="middle"
+                        fontSize={9.5}
+                        fontWeight={700}
+                        fill="#1E3A8A"
+                      >
+                        {m.count}
+                      </text>
+                    )}
+                    <text
+                      x={cx}
+                      y={195}
+                      textAnchor="middle"
+                      fontSize={10.5}
+                      fontWeight={isCurrent || isHovered ? 700 : 500}
+                      fill={isCurrent || isHovered ? '#0F2D47' : '#475569'}
+                    >
+                      {m.label.slice(0, 3)}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {filters.trend === 'months' &&
+                monthSorties.some((v) => v != null && v > 0) &&
+                (() => {
+                  const slotW = (808 - 52) / 12;
+                  const pts = monthSorties
+                    .map((v, i) =>
+                      v == null
+                        ? null
+                        : {
+                            i,
+                            x: 52 + i * slotW + slotW / 2,
+                            y: 174 - (v / maxSortiesLine) * 156,
+                            v,
+                          },
+                    )
+                    .filter(
+                      (p): p is { i: number; x: number; y: number; v: number } =>
+                        p != null,
+                    );
+                  const d = pts
+                    .map(
+                      (p, idx) =>
+                        `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
+                    )
+                    .join(' ');
+                  return (
+                    <g>
+                      {pts.length > 1 && (
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="#D97706"
+                          strokeWidth={2.4}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      )}
+                      {pts.map((p) => (
+                        <circle
+                          key={p.i}
+                          cx={p.x}
+                          cy={p.y}
+                          r={comboHoverIdx === p.i ? 5.2 : 3.5}
+                          fill="#D97706"
+                          stroke="#FFFFFF"
+                          strokeWidth={1.5}
+                        >
+                          <title>
+                            {monthCols[p.i].label} : {format(p.v)} sorties de
+                            contrôle
+                          </title>
+                        </circle>
+                      ))}
+                    </g>
+                  );
+                })()}
+            </svg>
+
+            {comboHoverIdx != null && monthCols[comboHoverIdx] && (() => {
+              const slotW = (808 - 52) / 12;
+              const cx = 52 + comboHoverIdx * slotW + slotW / 2;
+              const leftPct = (cx / 860) * 100;
+              const flipLeft = leftPct > 58;
+              const sortieVal = monthSorties[comboHoverIdx];
+              return (
+                <div
+                  role="status"
+                  className="pointer-events-none absolute top-2 z-20 min-w-[185px] rounded-xl border border-slate-200 bg-white/95 backdrop-blur-xs px-3 py-2 shadow-lg text-xs space-y-1"
+                  style={
+                    flipLeft
+                      ? { right: `calc(${(100 - leftPct).toFixed(2)}% + 12px)` }
+                      : { left: `calc(${leftPct.toFixed(2)}% + 12px)` }
+                  }
+                >
+                  <div className="font-bold text-navy border-b border-slate-100 pb-1">
+                    {monthCols[comboHoverIdx].label} {filters.year}
+                  </div>
+                  <div className="flex items-center justify-between gap-3 tabular-nums">
+                    <span className="inline-flex items-center gap-1.5 text-slate-600">
+                      <span className="w-2 h-2 rounded-xs bg-[#1D4ED8] shrink-0" />
+                      Rapports transmis
+                    </span>
+                    <strong className="text-navy">
+                      {format(monthCols[comboHoverIdx].count)}
+                    </strong>
+                  </div>
+                  {sortieVal != null && (
+                    <div className="flex items-center justify-between gap-3 tabular-nums">
+                      <span className="inline-flex items-center gap-1.5 text-slate-600">
+                        <span className="w-2 h-2 rounded-full bg-[#D97706] shrink-0" />
+                        Sorties contrôle
+                      </span>
+                      <strong className="text-navy">{format(sortieVal)}</strong>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
         </div>
       </article>
     </div>

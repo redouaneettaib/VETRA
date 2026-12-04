@@ -88,7 +88,7 @@ export function buildDppaDcspDemoReportData(
   serviceName = '',
 ): Record<string, unknown> {
   const s = Math.max(0, serviceIndex);
-  const yShift = Math.max(0, year - 2025);
+  const yShift = Math.max(0, year - 2022);
   const season = 1 + ((month * 3 + s) % 6) * 0.07 + yShift * 0.04;
   const dec = (base: number, step: number) =>
     round2((base + ((s * 7 + month * 3 + yShift * 5) % 9) * step) * season);
@@ -182,7 +182,7 @@ export function buildDppaProvincialDemoReportData(
   const done = new Set<string>(completedRubrics);
   const s = Math.max(0, serviceIndex);
   const coastal = isCoastalService(serviceName);
-  const yShift = Math.max(0, year - 2025);
+  const yShift = Math.max(0, year - 2022);
   const season = 1 + ((month + s * 2) % 5) * 0.06 + yShift * 0.04;
   const coastScale = coastal ? 1.65 : 0.42;
 

@@ -293,4 +293,80 @@ describe('Jeu de données de présentation Direction Générale (12 régions)', 
       }),
     ).toBeNull();
   });
+
+  it('couvre 5 années complètes (2022 à 2026) avec progression annuelle DPA/DCSP/DPPA et garde Casablanca Décembre 2026 vide', async () => {
+    const { buildDcspDemoReportData } = await import('../src/lib/demo-dcsp');
+    const { buildDppaProvincialDemoReportData } = await import('../src/lib/demo-dppa');
+    const { defaultDppaRubricsForKind } = await import('../src/lib/dppa-forms');
+
+    const store = getPreviewStore();
+    const years = [2022, 2023, 2024, 2025, 2026];
+    for (const div of ['DPA', 'DPPA'] as const) {
+      for (const year of years) {
+        const count = store.reports.filter(
+          (r) => r.divisionCode === div && r.year === year,
+        ).length;
+        expect(count).toBeGreaterThan(0);
+      }
+    }
+
+    // 2022 à 2025 ont tous les 12 mois à 100 % VALIDE pour DPA et DPPA
+    for (const year of [2022, 2023, 2024, 2025]) {
+      for (let month = 1; month <= 12; month++) {
+        const dpaValid = store.reports.filter(
+          (r) =>
+            r.divisionCode === 'DPA' &&
+            r.year === year &&
+            r.month === month &&
+            r.status === 'VALIDE',
+        );
+        const dppaValid = store.reports.filter(
+          (r) =>
+            r.divisionCode === 'DPPA' &&
+            r.year === year &&
+            r.month === month &&
+            r.status === 'VALIDE',
+        );
+        expect(dpaValid).toHaveLength(store.services.length);
+        expect(dppaValid).toHaveLength(store.services.length);
+      }
+    }
+
+    // Les valeurs évoluent distinctement sur les 5 années (2022 -> 2026)
+    const provincialRubrics = defaultRubricsForKind('PROVINCIAL');
+    const dppaRubrics = defaultDppaRubricsForKind('PROVINCIAL');
+    const dpaSampleValues = years.map(
+      (y) =>
+        buildProvincialDemoReportData(1, y, 5, provincialRubrics, 'Casablanca-Settat')
+          .B9 as number,
+    );
+    const dcspSampleValues = years.map(
+      (y) => buildDcspDemoReportData(0, y, 5).C182 as number,
+    );
+    const dppaSampleValues = years.map(
+      (y) =>
+        buildDppaProvincialDemoReportData(
+          0,
+          y,
+          5,
+          dppaRubrics,
+          'Service vétérinaire préfectoral de Casablanca',
+          'Casablanca-Settat',
+        ).I_quais_poissons_insp as number,
+    );
+    expect(new Set(dpaSampleValues).size).toBe(5);
+    expect(new Set(dcspSampleValues).size).toBe(5);
+    expect(new Set(dppaSampleValues).size).toBe(5);
+
+    // Le Service vétérinaire préfectoral de Casablanca n'a aucun rapport en décembre 2026 (DPA & DPPA)
+    const casaSrv = store.services.find(
+      (s) => s.name === 'Service vétérinaire préfectoral de Casablanca',
+    );
+    expect(casaSrv).toBeDefined();
+    const casaDec2026 = store.reports.filter(
+      (r) => r.serviceId === casaSrv!.id && r.year === 2026 && r.month === 12,
+    );
+    expect(casaDec2026).toHaveLength(0);
+  });
 });
+

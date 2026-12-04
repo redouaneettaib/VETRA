@@ -234,106 +234,216 @@ function CombinedSvgChart({
     );
   }
 
+  const anchorX = (i: number) =>
+    useBars ? padL + slotW * i + slotW / 2 : xLine(i);
+
   return (
     <div className="overflow-x-auto">
-      <svg
-        className="min-w-[620px] w-full"
-        viewBox={`0 0 ${svgW} ${svgH}`}
-        role="img"
-        aria-label="Graphique comparatif multi-paramètres"
-        onPointerLeave={() => onHover(null)}
-      >
-        {[0, 1, 2, 3, 4].map((grid) => {
-          const v = (maxY * grid) / 4;
-          const yy = yAt(v);
-          return (
-            <g key={grid}>
-              <line
-                x1={padL}
-                x2={svgW - padR}
-                y1={yy}
-                y2={yy}
-                stroke={grid === 0 ? '#94A3B8' : '#E2E8F0'}
-                strokeDasharray={grid > 0 ? '4 3' : undefined}
-              />
-              <text
-                x={padL - 10}
-                y={yy + 4}
-                textAnchor="end"
-                fill="#475569"
-                fontSize={11}
-              >
-                {fmtCompact(v, hasDecimals)}
-                {allPercent ? ' %' : ''}
-              </text>
-            </g>
-          );
-        })}
-
-        {useBars ? (
-          effectiveLabels.map((lbl, idx) => {
-            const groupCenter = padL + slotW * idx + slotW / 2;
-            const groupW = Math.min(slotW * 0.76, effectiveSeries.length * 40);
-            const barW = Math.max(
-              8,
-              (groupW - (effectiveSeries.length - 1) * 4) /
-                Math.max(1, effectiveSeries.length),
-            );
-            const startX = groupCenter - groupW / 2;
+      <div className="relative min-w-[620px]">
+        <svg
+          className="w-full block"
+          viewBox={`0 0 ${svgW} ${svgH}`}
+          role="img"
+          aria-label="Graphique comparatif multi-paramètres"
+          onPointerMove={(e) => {
+            if (!count) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            if (!rect.width) return;
+            const relX = ((e.clientX - rect.left) / rect.width) * svgW;
+            let best = 0;
+            let bestDist = Infinity;
+            for (let i = 0; i < count; i++) {
+              const dist = Math.abs(anchorX(i) - relX);
+              if (dist < bestDist) {
+                bestDist = dist;
+                best = i;
+              }
+            }
+            onHover(best);
+          }}
+          onPointerLeave={() => onHover(null)}
+        >
+          {[0, 1, 2, 3, 4].map((grid) => {
+            const v = (maxY * grid) / 4;
+            const yy = yAt(v);
             return (
-              <g key={lbl + idx}>
-                {activeHover === idx && (
-                  <rect
-                    x={padL + slotW * idx + 2}
-                    y={padT}
-                    width={Math.max(2, slotW - 4)}
-                    height={plotH}
-                    fill="#0F2D47"
-                    fillOpacity="0.04"
-                    rx="4"
-                  />
-                )}
-                {effectiveSeries.map((s, sIdx) => {
-                  const val = s.plotValues[idx] ?? 0;
-                  const barH = Math.max(
-                    val > 0 ? 2 : 0,
-                    (plotH * Math.max(0, val)) / (maxY || 1),
-                  );
-                  const bx = startX + sIdx * (barW + 4);
-                  const by = padT + plotH - barH;
-                  return (
-                    <rect
-                      key={s.id}
-                      x={bx}
-                      y={by}
-                      width={barW}
-                      height={barH}
-                      rx="3"
-                      fill={s.color}
-                      fillOpacity={
-                        activeHover == null || activeHover === idx ? 0.9 : 0.45
-                      }
-                    >
-                      <title>
-                        {s.label} · {lbl} : {formatSeriesValue(division, val, s)}
-                      </title>
-                    </rect>
-                  );
-                })}
+              <g key={grid}>
+                <line
+                  x1={padL}
+                  x2={svgW - padR}
+                  y1={yy}
+                  y2={yy}
+                  stroke={grid === 0 ? '#94A3B8' : '#E2E8F0'}
+                  strokeDasharray={grid > 0 ? '4 3' : undefined}
+                />
                 <text
-                  x={groupCenter}
+                  x={padL - 10}
+                  y={yy + 4}
+                  textAnchor="end"
+                  fill="#475569"
+                  fontSize={11}
+                >
+                  {fmtCompact(v, hasDecimals)}
+                  {allPercent ? ' %' : ''}
+                </text>
+              </g>
+            );
+          })}
+
+          {useBars ? (
+            effectiveLabels.map((lbl, idx) => {
+              const groupCenter = padL + slotW * idx + slotW / 2;
+              const groupW = Math.min(slotW * 0.76, effectiveSeries.length * 40);
+              const barW = Math.max(
+                8,
+                (groupW - (effectiveSeries.length - 1) * 4) /
+                  Math.max(1, effectiveSeries.length),
+              );
+              const startX = groupCenter - groupW / 2;
+              return (
+                <g key={lbl + idx}>
+                  {activeHover === idx && (
+                    <rect
+                      x={padL + slotW * idx + 2}
+                      y={padT}
+                      width={Math.max(2, slotW - 4)}
+                      height={plotH}
+                      fill="#0F2D47"
+                      fillOpacity="0.04"
+                      rx="4"
+                    />
+                  )}
+                  {effectiveSeries.map((s, sIdx) => {
+                    const val = s.plotValues[idx] ?? 0;
+                    const barH = Math.max(
+                      val > 0 ? 2 : 0,
+                      (plotH * Math.max(0, val)) / (maxY || 1),
+                    );
+                    const bx = startX + sIdx * (barW + 4);
+                    const by = padT + plotH - barH;
+                    return (
+                      <rect
+                        key={s.id}
+                        x={bx}
+                        y={by}
+                        width={barW}
+                        height={barH}
+                        rx="3"
+                        fill={s.color}
+                        fillOpacity={
+                          activeHover == null || activeHover === idx ? 0.9 : 0.45
+                        }
+                      >
+                        <title>
+                          {s.label} · {lbl} : {formatSeriesValue(division, val, s)}
+                        </title>
+                      </rect>
+                    );
+                  })}
+                  <text
+                    x={groupCenter}
+                    y={padT + plotH + 22}
+                    textAnchor="middle"
+                    fontSize={11}
+                    fontWeight={activeHover === idx ? 700 : 500}
+                    fill={activeHover === idx ? '#0F2D47' : '#475569'}
+                  >
+                    {timeScope === 'period' || count <= 4
+                      ? lbl
+                      : shortPeriodLabel(lbl, isMonths)}
+                  </text>
+                  <rect
+                    x={padL + slotW * idx}
+                    y={padT}
+                    width={slotW}
+                    height={plotH}
+                    fill="transparent"
+                    className="cursor-crosshair"
+                    onPointerEnter={() => onHover(idx)}
+                  />
+                </g>
+              );
+            })
+          ) : (
+            <>
+              {activeHover != null && (
+                <line
+                  x1={xLine(activeHover)}
+                  x2={xLine(activeHover)}
+                  y1={padT}
+                  y2={padT + plotH}
+                  stroke="#0F2D47"
+                  strokeOpacity="0.4"
+                  strokeDasharray="4 3"
+                />
+              )}
+              {effectiveLabels.map((lbl, idx) => (
+                <text
+                  key={lbl + idx}
+                  x={xLine(idx)}
                   y={padT + plotH + 22}
                   textAnchor="middle"
                   fontSize={11}
                   fontWeight={activeHover === idx ? 700 : 500}
                   fill={activeHover === idx ? '#0F2D47' : '#475569'}
                 >
-                  {timeScope === 'period' || count <= 4
-                    ? lbl
-                    : shortPeriodLabel(lbl, isMonths)}
+                  {count <= 4 ? lbl : shortPeriodLabel(lbl, isMonths)}
                 </text>
+              ))}
+              {effectiveSeries.map((s) => (
+                <g key={s.id}>
+                  {s.plotValues.map((v, i) => {
+                    const prev = i > 0 ? s.plotValues[i - 1] : null;
+                    if (v == null || prev == null) return null;
+                    return (
+                      <line
+                        key={i}
+                        x1={xLine(i - 1)}
+                        y1={yAt(prev)}
+                        x2={xLine(i)}
+                        y2={yAt(v)}
+                        stroke={s.color}
+                        strokeWidth={2.5}
+                        strokeLinecap="round"
+                      />
+                    );
+                  })}
+                  {s.plotValues.map((v, i) => {
+                    if (v == null) return null;
+                    const active = activeHover === i;
+                    return (
+                      <g key={i}>
+                        {active && (
+                          <circle
+                            cx={xLine(i)}
+                            cy={yAt(v)}
+                            r={9}
+                            fill={s.color}
+                            fillOpacity="0.16"
+                          />
+                        )}
+                        <circle
+                          cx={xLine(i)}
+                          cy={yAt(v)}
+                          r={active ? 5.2 : 3.6}
+                          fill={s.color}
+                          stroke="#FFFFFF"
+                          strokeWidth={1.6}
+                        >
+                          <title>
+                            {s.label} · {effectiveLabels[i]} :{' '}
+                            {formatSeriesValue(division, v, s)}
+                          </title>
+                        </circle>
+                      </g>
+                    );
+                  })}
+                </g>
+              ))}
+              {effectiveLabels.map((lbl, idx) => (
                 <rect
-                  x={padL + slotW * idx}
+                  key={lbl + idx}
+                  x={Math.max(padL, xLine(idx) - slotW / 2)}
                   y={padT}
                   width={slotW}
                   height={plotH}
@@ -341,89 +451,52 @@ function CombinedSvgChart({
                   className="cursor-crosshair"
                   onPointerEnter={() => onHover(idx)}
                 />
-              </g>
-            );
-          })
-        ) : (
-          <>
-            {activeHover != null && (
-              <line
-                x1={xLine(activeHover)}
-                x2={xLine(activeHover)}
-                y1={padT}
-                y2={padT + plotH}
-                stroke="#0F2D47"
-                strokeOpacity="0.35"
-                strokeDasharray="4 3"
-              />
-            )}
-            {effectiveLabels.map((lbl, idx) => (
-              <text
-                key={lbl + idx}
-                x={xLine(idx)}
-                y={padT + plotH + 22}
-                textAnchor="middle"
-                fontSize={11}
-                fontWeight={activeHover === idx ? 700 : 500}
-                fill={activeHover === idx ? '#0F2D47' : '#475569'}
-              >
-                {count <= 4 ? lbl : shortPeriodLabel(lbl, isMonths)}
-              </text>
-            ))}
-            {effectiveSeries.map((s) => (
-              <g key={s.id}>
-                {s.plotValues.map((v, i) => {
-                  const prev = i > 0 ? s.plotValues[i - 1] : null;
-                  if (v == null || prev == null) return null;
-                  return (
-                    <line
-                      key={i}
-                      x1={xLine(i - 1)}
-                      y1={yAt(prev)}
-                      x2={xLine(i)}
-                      y2={yAt(v)}
-                      stroke={s.color}
-                      strokeWidth={2.5}
-                      strokeLinecap="round"
-                    />
-                  );
-                })}
-                {s.plotValues.map((v, i) => {
-                  if (v == null) return null;
-                  return (
-                    <circle
-                      key={i}
-                      cx={xLine(i)}
-                      cy={yAt(v)}
-                      r={activeHover === i ? 5.2 : 3.6}
-                      fill={s.color}
-                      stroke="#FFFFFF"
-                      strokeWidth={1.6}
-                    >
-                      <title>
-                        {s.label} · {effectiveLabels[i]} :{' '}
-                        {formatSeriesValue(division, v, s)}
-                      </title>
-                    </circle>
-                  );
-                })}
-              </g>
-            ))}
-            {effectiveLabels.map((lbl, idx) => (
-              <rect
-                key={lbl + idx}
-                x={Math.max(padL, xLine(idx) - slotW / 2)}
-                y={padT}
-                width={slotW}
-                height={plotH}
-                fill="transparent"
-                className="cursor-crosshair"
-                onPointerEnter={() => onHover(idx)}
-              />
-            ))}
-          </>
-        )}
-      </svg>
+              ))}
+            </>
+          )}
+        </svg>
+
+        {activeHover != null && effectiveLabels[activeHover] && (() => {
+          const cx = anchorX(activeHover);
+          const leftPct = (cx / svgW) * 100;
+          const flipLeft = leftPct > 58;
+          return (
+            <div
+              role="status"
+              className="pointer-events-none absolute top-3 z-20 min-w-[210px] max-w-[290px] rounded-xl border border-slate-200 bg-white/95 backdrop-blur-xs px-3 py-2.5 shadow-lg text-xs space-y-1.5"
+              style={
+                flipLeft
+                  ? { right: `calc(${(100 - leftPct).toFixed(2)}% + 12px)` }
+                  : { left: `calc(${leftPct.toFixed(2)}% + 12px)` }
+              }
+            >
+              <div className="font-bold text-navy border-b border-slate-100 pb-1">
+                {effectiveLabels[activeHover]}
+              </div>
+              {effectiveSeries.map((s) => {
+                const val = s.plotValues[activeHover];
+                return (
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between gap-3 tabular-nums"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-slate-600 min-w-0 truncate">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: s.color }}
+                      />
+                      <span className="truncate">{s.label}</span>
+                    </span>
+                    <strong className="text-navy shrink-0">
+                      {formatSeriesValue(division, val, s)}
+                    </strong>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
+      </div>
     </div>
   );
 }
@@ -477,6 +550,11 @@ function SmallMultipleCard({
   const yAt = (v: number) =>
     padT + plotH - (plotH * Math.max(0, v)) / (maxY || 1);
   const slotW = plotW / count;
+  const [cardHover, setCardHover] = useState<number | null>(null);
+  const activeCardHover =
+    cardHover != null && cardHover < count ? cardHover : null;
+  const cardAnchorX = (i: number) =>
+    useBars ? padL + slotW * i + slotW / 2 : xLine(i);
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
@@ -528,132 +606,202 @@ function SmallMultipleCard({
           </div>
         </div>
 
-        <svg
-          className="w-full"
-          viewBox={`0 0 ${W} ${H}`}
-          role="img"
-          aria-label={item.label}
-        >
-          {[0, 0.5, 1].map((ratio, idx) => {
-            const v = maxY * ratio;
-            const yy = yAt(v);
-            return (
-              <g key={idx}>
-                <line
-                  x1={padL}
-                  x2={W - padR}
-                  y1={yy}
-                  y2={yy}
-                  stroke={idx === 0 ? '#94A3B8' : '#E2E8F0'}
-                  strokeDasharray={idx > 0 ? '3 3' : undefined}
-                />
-                <text
-                  x={padL - 6}
-                  y={yy + 3.5}
-                  textAnchor="end"
-                  fontSize={9.5}
-                  fill="#64748B"
-                >
-                  {fmtCompact(v, division === 'DPPA' && item.kind === 'decimal')}
-                </text>
-              </g>
-            );
-          })}
-
-          {useBars ? (
-            effectiveLabels.map((lbl, i) => {
-              const v = vals[i] ?? 0;
-              const barW = Math.min(36, slotW * 0.58);
-              const barH = Math.max(
-                v > 0 ? 2 : 0,
-                (plotH * Math.max(0, v)) / (maxY || 1),
-              );
-              const bx = padL + slotW * i + (slotW - barW) / 2;
-              const by = padT + plotH - barH;
+        <div className="relative">
+          <svg
+            className="w-full block cursor-crosshair"
+            viewBox={`0 0 ${W} ${H}`}
+            role="img"
+            aria-label={item.label}
+            onPointerMove={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (!rect.width) return;
+              const relX = ((e.clientX - rect.left) / rect.width) * W;
+              let best = 0;
+              let bestDist = Infinity;
+              for (let i = 0; i < count; i++) {
+                const dist = Math.abs(cardAnchorX(i) - relX);
+                if (dist < bestDist) {
+                  bestDist = dist;
+                  best = i;
+                }
+              }
+              setCardHover(best);
+            }}
+            onPointerLeave={() => setCardHover(null)}
+          >
+            {[0, 0.5, 1].map((ratio, idx) => {
+              const v = maxY * ratio;
+              const yy = yAt(v);
               return (
-                <g key={lbl + i}>
-                  <rect
-                    x={bx}
-                    y={by}
-                    width={barW}
-                    height={barH}
-                    rx="3"
-                    fill={item.color}
-                    fillOpacity="0.88"
+                <g key={idx}>
+                  <line
+                    x1={padL}
+                    x2={W - padR}
+                    y1={yy}
+                    y2={yy}
+                    stroke={idx === 0 ? '#94A3B8' : '#E2E8F0'}
+                    strokeDasharray={idx > 0 ? '3 3' : undefined}
+                  />
+                  <text
+                    x={padL - 6}
+                    y={yy + 3.5}
+                    textAnchor="end"
+                    fontSize={9.5}
+                    fill="#64748B"
                   >
-                    <title>
-                      {lbl} : {formatSeriesValue(division, v, item)}
-                    </title>
-                  </rect>
-                  {(count <= 6 || i % 2 === 0 || i === count - 1) && (
+                    {fmtCompact(v, division === 'DPPA' && item.kind === 'decimal')}
+                  </text>
+                </g>
+              );
+            })}
+
+            {useBars ? (
+              effectiveLabels.map((lbl, i) => {
+                const v = vals[i] ?? 0;
+                const barW = Math.min(36, slotW * 0.58);
+                const barH = Math.max(
+                  v > 0 ? 2 : 0,
+                  (plotH * Math.max(0, v)) / (maxY || 1),
+                );
+                const bx = padL + slotW * i + (slotW - barW) / 2;
+                const by = padT + plotH - barH;
+                return (
+                  <g key={lbl + i}>
+                    <rect
+                      x={bx}
+                      y={by}
+                      width={barW}
+                      height={barH}
+                      rx="3"
+                      fill={item.color}
+                      fillOpacity={
+                        activeCardHover == null || activeCardHover === i
+                          ? 0.9
+                          : 0.45
+                      }
+                    >
+                      <title>
+                        {lbl} : {formatSeriesValue(division, v, item)}
+                      </title>
+                    </rect>
+                    {(count <= 6 || i % 2 === 0 || i === count - 1) && (
+                      <text
+                        x={padL + slotW * i + slotW / 2}
+                        y={padT + plotH + 17}
+                        textAnchor="middle"
+                        fontSize={9.5}
+                        fontWeight={activeCardHover === i ? 700 : 400}
+                        fill={activeCardHover === i ? '#0F2D47' : '#475569'}
+                      >
+                        {timeScope === 'period'
+                          ? lbl.slice(0, 10)
+                          : shortPeriodLabel(lbl, isMonths)}
+                      </text>
+                    )}
+                  </g>
+                );
+              })
+            ) : (
+              <>
+                {activeCardHover != null && (
+                  <line
+                    x1={xLine(activeCardHover)}
+                    x2={xLine(activeCardHover)}
+                    y1={padT}
+                    y2={padT + plotH}
+                    stroke="#0F2D47"
+                    strokeOpacity="0.35"
+                    strokeDasharray="3 3"
+                  />
+                )}
+                {vals.map((v, i) => {
+                  const prev = i > 0 ? vals[i - 1] : null;
+                  if (v == null || prev == null) return null;
+                  return (
+                    <line
+                      key={i}
+                      x1={xLine(i - 1)}
+                      y1={yAt(prev)}
+                      x2={xLine(i)}
+                      y2={yAt(v)}
+                      stroke={item.color}
+                      strokeWidth={2.2}
+                      strokeLinecap="round"
+                    />
+                  );
+                })}
+                {vals.map((v, i) =>
+                  v == null ? null : (
+                    <g key={i}>
+                      {activeCardHover === i && (
+                        <circle
+                          cx={xLine(i)}
+                          cy={yAt(v)}
+                          r={7.5}
+                          fill={item.color}
+                          fillOpacity="0.18"
+                        />
+                      )}
+                      <circle
+                        cx={xLine(i)}
+                        cy={yAt(v)}
+                        r={activeCardHover === i ? 4.4 : 3}
+                        fill={item.color}
+                        stroke="#FFFFFF"
+                        strokeWidth={1.2}
+                      >
+                        <title>
+                          {effectiveLabels[i]} :{' '}
+                          {formatSeriesValue(division, v, item)}
+                        </title>
+                      </circle>
+                    </g>
+                  ),
+                )}
+                {effectiveLabels.map((lbl, i) =>
+                  count <= 6 || i % 2 === 0 || i === count - 1 ? (
                     <text
-                      x={padL + slotW * i + slotW / 2}
+                      key={lbl + i}
+                      x={xLine(i)}
                       y={padT + plotH + 17}
                       textAnchor="middle"
                       fontSize={9.5}
-                      fill="#475569"
+                      fontWeight={activeCardHover === i ? 700 : 400}
+                      fill={activeCardHover === i ? '#0F2D47' : '#475569'}
                     >
-                      {timeScope === 'period'
-                        ? lbl.slice(0, 10)
-                        : shortPeriodLabel(lbl, isMonths)}
+                      {shortPeriodLabel(lbl, isMonths)}
                     </text>
-                  )}
-                </g>
-              );
-            })
-          ) : (
-            <>
-              {vals.map((v, i) => {
-                const prev = i > 0 ? vals[i - 1] : null;
-                if (v == null || prev == null) return null;
-                return (
-                  <line
-                    key={i}
-                    x1={xLine(i - 1)}
-                    y1={yAt(prev)}
-                    x2={xLine(i)}
-                    y2={yAt(v)}
-                    stroke={item.color}
-                    strokeWidth={2.2}
-                    strokeLinecap="round"
-                  />
-                );
-              })}
-              {vals.map((v, i) =>
-                v == null ? null : (
-                  <circle
-                    key={i}
-                    cx={xLine(i)}
-                    cy={yAt(v)}
-                    r={3}
-                    fill={item.color}
-                    stroke="#FFFFFF"
-                    strokeWidth={1.2}
-                  >
-                    <title>
-                      {effectiveLabels[i]} :{' '}
-                      {formatSeriesValue(division, v, item)}
-                    </title>
-                  </circle>
-                ),
-              )}
-              {effectiveLabels.map((lbl, i) =>
-                count <= 6 || i % 2 === 0 || i === count - 1 ? (
-                  <text
-                    key={lbl + i}
-                    x={xLine(i)}
-                    y={padT + plotH + 17}
-                    textAnchor="middle"
-                    fontSize={9.5}
-                    fill="#475569"
-                  >
-                    {shortPeriodLabel(lbl, isMonths)}
-                  </text>
-                ) : null,
-              )}
-            </>
-          )}
-        </svg>
+                  ) : null,
+                )}
+              </>
+            )}
+          </svg>
+
+          {activeCardHover != null && effectiveLabels[activeCardHover] && (() => {
+            const cx = cardAnchorX(activeCardHover);
+            const leftPct = (cx / W) * 100;
+            const flipLeft = leftPct > 55;
+            const val = vals[activeCardHover];
+            return (
+              <div
+                role="status"
+                className="pointer-events-none absolute top-1 z-20 rounded-lg border border-slate-200 bg-white/95 backdrop-blur-xs px-2.5 py-1 shadow-md text-[11px] tabular-nums whitespace-nowrap"
+                style={
+                  flipLeft
+                    ? { right: `calc(${(100 - leftPct).toFixed(2)}% + 8px)` }
+                    : { left: `calc(${leftPct.toFixed(2)}% + 8px)` }
+                }
+              >
+                <span className="text-slate-500 mr-1.5">
+                  {effectiveLabels[activeCardHover]} :
+                </span>
+                <strong className="text-navy">
+                  {formatSeriesValue(division, val ?? null, item)}
+                </strong>
+              </div>
+            );
+          })()}
+        </div>
 
         <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1.5 border-t border-slate-100 tabular-nums">
           <span>
