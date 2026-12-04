@@ -11,8 +11,8 @@ export default function BrandHeader() {
         />
       </span>
       <img
-        src="/e-reporting-officiel.jpg?v=1"
-        alt="e-Reporting — Reporting DPA"
+        src="/e-reporting-logo.png?v=1"
+        alt="e-Reporting"
         referrerPolicy="no-referrer"
       />
     </div>

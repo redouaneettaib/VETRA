@@ -782,13 +782,67 @@ export default function Home() {
     <div className="min-h-screen md:flex">
       <aside className="bg-navy text-white md:w-64 md:min-h-screen p-4 shrink-0">
         <BrandHeader />
-        <p className="text-sm text-slate-300 mt-4 mb-7">
+        <p className="text-sm text-slate-300 mt-4 mb-5">
           <strong className="text-white font-semibold">e-Reporting</strong>
           <br />
           {activeSpace === 'DCA'
-            ? 'Pilotage DCA · ONSSA'
-            : `Reporting ${activeDivision} · ONSSA`}
+            ? 'Pilotage transversal DCA · ONSSA'
+            : `Espace ${activeDivision} · ONSSA`}
         </p>
+        {(canAccessDca || meAllowedDivisions.length > 1) && (
+          <div
+            className="mb-5 rounded-xl border border-white/15 bg-white/5 p-2 space-y-1"
+            role="group"
+            aria-label="Changer d’espace métier"
+          >
+            <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-300">
+              Espaces DCA
+            </div>
+            {canAccessDca && (
+              <button
+                type="button"
+                onClick={() => handleSelectSpace('DCA')}
+                className={
+                  'w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-left transition-colors ' +
+                  (activeSpace === 'DCA'
+                    ? 'bg-white text-navy shadow-sm'
+                    : 'text-slate-200 hover:bg-white/10')
+                }
+              >
+                <span>DCA · Pilotage</span>
+                <span className="text-[10px] opacity-80">Global</span>
+              </button>
+            )}
+            {meAllowedDivisions.includes('DPA') && (
+              <button
+                type="button"
+                onClick={() => handleSelectSpace('DPA')}
+                className={
+                  'w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-left transition-colors ' +
+                  (activeSpace === 'DPA'
+                    ? 'bg-teal text-white shadow-sm'
+                    : 'text-slate-200 hover:bg-white/10')
+                }
+              >
+                <span>DPA · Produits Animaux</span>
+              </button>
+            )}
+            {meAllowedDivisions.includes('DPPA') && (
+              <button
+                type="button"
+                onClick={() => handleSelectSpace('DPPA')}
+                className={
+                  'w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-left transition-colors ' +
+                  (activeSpace === 'DPPA'
+                    ? 'bg-sky-600 text-white shadow-sm'
+                    : 'text-slate-200 hover:bg-white/10')
+                }
+              >
+                <span>DPPA · Pêche &amp; Aqua.</span>
+              </button>
+            )}
+          </div>
+        )}
         <nav className="flex md:block overflow-x-auto gap-2">
           {nav.map(([key, icon]) => (
             <button
