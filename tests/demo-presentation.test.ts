@@ -253,4 +253,44 @@ describe('Jeu de données de présentation Direction Générale (12 régions)', 
     expect(custom2025?.status).toBe('VALIDE');
     expect(custom2025?.completedRubrics).toHaveLength(provincialRubrics.length);
   });
+
+  it('laisse le mois de décembre 2026 totalement vide (0 rapport) pour les tests utilisateurs', () => {
+    const store = getPreviewStore();
+    const dec2026Reports = store.reports.filter(
+      (r) => r.year === 2026 && r.month === 12,
+    );
+    expect(dec2026Reports).toHaveLength(0);
+
+    expect(
+      planDemoReport({
+        serviceName: 'Service vétérinaire préfectoral de Casablanca',
+        serviceIndex: 0,
+        serviceIndexInRegion: 0,
+        regionServiceCount: 9,
+        serviceKind: 'PROVINCIAL',
+        regionName: 'Casablanca-Settat',
+        year: 2026,
+        month: 12,
+        currentYear: 2026,
+        currentMonth: 12,
+        permittedRubrics: defaultRubricsForKind('PROVINCIAL'),
+      }),
+    ).toBeNull();
+
+    expect(
+      planDemoReport({
+        serviceName: 'Service vétérinaire frontalier (DCSP) — Casablanca',
+        serviceIndex: 71,
+        serviceIndexInRegion: 8,
+        regionServiceCount: 9,
+        serviceKind: 'FRONTALIER',
+        regionName: 'Casablanca-Settat',
+        year: 2026,
+        month: 12,
+        currentYear: 2026,
+        currentMonth: 12,
+        permittedRubrics: defaultRubricsForKind('FRONTALIER'),
+      }),
+    ).toBeNull();
+  });
 });

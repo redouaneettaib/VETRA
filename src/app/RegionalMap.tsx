@@ -91,6 +91,7 @@ export default function RegionalMap({
   userRole,
   reportByService,
   onOpenService,
+  division = 'DPA',
 }: {
   regions: Region[];
   services: RegionalMapServiceItem[];
@@ -103,10 +104,13 @@ export default function RegionalMap({
   userRole?: string;
   reportByService?: Map<string, RegionalMapReportSummary>;
   onOpenService?: (serviceId: string) => void;
+  division?: 'DPA' | 'DPPA';
 }) {
   const showNationalMap =
     !userRole ||
     userRole === 'DIRECTION_CENTRALE' ||
+    userRole === 'DIRECTION_DPPA' ||
+    userRole === 'DIRECTION_DCA' ||
     userRole === 'ADMIN_NATIONAL';
 
   const [selectedProvince, setSelectedProvince] = useState('');
@@ -127,7 +131,7 @@ export default function RegionalMap({
     year,
     month,
   );
-  const key = `${identity}:${previousYear}-${previousMonth}`;
+  const key = `${division}:${identity}:${previousYear}-${previousMonth}`;
   useEffect(() => {
     if (previousYear < 1900) {
       setHistory({ key, ids: null, failed: true });
@@ -135,7 +139,7 @@ export default function RegionalMap({
     }
     const controller = new AbortController();
     fetch(
-      `/api/reports?year=${previousYear}&month=${previousMonth}&summary=1`,
+      `/api/reports?division=${division}&year=${previousYear}&month=${previousMonth}&summary=1`,
       { signal: controller.signal },
     )
       .then(async (response) => {
@@ -152,7 +156,7 @@ export default function RegionalMap({
           setHistory({ key, ids: null, failed: true });
       });
     return () => controller.abort();
-  }, [key, previousMonth, previousYear]);
+  }, [division, key, previousMonth, previousYear]);
   const previous = history?.key === key ? history : undefined;
   const rows = sortRegionsOfficial(
     regionalProgress(regions, services, recorded, previous?.ids ?? null),

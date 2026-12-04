@@ -44,6 +44,44 @@ import { buildUserManualPptx } from '@/lib/manual-pptx';
 import { resolveAuthorizedManualScope } from '@/lib/user-manual-content';
 import { isPreviewMode } from '@/lib/preview-store';
 import { handlePreviewRoute } from '@/lib/preview-api';
+import {
+  canAccessDivision,
+  canDecideDivisionWorkflow,
+  canEditDivisionReport,
+  canViewDcaWorkspace,
+  DCA_SPACE_META,
+  defaultWorkspaceForUser,
+  DIVISIONS,
+  isNationalScopeRole,
+  normalizeAllowedDivisionsInput,
+  parseDivisionCode,
+  resolveUserAllowedDivisions,
+} from '@/lib/divisions';
+import {
+  DPPA_RUBRICS,
+  DPPA_RUBRIC_DEFS,
+  DPPA_RUBRIC_IDS,
+  DPPA_SECTION_TITLES,
+} from '@/lib/dppa-canevas';
+import {
+  defaultDppaRubricsForKind,
+  effectiveDppaRubrics,
+} from '@/lib/dppa-forms';
+import { buildDppaSynthesis } from '@/lib/dppa-indicators';
+import {
+  dppaEditableRubrics,
+  normalizeDppaCompletedList,
+  sanitizeAndValidateDppaPayload,
+} from '@/lib/dppa-validation';
+import { analyzeDppa, parseDppaFilters } from '@/lib/dppa-analytics';
+import {
+  aggregateDppaReportsData,
+  exportDppaAnalysis,
+  exportDppaConsolidatedReport,
+  exportDppaReport,
+} from '@/lib/dppa-exports';
+import { analyzeDcaOverview, type DcaDivisionFilter } from '@/lib/dca-analytics';
+import { exportDcaOverview } from '@/lib/dca-exports';
 export const runtime = 'nodejs';
 type Input = Record<string, any>;
 const obj = (v: unknown): Input =>
@@ -443,7 +481,8 @@ async function handle(
       ? Response.json({ ok: true })
       : fail('Le compte a changé entre-temps. Réessayez.', 409);
   }
-  if (path === 'me')
+  if (path === 'me') {
+    const allowedDivisions = resolveUserAllowedDivisions(u);
     return Response.json({
       user: {
         id: u.id,
@@ -453,11 +492,46 @@ async function handle(
         serviceId: u.serviceId,
         divisionId: u.divisionId,
         regionId: u.regionId,
+        allowedDivisions,
+        dcaCanValidate: Boolean(u.dcaCanValidate),
+        dcaCanRevoke: Boolean(u.dcaCanRevoke),
       },
+      allowedDivisions,
+      canAccessDca: canViewDcaWorkspace(u),
+      defaultSpace: defaultWorkspaceForUser(u),
       scope: await allowedServices(u),
     });
-  if (path === 'canevas')
-    return Response.json({ rubrics: RUBRICS, rows: CANEVAS });
+  }
+  if (path === 'divisions') {
+    const allowedDivisions = resolveUserAllowedDivisions(u);
+    return Response.json({
+      allowedDivisions,
+      canAccessDca: canViewDcaWorkspace(u),
+      defaultSpace: defaultWorkspaceForUser(u),
+      divisions: allowedDivisions.map((code) => DIVISIONS[code]),
+      dca: canViewDcaWorkspace(u) ? DCA_SPACE_META : null,
+    });
+  }
+  if (path === 'canevas') {
+    let division: 'DPA' | 'DPPA' = 'DPA';
+    try {
+      division = parseDivisionCode(req.nextUrl.searchParams.get('division'), 'DPA');
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'Division invalide');
+    }
+    if (!canAccessDivision(u, division)) {
+      return fail('Accès non autorisé à cette division', 403);
+    }
+    if (division === 'DPPA') {
+      return Response.json({
+        division: 'DPPA',
+        rubrics: DPPA_RUBRICS,
+        defs: DPPA_RUBRIC_DEFS,
+        sections: DPPA_SECTION_TITLES,
+      });
+    }
+    return Response.json({ division: 'DPA', rubrics: RUBRICS, rows: CANEVAS });
+  }
   if (path === 'org') {
     const [regions, divisions, services, users] = await Promise.all([
       db.region.findMany({ orderBy: { name: 'asc' } }),
@@ -478,6 +552,9 @@ async function handle(
               serviceId: true,
               divisionId: true,
               regionId: true,
+              allowedDivisions: true,
+              dcaCanValidate: true,
+              dcaCanRevoke: true,
               active: true,
             },
           })
@@ -495,7 +572,10 @@ async function handle(
         ? divisions
         : divisions.filter((d) => visible.some((s) => s.divisionId === d.id)),
       services: visible,
-      users,
+      users: users.map((usr) => ({
+        ...usr,
+        allowedDivisions: resolveUserAllowedDivisions(usr),
+      })),
     });
   }
   if (path === 'admin/mail-status' && method === 'GET') {
@@ -567,17 +647,26 @@ async function handle(
       )
         return fail('Nom, type et division valides obligatoires');
       if (body.action === 'service') {
-        const defaultEnabled = new Set(defaultRubricsForKind(kind));
+        const defaultDpa = new Set(defaultRubricsForKind(kind));
+        const defaultDppa = new Set<string>(defaultDppaRubricsForKind(kind));
         result = await db.service.create({
           data: {
             name,
             divisionId,
             kind,
             rights: {
-              create: RUBRICS.map(([rubricId]) => ({
-                rubricId,
-                enabled: defaultEnabled.has(rubricId),
-              })),
+              create: [
+                ...RUBRICS.map(([rubricId]) => ({
+                  divisionCode: 'DPA' as const,
+                  rubricId,
+                  enabled: defaultDpa.has(rubricId),
+                })),
+                ...DPPA_RUBRIC_IDS.map((rubricId) => ({
+                  divisionCode: 'DPPA' as const,
+                  rubricId,
+                  enabled: defaultDppa.has(rubricId),
+                })),
+              ],
             },
           },
         });
@@ -645,6 +734,7 @@ async function handle(
         if (!account) return fail('Compte introuvable', 404);
         const owner = await findUserByEmail(email);
         if (owner && owner.id !== id) return fail('Cette adresse e-mail est déjà utilisée', 409);
+        const allowedDivs = normalizeAllowedDivisionsInput(body.allowedDivisions);
         const updated = await db.user.update({
           where: { id },
           data: {
@@ -652,6 +742,15 @@ async function handle(
             name,
             firstName,
             phone,
+            ...(body.allowedDivisions !== undefined
+              ? { allowedDivisions: allowedDivs ?? [] }
+              : {}),
+            ...(typeof body.dcaCanValidate === 'boolean'
+              ? { dcaCanValidate: body.dcaCanValidate }
+              : {}),
+            ...(typeof body.dcaCanRevoke === 'boolean'
+              ? { dcaCanRevoke: body.dcaCanRevoke }
+              : {}),
             ...(email !== account.email
               ? { otps: { updateMany: { where: { consumed: false }, data: { consumed: true } } } }
               : {}),
@@ -695,6 +794,12 @@ async function handle(
         (role === 'DIRECTEUR_REGIONAL' && !region)
       )
         return fail('Rattachement obligatoire pour ce profil');
+      const allowedDivisions =
+        role === 'DIRECTION_CENTRALE'
+          ? ['DPA']
+          : role === 'DIRECTION_DPPA'
+            ? ['DPPA']
+            : normalizeAllowedDivisionsInput(body.allowedDivisions);
       result = await db.user.create({
         data: {
           email,
@@ -705,24 +810,45 @@ async function handle(
           serviceId: service?.id,
           divisionId: division?.id,
           regionId: division?.regionId ?? region?.id,
+          ...(allowedDivisions ? { allowedDivisions } : {}),
+          dcaCanValidate:
+            role === 'DIRECTION_DCA' && Boolean(body.dcaCanValidate),
+          dcaCanRevoke: role === 'DIRECTION_DCA' && Boolean(body.dcaCanRevoke),
           passwordHash: await bcrypt.hash(password, 12),
         },
       });
     } else if (body.action === 'rights') {
+      let divCode: 'DPA' | 'DPPA' = 'DPA';
+      try {
+        divCode = parseDivisionCode(body.divisionCode, 'DPA');
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : 'Division invalide');
+      }
+      const validIds =
+        divCode === 'DPPA'
+          ? (DPPA_RUBRIC_IDS as readonly string[])
+          : RUBRICS.map((r) => r[0]);
       if (
         !Array.isArray(body.enabled) ||
-        body.enabled.some((id: unknown) => !RUBRICS.some((r) => r[0] === id))
+        body.enabled.some((id: unknown) => !validIds.includes(String(id)))
       )
         return fail('Liste invalide');
       const serviceId = String(body.serviceId);
       if (!(await db.service.findUnique({ where: { id: serviceId } })))
         return fail('Service introuvable', 404);
       await db.$transaction(
-        RUBRICS.map(([id]) =>
+        validIds.map((id) =>
           db.rubricRight.upsert({
-            where: { serviceId_rubricId: { serviceId, rubricId: id } },
+            where: {
+              serviceId_divisionCode_rubricId: {
+                serviceId,
+                divisionCode: divCode,
+                rubricId: id,
+              },
+            },
             create: {
               serviceId,
+              divisionCode: divCode,
               rubricId: id,
               enabled: body.enabled.includes(id),
             },
@@ -942,11 +1068,20 @@ async function handle(
     return Response.json({ ok: true, id: result?.id });
   }
   if (path === 'reports' && method === 'GET') {
-    await ensureDcspDemoReportsNormalized(db);
+    let division: 'DPA' | 'DPPA' = 'DPA';
+    try {
+      division = parseDivisionCode(req.nextUrl.searchParams.get('division'), 'DPA');
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'Division invalide');
+    }
+    if (!canAccessDivision(u, division)) {
+      return fail('Accès non autorisé à cette division', 403);
+    }
+    if (division === 'DPA') await ensureDcspDemoReportsNormalized(db);
     const scope = await allowedServices(u),
       year = Number(req.nextUrl.searchParams.get('year')),
       month = Number(req.nextUrl.searchParams.get('month'));
-    const where: any = { serviceId: { in: scope } };
+    const where: any = { serviceId: { in: scope }, divisionCode: division };
     if (year) where.year = year;
     if (month) where.month = month;
     if (req.nextUrl.searchParams.get('summary') === '1') {
@@ -978,13 +1113,15 @@ async function handle(
     );
   }
   if (path === 'report' && method === 'POST') {
-    if (
-      u.role !== 'CHEF_SERVICE' ||
-      !u.serviceId ||
-      u.serviceId !== body.serviceId
-    )
-      return fail('Chef de service requis', 403);
-    const serviceId = u.serviceId,
+    let divisionCode: 'DPA' | 'DPPA' = 'DPA';
+    try {
+      divisionCode = parseDivisionCode(body.divisionCode, 'DPA');
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'Division invalide');
+    }
+    if (!canEditDivisionReport(u, divisionCode, String(body.serviceId || '')))
+      return fail('Chef de service habilité requis', 403);
+    const serviceId = u.serviceId!,
       year = Number(body.year),
       month = Number(body.month);
     if (
@@ -1004,8 +1141,14 @@ async function handle(
       include: { rights: true },
     });
     if (!serviceRecord) return fail('Service introuvable', 404);
-    const expected = effectiveRubrics(serviceRecord.rights, serviceRecord.kind);
-    const key = { serviceId_year_month: { serviceId, year, month } };
+    const key = {
+      serviceId_divisionCode_year_month: {
+        serviceId,
+        divisionCode,
+        year,
+        month,
+      },
+    };
     const old = await db.report.findUnique({ where: key });
     if (old && !['BROUILLON', 'REVOQUE', 'CORRIGE'].includes(old.status))
       return fail('Rapport verrouillé', 409);
@@ -1015,107 +1158,127 @@ async function handle(
         409,
       );
     const previous = obj(old?.data);
-    const previousCompleted = Array.isArray(previous.__completed)
-      ? previous.__completed.map(String)
-      : [];
-    const rawCompleted = data.__completed ?? [];
-    if (
-      !Array.isArray(rawCompleted) ||
-      !isValidCompletedProgression(
-        expected,
-        previousCompleted,
-        rawCompleted.map(String),
-      )
-    )
-      return fail('Complétez les rubriques dans l’ordre du canevas');
-    const completed = expected.filter((id) =>
-      rawCompleted.map(String).includes(id),
-    );
-    const next: Input = { ...previous, __completed: completed };
-    for (const [cell, value] of Object.entries(data)) {
-      if (cell === '__completed' || cell === '__tables') continue;
-      if (Object.hasOwn(previous, cell) && previous[cell] === value) continue;
-      const field = numericCells.get(cell);
-      if (!field || !expected.some((id) => id === field.rubric)) {
-        return fail('Cellule non habilitée : ' + cell, 403);
-      }
-      const number = readNumber(value);
-      if (
-        value !== '' &&
-        (number === undefined ||
-          !Number.isSafeInteger(number) ||
-          (field.percent && number > 100))
-      )
-        return fail(
-          'Veuillez saisir un chiffre rond (sans décimale) pour « ' +
-            field.label +
-            ' »',
-        );
-      if (value === '') delete next[cell];
-      else next[cell] = number;
-    }
-    if (data.__tables !== undefined) {
-      if (!Array.isArray(data.__tables) || data.__tables.length > 200)
-        return fail('Tableau dynamique invalide');
-      const previousRows = Array.isArray(previous.__tables)
-        ? previous.__tables
-        : [];
-      const preserved = previousRows.filter(
-        (row) => !expected.some((id) => id === row.rubric),
+
+    let next: Input;
+    if (divisionCode === 'DPPA') {
+      const expected = effectiveDppaRubrics(
+        serviceRecord.rights.filter((r) => r.divisionCode === 'DPPA'),
+        serviceRecord.kind,
       );
-      const active = [];
-      for (const row of data.__tables) {
-        const fields = dynamicFields[row?.rubric];
-        if (
-          !Array.isArray(fields) ||
-          !Array.isArray(row.values) ||
-          row.values.length > fields.length
+      const checked = sanitizeAndValidateDppaPayload({
+        expected,
+        previous,
+        data,
+      });
+      if (!checked.ok) return fail(checked.error, checked.status);
+      next = checked.next;
+    } else {
+      const expected = effectiveRubrics(
+        serviceRecord.rights.filter((r) => r.divisionCode !== 'DPPA'),
+        serviceRecord.kind,
+      );
+      const previousCompleted = Array.isArray(previous.__completed)
+        ? previous.__completed.map(String)
+        : [];
+      const rawCompleted = data.__completed ?? [];
+      if (
+        !Array.isArray(rawCompleted) ||
+        !isValidCompletedProgression(
+          expected,
+          previousCompleted,
+          rawCompleted.map(String),
         )
-          return fail('Ligne dynamique invalide');
-        if (!expected.some((id) => id === row.rubric)) {
-          if (
-            preserved.some(
-              (item) => JSON.stringify(item) === JSON.stringify(row),
-            )
-          )
-            continue;
-          return fail('Rubrique non habilitée', 403);
+      )
+        return fail('Complétez les rubriques dans l’ordre du canevas');
+      const completed = expected.filter((id) =>
+        rawCompleted.map(String).includes(id),
+      );
+      next = { ...previous, __completed: completed };
+      for (const [cell, value] of Object.entries(data)) {
+        if (cell === '__completed' || cell === '__tables') continue;
+        if (Object.hasOwn(previous, cell) && previous[cell] === value) continue;
+        const field = numericCells.get(cell);
+        if (!field || !expected.some((id) => id === field.rubric)) {
+          return fail('Cellule non habilitée : ' + cell, 403);
         }
+        const number = readNumber(value);
         if (
-          previousRows.some(
-            (item) => JSON.stringify(item) === JSON.stringify(row),
-          )
-        ) {
-          active.push(row);
-          continue;
-        }
-        const values = fields.map((_, index) => row.values[index] ?? '');
-        if (
-          values.some((value, index) => {
-            if (value === '') return false;
-            const kind = fields[index].kind;
-            if (kind === 'number') {
-              const num = readNumber(value);
-              return num === undefined || !Number.isSafeInteger(num);
-            }
-            if (typeof value !== 'string' || value.length > 1000) return true;
-            if (kind !== 'date') return false;
-            const date = new Date(value + 'T00:00:00Z');
-            return (
-              !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-              isNaN(date.getTime()) ||
-              date.toISOString().slice(0, 10) !== value
-            );
-          })
+          value !== '' &&
+          (number === undefined ||
+            !Number.isSafeInteger(number) ||
+            (field.percent && number > 100))
         )
           return fail(
-            'Veuillez saisir des chiffres ronds (sans décimale) dans les lignes de ' +
-              row.rubric,
+            'Veuillez saisir un chiffre rond (sans décimale) pour « ' +
+              field.label +
+              ' »',
           );
-        if (values.some((value) => value !== ''))
-          active.push({ rubric: row.rubric, values });
+        if (value === '') delete next[cell];
+        else next[cell] = number;
       }
-      next.__tables = [...preserved, ...active];
+      if (data.__tables !== undefined) {
+        if (!Array.isArray(data.__tables) || data.__tables.length > 200)
+          return fail('Tableau dynamique invalide');
+        const previousRows = Array.isArray(previous.__tables)
+          ? previous.__tables
+          : [];
+        const preserved = previousRows.filter(
+          (row) => !expected.some((id) => id === row.rubric),
+        );
+        const active = [];
+        for (const row of data.__tables) {
+          const fields = dynamicFields[row?.rubric];
+          if (
+            !Array.isArray(fields) ||
+            !Array.isArray(row.values) ||
+            row.values.length > fields.length
+          )
+            return fail('Ligne dynamique invalide');
+          if (!expected.some((id) => id === row.rubric)) {
+            if (
+              preserved.some(
+                (item) => JSON.stringify(item) === JSON.stringify(row),
+              )
+            )
+              continue;
+            return fail('Rubrique non habilitée', 403);
+          }
+          if (
+            previousRows.some(
+              (item) => JSON.stringify(item) === JSON.stringify(row),
+            )
+          ) {
+            active.push(row);
+            continue;
+          }
+          const values = fields.map((_, index) => row.values[index] ?? '');
+          if (
+            values.some((value, index) => {
+              if (value === '') return false;
+              const kind = fields[index].kind;
+              if (kind === 'number') {
+                const num = readNumber(value);
+                return num === undefined || !Number.isSafeInteger(num);
+              }
+              if (typeof value !== 'string' || value.length > 1000) return true;
+              if (kind !== 'date') return false;
+              const date = new Date(value + 'T00:00:00Z');
+              return (
+                !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+                isNaN(date.getTime()) ||
+                date.toISOString().slice(0, 10) !== value
+              );
+            })
+          )
+            return fail(
+              'Veuillez saisir des chiffres ronds (sans décimale) dans les lignes de ' +
+                row.rubric,
+            );
+          if (values.some((value) => value !== ''))
+            active.push({ rubric: row.rubric, values });
+        }
+        next.__tables = [...preserved, ...active];
+      }
     }
     const status =
       old?.status === 'REVOQUE' || old?.status === 'CORRIGE'
@@ -1132,7 +1295,7 @@ async function handle(
       const report = old
         ? await tx.report.findUniqueOrThrow({ where: { id: old.id } })
         : await tx.report.create({
-            data: { serviceId, year, month, data: next, status },
+            data: { serviceId, divisionCode, year, month, data: next, status },
           });
       await tx.event.create({
         data: {
@@ -1155,45 +1318,74 @@ async function handle(
       include: { service: true },
     });
     if (!report) return fail('Rapport introuvable', 404);
+    if (!canAccessDivision(u, report.divisionCode)) {
+      return fail('Accès non autorisé à cette division', 403);
+    }
     const action = String(body.action);
     let status: 'SOUMIS' | 'VALIDE' | 'REVOQUE';
+    let submissionData: Input | undefined;
     if (action === 'soumettre') {
       if (
-        u.role !== 'CHEF_SERVICE' ||
-        u.serviceId !== report.serviceId ||
+        !canEditDivisionReport(u, report.divisionCode, report.serviceId) ||
         !['BROUILLON', 'CORRIGE'].includes(report.status)
       )
         return fail('Soumission non autorisée', 403);
       const rights = await db.rubricRight.findMany({
-        where: { serviceId: report.serviceId },
+        where: {
+          serviceId: report.serviceId,
+          divisionCode: report.divisionCode,
+        },
       });
-      const expected = effectiveRubrics(rights, report.service.kind);
-      const completed = obj(report.data).__completed;
-      if (!expected.length) return fail('Aucune rubrique habilitée', 409);
-      if (
-        !Array.isArray(completed) ||
-        expected.some((id) => !completed.includes(id))
-      )
-        return fail(
-          'Rubriques incomplètes : ' +
-            expected
-              .filter(
-                (id) => !Array.isArray(completed) || !completed.includes(id),
-              )
-              .join(', '),
-          409,
-        );
+      if (report.divisionCode === 'DPPA') {
+        const expected = effectiveDppaRubrics(rights, report.service.kind);
+        const editableExpected = dppaEditableRubrics(expected);
+        const completed = obj(report.data).__completed;
+        if (!expected.length) return fail('Aucune rubrique DPPA habilitée', 409);
+        if (
+          !Array.isArray(completed) ||
+          editableExpected.some((id) => !completed.includes(id))
+        )
+          return fail(
+            'Rubriques DPPA incomplètes : ' +
+              editableExpected
+                .filter(
+                  (id) => !Array.isArray(completed) || !completed.includes(id),
+                )
+                .join(', '),
+            409,
+          );
+        submissionData = {
+          ...obj(report.data),
+          __completed: normalizeDppaCompletedList(expected, expected),
+        };
+      } else {
+        const expected = effectiveRubrics(rights, report.service.kind);
+        const completed = obj(report.data).__completed;
+        if (!expected.length) return fail('Aucune rubrique habilitée', 409);
+        if (
+          !Array.isArray(completed) ||
+          expected.some((id) => !completed.includes(id))
+        )
+          return fail(
+            'Rubriques incomplètes : ' +
+              expected
+                .filter(
+                  (id) => !Array.isArray(completed) || !completed.includes(id),
+                )
+                .join(', '),
+            409,
+          );
+      }
       status = 'SOUMIS';
     } else if (action === 'valider' || action === 'revoquer') {
-      const divisionCanDecide =
-        u.role === 'CHEF_DIVISION' &&
-        u.divisionId === report.service.divisionId &&
-        report.status === 'SOUMIS';
-      const centralCanRevoke =
-        action === 'revoquer' &&
-        u.role === 'DIRECTION_CENTRALE' &&
-        ['SOUMIS', 'VALIDE'].includes(report.status);
-      if (!divisionCanDecide && !centralCanRevoke)
+      const allowedDecision = canDecideDivisionWorkflow({
+        user: u,
+        division: report.divisionCode,
+        action,
+        serviceDivisionId: report.service.divisionId,
+        reportStatus: report.status,
+      });
+      if (!allowedDecision)
         return fail(
           action === 'valider'
             ? 'Validation non autorisée'
@@ -1207,12 +1399,18 @@ async function handle(
       )
         return fail('Motif de révocation obligatoire');
     } else return fail('Action inconnue');
-    let validatedData: Input | undefined;
+    let validatedData: Input | undefined = submissionData;
     if (status === 'VALIDE') {
       const rights = await db.rubricRight.findMany({
-        where: { serviceId: report.serviceId },
+        where: {
+          serviceId: report.serviceId,
+          divisionCode: report.divisionCode,
+        },
       });
-      const expected = effectiveRubrics(rights, report.service.kind);
+      const expected =
+        report.divisionCode === 'DPPA'
+          ? effectiveDppaRubrics(rights, report.service.kind)
+          : effectiveRubrics(rights, report.service.kind);
       validatedData = { ...obj(report.data), __completed: expected };
     }
     const updated = await db.$transaction(async (tx) => {
@@ -1249,7 +1447,11 @@ async function handle(
     const scope = await allowedServices(u);
     const id = String(req.nextUrl.searchParams.get('id') || '');
     const report = await db.report.findUnique({ where: { id } });
-    if (!report || !scope.includes(report.serviceId))
+    if (
+      !report ||
+      !scope.includes(report.serviceId) ||
+      !canAccessDivision(u, report.divisionCode)
+    )
       return fail('Accès refusé', 403);
     return Response.json(
       await db.event.findMany({
@@ -1263,23 +1465,152 @@ async function handle(
   }
   const reportEmail =
     method === 'POST' &&
-    (path === 'export/email' || path === 'analytics/email');
+    (path === 'export/email' ||
+      path === 'analytics/email' ||
+      path === 'dca/export/email');
   const checkedRecipient = reportEmail
     ? recipientAddress.safeParse(body.recipient)
     : null;
   if (checkedRecipient && !checkedRecipient.success)
     return fail('Saisissez une seule adresse e-mail valide.');
   const recipient = checkedRecipient?.success ? checkedRecipient.data : null;
+
+  if (
+    (method === 'GET' && (path === 'dca/overview' || path === 'dca/export')) ||
+    (reportEmail && path === 'dca/export/email')
+  ) {
+    if (!canViewDcaWorkspace(u)) {
+      return fail(
+        'Accès réservé à la Direction du Contrôle de l’Alimentation (DCA).',
+        403,
+      );
+    }
+    if (recipient && !mailConfigured()) {
+      return fail(
+        'Le service d’envoi d’e-mails de e-Reporting n’est pas configuré.',
+        503,
+      );
+    }
+    await ensureDcspDemoReportsNormalized(db);
+    const params = req.nextUrl.searchParams;
+    const rawDiv = (params.get('division') ?? 'ALL').trim().toUpperCase();
+    const divFilter: DcaDivisionFilter =
+      rawDiv === 'DPA' || rawDiv === 'DPPA' ? rawDiv : 'ALL';
+    const year = Number(params.get('year')) || new Date().getFullYear();
+    const month = Number(params.get('month')) || 11;
+    const mode = params.get('mode') === 'year' ? 'year' : 'month';
+    const trend = params.get('trend') === 'years' ? 'years' : 'months';
+    const span = Number(params.get('span') ?? 5);
+    const regionId = params.get('regionId') ?? 'all';
+    const serviceId = params.get('serviceId') ?? 'all';
+    const statusFilter = params.get('status') ?? 'ALL';
+    const minYear = Math.max(1900, year - (trend === 'years' ? span - 1 : 1));
+
+    const [rawServices, rawReports] = await Promise.all([
+      db.service.findMany({
+        include: {
+          rights: {
+            select: { divisionCode: true, rubricId: true, enabled: true },
+          },
+          division: {
+            select: { name: true, region: { select: { id: true, name: true } } },
+          },
+        },
+        orderBy: { name: 'asc' },
+      }),
+      db.report.findMany({
+        where: { year: { gte: minYear, lte: year } },
+        select: {
+          serviceId: true,
+          divisionCode: true,
+          year: true,
+          month: true,
+          status: true,
+          data: true,
+          events: {
+            where: { action: 'revoquer' },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { user: { select: { role: true } } },
+          },
+        },
+      }),
+    ]);
+
+    const catalogServices = rawServices.map((s) => ({
+      id: s.id,
+      name: s.name,
+      kind: s.kind,
+      divisionName: s.division.name,
+      region: s.division.region,
+      rights: s.rights,
+    }));
+    const dpaReports = rawReports
+      .filter((r) => r.divisionCode === 'DPA')
+      .map(({ events, ...r }) => ({
+        ...r,
+        revokedByRole:
+          r.status === 'REVOQUE' ? (events[0]?.user?.role ?? null) : null,
+      }));
+    const dppaReports = rawReports
+      .filter((r) => r.divisionCode === 'DPPA')
+      .map(({ events, ...r }) => ({
+        ...r,
+        revokedByRole:
+          r.status === 'REVOQUE' ? (events[0]?.user?.role ?? null) : null,
+      }));
+
+    const overview = analyzeDcaOverview({
+      division: divFilter,
+      regionId: regionId === 'all' ? '' : regionId,
+      serviceId: serviceId === 'all' ? '' : serviceId,
+      status: statusFilter,
+      year,
+      month,
+      mode,
+      trend,
+      span,
+      services: catalogServices,
+      dpaReports,
+      dppaReports,
+    });
+
+    if (recipient) {
+      return sendReportEmail(
+        recipient,
+        `Pilotage DCA · ${overview.periodLabel}`,
+        await exportDcaOverview(overview, 'pdf'),
+      );
+    }
+    if (path === 'dca/overview') {
+      return Response.json(overview, {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+    }
+    const type = params.get('type');
+    if (type !== 'xlsx' && type !== 'pdf') return fail('Format inconnu');
+    return exportDcaOverview(overview, type);
+  }
+
   if (
     (method === 'GET' &&
       (path === 'analytics' || path === 'analytics/export')) ||
     (reportEmail && path === 'analytics/email')
   ) {
-    await ensureDcspDemoReportsNormalized(db);
     const params = req.nextUrl.searchParams;
+    let division: 'DPA' | 'DPPA' = 'DPA';
+    try {
+      division = parseDivisionCode(params.get('division'), 'DPA');
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'Division invalide');
+    }
+    if (!canAccessDivision(u, division)) {
+      return fail('Accès non autorisé à cette division', 403);
+    }
+    if (division === 'DPA') await ensureDcspDemoReportsNormalized(db);
     let filters;
     try {
-      filters = parseFilters(params);
+      filters = division === 'DPPA' ? parseDppaFilters(params) : parseFilters(params);
     } catch (error) {
       return fail(error instanceof Error ? error.message : 'Filtres invalides');
     }
@@ -1292,9 +1623,9 @@ async function handle(
         division: { select: { region: { select: { id: true, name: true } } } },
       },
     });
-    const services = scoped.map(({ division, ...service }) => ({
+    const services = scoped.map(({ division: div, ...service }) => ({
       ...service,
-      region: division.region,
+      region: div.region,
     }));
     const eligible =
       filters.group === 'all'
@@ -1323,6 +1654,7 @@ async function handle(
       );
     const reports = await db.report.findMany({
       where: {
+        divisionCode: division,
         serviceId: { in: eligible.map((service) => service.id) },
         year: {
           gte: Math.max(
@@ -1340,6 +1672,27 @@ async function handle(
         data: true,
       },
     });
+    if (division === 'DPPA') {
+      const analysis = analyzeDppa(
+        filters,
+        eligible,
+        reports.filter((report) => report.status === 'VALIDE'),
+        reports,
+      );
+      if (recipient)
+        return sendReportEmail(
+          recipient,
+          `Reporting DPPA ${analysis.period}`,
+          await exportDppaAnalysis(analysis, 'pdf'),
+        );
+      if (path === 'analytics')
+        return Response.json(analysis, {
+          headers: { 'Cache-Control': 'private, no-store' },
+        });
+      const type = params.get('type');
+      if (type !== 'xlsx' && type !== 'pdf') return fail('Format inconnu');
+      return exportDppaAnalysis(analysis, type);
+    }
     const analysis = analyze(
       filters,
       eligible,
@@ -1370,11 +1723,24 @@ async function handle(
     return buildUserManualPdf(scope);
   }
   if (path === 'reporting') {
-    await ensureDcspDemoReportsNormalized(db);
+    let division: 'DPA' | 'DPPA' = 'DPA';
+    try {
+      division = parseDivisionCode(req.nextUrl.searchParams.get('division'), 'DPA');
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'Division invalide');
+    }
+    if (!canAccessDivision(u, division)) {
+      return fail('Accès non autorisé à cette division', 403);
+    }
+    if (division === 'DPA') await ensureDcspDemoReportsNormalized(db);
     const scope = await allowedServices(u),
       year = Number(req.nextUrl.searchParams.get('year')),
       month = Number(req.nextUrl.searchParams.get('month'));
-    const where: any = { serviceId: { in: scope }, status: 'VALIDE' };
+    const where: any = {
+      serviceId: { in: scope },
+      divisionCode: division,
+      status: 'VALIDE',
+    };
     if (year) where.year = year;
     if (month) where.month = month;
     const rr = await db.report.findMany({
@@ -1383,6 +1749,24 @@ async function handle(
         service: { include: { division: { include: { region: true } } } },
       },
     });
+    const byRegion = Object.entries(
+      rr.reduce((a: Record<string, number>, r) => {
+        const name = r.service.division.region.name;
+        a[name] = (a[name] || 0) + 1;
+        return a;
+      }, {}),
+    );
+    if (division === 'DPPA') {
+      const merged = aggregateDppaReportsData(rr);
+      const synthesis = buildDppaSynthesis(merged);
+      return Response.json({
+        division: 'DPPA',
+        count: rr.length,
+        synthesis,
+        totals: synthesis.totals,
+        byRegion,
+      });
+    }
     const totals: Record<string, number> = {};
     for (const r of rr)
       for (const [key, field] of numericCells) {
@@ -1395,24 +1779,28 @@ async function handle(
       if (value !== undefined) totals[key] = value;
     }
     return Response.json({
+      division: 'DPA',
       count: rr.length,
       totals,
-      byRegion: Object.entries(
-        rr.reduce((a: Record<string, number>, r) => {
-          const name = r.service.division.region.name;
-          a[name] = (a[name] || 0) + 1;
-          return a;
-        }, {}),
-      ),
+      byRegion,
     });
   }
   if (
     (method === 'GET' && path === 'export') ||
     (reportEmail && path === 'export/email')
   ) {
-    await ensureDcspDemoReportsNormalized(db);
     const params = req.nextUrl.searchParams;
     if (params.get('scope') === 'total') {
+      let division: 'DPA' | 'DPPA' = 'DPA';
+      try {
+        division = parseDivisionCode(params.get('division'), 'DPA');
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : 'Division invalide');
+      }
+      if (!canAccessDivision(u, division)) {
+        return fail('Accès non autorisé à cette division', 403);
+      }
+      if (division === 'DPA') await ensureDcspDemoReportsNormalized(db);
       if (u.role === 'CHEF_SERVICE' || u.role === 'DIRECTEUR_DCSP') {
         return fail(
           'La consolidation multi-services est réservée aux directions régionales, divisions et direction centrale.',
@@ -1449,8 +1837,7 @@ async function handle(
       });
       let eligibleServices = scopedServices;
       if (parsed.regionId) {
-        const isCentral =
-          u.role === 'ADMIN_NATIONAL' || u.role === 'DIRECTION_CENTRALE';
+        const isCentral = isNationalScopeRole(u.role);
         if (
           !isCentral &&
           !scopedServices.every(
@@ -1471,6 +1858,7 @@ async function handle(
       }
       const rawReports = await db.report.findMany({
         where: {
+          divisionCode: division,
           serviceId: { in: eligibleServices.map((service) => service.id) },
           year: parsed.year,
           month: parsed.month,
@@ -1525,8 +1913,7 @@ async function handle(
         includedCount: includedReports.length,
         totalServiceCount: eligibleServices.length,
         regionFilterName:
-          (u.role === 'ADMIN_NATIONAL' || u.role === 'DIRECTION_CENTRALE') &&
-          parsed.regionId
+          isNationalScopeRole(u.role) && parsed.regionId
             ? eligibleServices[0]?.division.region.name
             : undefined,
         regionName: eligibleServices[0]?.division.region.name,
@@ -1550,10 +1937,16 @@ async function handle(
             'Le service d’envoi d’e-mails de e-Reporting n’est pas configuré.',
             503,
           );
-        return sendReportEmail(
-          recipient,
-          meta.emailSubject,
-          await exportConsolidatedReport(consolidatedInput, 'pdf'),
+        const pdfResp =
+          division === 'DPPA'
+            ? await exportDppaConsolidatedReport(consolidatedInput, 'pdf')
+            : await exportConsolidatedReport(consolidatedInput, 'pdf');
+        return sendReportEmail(recipient, meta.emailSubject, pdfResp);
+      }
+      if (division === 'DPPA') {
+        return exportDppaConsolidatedReport(
+          consolidatedInput,
+          type as 'pdf' | 'xlsx',
         );
       }
       return exportConsolidatedReport(
@@ -1576,9 +1969,13 @@ async function handle(
     });
     if (
       !reportRow ||
-      (await allowedServices(u)).includes(reportRow.serviceId) === false
+      (await allowedServices(u)).includes(reportRow.serviceId) === false ||
+      !canAccessDivision(u, reportRow.divisionCode)
     )
       return fail('Accès refusé', 403);
+    if (reportRow.divisionCode === 'DPA') {
+      await ensureDcspDemoReportsNormalized(db);
+    }
     if (
       (u.role === 'CHEF_SERVICE' || u.role === 'DIRECTEUR_DCSP') &&
       reportRow.status !== 'VALIDE'
@@ -1602,14 +1999,21 @@ async function handle(
           'Le service d’envoi d’e-mails de e-Reporting n’est pas configuré.',
           503,
         );
+      const pdfResp =
+        reportRow.divisionCode === 'DPPA'
+          ? await exportDppaReport(report, 'pdf')
+          : await exportReport(report, 'pdf');
       return sendReportEmail(
         recipient,
-        `Rapport ${report.month}/${report.year} · ${report.service.name}`,
-        await exportReport(report, 'pdf'),
+        `Rapport ${reportRow.divisionCode} ${report.month}/${report.year} · ${report.service.name}`,
+        pdfResp,
       );
     }
     const type = params.get('type');
     if (type !== 'pdf' && type !== 'xlsx') return fail('Format inconnu');
+    if (reportRow.divisionCode === 'DPPA') {
+      return exportDppaReport(report, type);
+    }
     return exportReport(report, type);
   }
   return fail('Route inconnue', 404);

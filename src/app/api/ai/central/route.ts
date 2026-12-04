@@ -85,7 +85,10 @@ async function loadNationalData(minYear: number, maxYear: number) {
       };
     });
     const reports: ScopedReport[] = store.reports
-      .filter((r) => r.year >= minYear && r.year <= maxYear)
+      .filter(
+        (r) =>
+          r.divisionCode === 'DPA' && r.year >= minYear && r.year <= maxYear,
+      )
       .map((r) => ({
         id: r.id,
         serviceId: r.serviceId,
@@ -113,7 +116,7 @@ async function loadNationalData(minYear: number, maxYear: number) {
       orderBy: { name: 'asc' },
     }),
     db.report.findMany({
-      where: { year: { gte: minYear, lte: maxYear } },
+      where: { divisionCode: 'DPA', year: { gte: minYear, lte: maxYear } },
       select: {
         id: true,
         serviceId: true,
@@ -151,7 +154,7 @@ const NO_CACHE = { 'Cache-Control': 'private, no-store' };
 export async function POST(req: NextRequest) {
   const user = await currentUser();
   if (!user || !user.active) return fail('Connexion requise', 401);
-  if (user.role !== 'DIRECTION_CENTRALE') {
+  if (user.role !== 'DIRECTION_CENTRALE' && user.role !== 'DIRECTION_DCA') {
     return fail('Accès réservé au profil Direction centrale.', 403);
   }
 

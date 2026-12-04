@@ -1085,6 +1085,11 @@ export function planDemoReport(input: {
     permittedRubrics,
   } = input;
 
+  // Mois de décembre 2026 volontairement vidé (0 rapport) pour les tests terrain
+  if (year === 2026 && month === 12) {
+    return null;
+  }
+
   const isDcsp = serviceKind === 'FRONTALIER' || /\bdcsp\b/i.test(serviceName);
   const fullRubrics = [...permittedRubrics];
 

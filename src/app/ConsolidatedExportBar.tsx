@@ -7,6 +7,7 @@ import ReportShare from './ReportShare';
 
 export default function ConsolidatedExportBar({
   role,
+  division = 'DPA',
   year,
   month,
   monthLabel,
@@ -16,6 +17,7 @@ export default function ConsolidatedExportBar({
   totalServiceCount,
 }: {
   role: string;
+  division?: 'DPA' | 'DPPA';
   year: number;
   month: number;
   monthLabel: string;
@@ -34,6 +36,7 @@ export default function ConsolidatedExportBar({
 
   const params = new URLSearchParams({
     scope: 'total',
+    division,
     year: String(year),
     month: String(month),
     status: 'VALIDE',
@@ -46,7 +49,7 @@ export default function ConsolidatedExportBar({
   const pdfUrl = `/api/export?${query}&type=pdf`;
   const emailEndpoint = `/api/export/email?${query}`;
 
-  const reportTitle = `Total consolidé ${month}/${year} · ${scopeLabel} · Validés`;
+  const reportTitle = `Total consolidé ${division} ${month}/${year} · ${scopeLabel} · Validés`;
   const lockedTitle =
     gate.reason ||
     'Tous les rapports du périmètre doivent être validés avant d’exploiter le total consolidé.';

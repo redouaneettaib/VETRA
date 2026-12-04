@@ -30,6 +30,7 @@ import {
   ChevronRight,
   List,
   BookOpen,
+  Landmark,
 } from 'lucide-react';
 
 const SECTION_SHORT_LABELS: Record<string, string> = {
@@ -54,11 +55,17 @@ const ROLE_LABELS: Record<string, string> = {
   CHEF_DIVISION: 'Chef de division',
   DIRECTEUR_DCSP: 'Directeur DCSP',
   DIRECTEUR_REGIONAL: 'Directeur régional',
-  DIRECTION_CENTRALE: 'Direction centrale',
+  DIRECTION_CENTRALE: 'Direction centrale DPA',
+  DIRECTION_DPPA: 'Direction centrale DPPA',
+  DIRECTION_DCA: 'Direction DCA',
 };
 
 import CanevasTable from './CanevasTable';
+import DppaCanevasTable, { stripDppaCalculatedKeys } from './DppaCanevasTable';
 import Reporting from './Reporting';
+import DppaReporting from './DppaReporting';
+import DcaDashboard from './DcaDashboard';
+import DivisionHub from './DivisionHub';
 import UserManual from './UserManual';
 import ReportShare from './ReportShare';
 import ReportEmail from './ReportEmail';
@@ -83,13 +90,37 @@ import ReportValidationModal, {
 import {
   effectiveRubrics,
   reportCompletionPercent,
-  rubricIds,
 } from '@/lib/forms';
 import {
   SECTION_TITLES,
   SUBSECTION_TITLES,
   rubricParentTitles,
 } from '@/lib/canevas';
+import {
+  DPPA_RUBRIC_DEFS,
+  DPPA_RUBRIC_SHORT_LABELS,
+  DPPA_SECTION_TITLES,
+  dppaRubricParentTitles,
+} from '@/lib/dppa-canevas';
+import {
+  dppaReportCompletionPercent,
+  effectiveDppaRubrics,
+} from '@/lib/dppa-forms';
+import {
+  dppaEditableRubrics,
+  normalizeDppaCompletedList,
+} from '@/lib/dppa-validation';
+import {
+  DCA_SPACE_META,
+  DIVISIONS,
+  canDecideDivisionWorkflow,
+  canViewDcaWorkspace,
+  isNationalScopeRole,
+  resolveUserAllowedDivisions,
+  type CentralDivisionCode,
+  type DivisionAwareUser,
+  type WorkspaceSpace,
+} from '@/lib/divisions';
 import { months } from '@/lib/analytics';
 import { formatReportStatus, revocationOriginLabel } from '@/lib/status';
 
@@ -99,6 +130,7 @@ type Tab =
   | 'saisie'
   | 'rapports'
   | 'reporting'
+  | 'dca'
   | 'admin'
   | 'manuel';
 async function api(path: string, data?: Any) {
@@ -121,6 +153,13 @@ export default function Home() {
       users: [],
     }),
     [canevas, setCanevas] = useState<Any>({ rubrics: [], rows: [] }),
+    [dppaCanevas, setDppaCanevas] = useState<Any>({
+      division: 'DPPA',
+      rubrics: [],
+      defs: [],
+      sections: {},
+    }),
+    [activeSpace, setActiveSpace] = useState<WorkspaceSpace>('DPA'),
     [reports, setReports] = useState<Any[]>([]),
     [tab, setTab] = useState<Tab>('dashboard'),
     [month, setMonth] = useState(new Date().getMonth() + 1),
@@ -136,25 +175,56 @@ export default function Home() {
       useState<PendingWorkflowAction | null>(null),
     [validationSuccess, setValidationSuccess] =
       useState<ValidationSuccessState | null>(null);
+  const activeDivision: CentralDivisionCode =
+    activeSpace === 'DPPA' ? 'DPPA' : 'DPA';
+  const isDppa = activeDivision === 'DPPA';
+  const activeCanevas = isDppa ? dppaCanevas : canevas;
   const tell = (s: string) => {
     setMessage(s);
     setTimeout(() => setMessage(''), 6000);
   };
-  async function reload() {
+  async function reload(spaceOverride?: WorkspaceSpace) {
     const u = await api('me');
-    const [o, c, r, rr] = await Promise.all([
+    const allowedDivs: CentralDivisionCode[] =
+      u.allowedDivisions || resolveUserAllowedDivisions(u.user);
+    const dcaAllowed = Boolean(u.canAccessDca ?? canViewDcaWorkspace(u.user));
+    const defaultSpace = (u.defaultSpace as WorkspaceSpace) || allowedDivs[0] || 'DPA';
+    const candidateSpace = spaceOverride ?? (!me ? defaultSpace : activeSpace);
+    const resolvedSpace: WorkspaceSpace =
+      candidateSpace === 'DCA'
+        ? dcaAllowed
+          ? 'DCA'
+          : defaultSpace
+        : allowedDivs.includes(candidateSpace)
+          ? candidateSpace
+          : defaultSpace;
+    const targetDiv: CentralDivisionCode =
+      resolvedSpace === 'DPPA' ? 'DPPA' : 'DPA';
+    if (!me || resolvedSpace !== activeSpace) {
+      setActiveSpace(resolvedSpace);
+    }
+
+    const [o, cDpa, cDppa, r, rr] = await Promise.all([
       api('org'),
-      api('canevas'),
-      api(`reports?year=${year}&month=${month}`),
+      allowedDivs.includes('DPA')
+        ? api('canevas?division=DPA')
+        : Promise.resolve({ division: 'DPA', rubrics: [], rows: [] }),
+      allowedDivs.includes('DPPA')
+        ? api('canevas?division=DPPA')
+        : Promise.resolve({ division: 'DPPA', rubrics: [], defs: [], sections: {} }),
+      allowedDivs.includes(targetDiv)
+        ? api(`reports?division=${targetDiv}&year=${year}&month=${month}`)
+        : Promise.resolve([]),
       u.user.role === 'ADMIN_NATIONAL'
         ? api('admin/reset-requests').catch(() => [])
         : Promise.resolve([]),
     ]);
     setOrg(o);
-    setCanevas(c);
+    setCanevas(cDpa);
+    setDppaCanevas(cDppa);
     setReports(r);
     setResetRequests(Array.isArray(rr) ? rr : []);
-    setLoadedPeriod(year + '-' + month);
+    setLoadedPeriod(`${targetDiv}:${year}-${month}`);
     setService((prev) =>
       o.services.some((s: Any) => s.id === prev)
         ? prev
@@ -167,16 +237,30 @@ export default function Home() {
   }, []);
   useEffect(() => {
     if (!me) return;
-    setTab(me.user.role === 'ADMIN_NATIONAL' ? 'admin' : 'dashboard');
+    const defaultSpace =
+      (me.defaultSpace as WorkspaceSpace) ||
+      resolveUserAllowedDivisions(me.user)[0] ||
+      'DPA';
+    setActiveSpace(defaultSpace);
+    setTab(
+      me.user.role === 'ADMIN_NATIONAL'
+        ? 'admin'
+        : defaultSpace === 'DCA'
+          ? 'dca'
+          : 'dashboard',
+    );
   }, [me?.user.id]);
   useEffect(() => {
-    if (!me) return;
+    if (!me || activeSpace === 'DCA') return;
+    const allowedDivs: CentralDivisionCode[] =
+      me.allowedDivisions || resolveUserAllowedDivisions(me.user);
+    if (!allowedDivs.includes(activeDivision)) return;
     let active = true;
-    api(`reports?year=${year}&month=${month}`)
+    api(`reports?division=${activeDivision}&year=${year}&month=${month}`)
       .then((r) => {
         if (active) {
           setReports(r);
-          setLoadedPeriod(year + '-' + month);
+          setLoadedPeriod(`${activeDivision}:${year}-${month}`);
         }
       })
       .catch((e) => {
@@ -185,7 +269,7 @@ export default function Home() {
     return () => {
       active = false;
     };
-  }, [year, month]);
+  }, [year, month, activeDivision, activeSpace, me?.user.id]);
   const isAdminUser = me?.user.role === 'ADMIN_NATIONAL';
   useEffect(() => {
     if (!isAdminUser) return;
@@ -224,17 +308,39 @@ export default function Home() {
       document.getElementById(targetId)?.scrollIntoView({ block: 'nearest' });
     }, 50);
   };
+  const serviceRightsForDivision = (
+    svc: Any,
+    div: CentralDivisionCode,
+  ) =>
+    (svc?.rights || []).filter(
+      (r: Any) => (r.divisionCode || 'DPA') === div,
+    );
   const selectedService = org.services.find((s: Any) => s.id === service);
   const current = reports.find(
-    (r) => r.serviceId === service && r.year === year && r.month === month,
+    (r) =>
+      r.serviceId === service &&
+      r.year === year &&
+      r.month === month &&
+      (!r.divisionCode || r.divisionCode === activeDivision),
   );
-  const permittedSections = selectedService
-    ? effectiveRubrics(selectedService.rights, selectedService.kind)
+  const permittedSections: string[] = selectedService
+    ? isDppa
+      ? effectiveDppaRubrics(
+          serviceRightsForDivision(selectedService, 'DPPA'),
+          selectedService.kind,
+        )
+      : effectiveRubrics(
+          serviceRightsForDivision(selectedService, 'DPA'),
+          selectedService.kind,
+        )
     : [];
-  const sectionGroup = (id: string) => id.split('.')[0];
+  const sectionGroup = (id: string) =>
+    id.startsWith('DPPA.')
+      ? DPPA_RUBRIC_DEFS.find((d) => d.id === id)?.sectionCode || id
+      : id.split('.')[0];
   const visibleSections = [...new Set(permittedSections.map(sectionGroup))];
   const [loadedPeriod, setLoadedPeriod] = useState('');
-  const periodReady = loadedPeriod === year + '-' + month;
+  const periodReady = loadedPeriod === `${activeDivision}:${year}-${month}`;
   const [serviceKind, setServiceKind] = useState('');
   const [regionFilter, setRegionFilter] = useState('');
   const [saisieRegionFilter, setSaisieRegionFilter] = useState('');
@@ -245,8 +351,7 @@ export default function Home() {
       (!serviceKind || s.kind === serviceKind) &&
       (!regionFilter || s.division.regionId === regionFilter),
   );
-  const centralScope =
-    me?.user.role === 'DIRECTION_CENTRALE' || me?.user.role === 'ADMIN_NATIONAL';
+  const centralScope = isNationalScopeRole(me?.user.role || '');
   const saisieServices = org.services.filter(
     (s: Any) => !saisieRegionFilter || s.division.regionId === saisieRegionFilter,
   );
@@ -332,6 +437,30 @@ export default function Home() {
   const [adminRole, setAdminRole] = useState('CHEF_SERVICE');
   const [adminServiceId, setAdminServiceId] = useState('');
   const [editingService, setEditingService] = useState('');
+  const [adminRightsDivision, setAdminRightsDivision] =
+    useState<CentralDivisionCode>('DPA');
+  const [userAllowedDivisions, setUserAllowedDivisions] = useState<
+    CentralDivisionCode[]
+  >(['DPA', 'DPPA']);
+  const [userDcaCanValidate, setUserDcaCanValidate] = useState(false);
+  const [userDcaCanRevoke, setUserDcaCanRevoke] = useState(false);
+  useEffect(() => {
+    if (editingUser) {
+      setUserAllowedDivisions(resolveUserAllowedDivisions(editingUser));
+      setUserDcaCanValidate(Boolean(editingUser.dcaCanValidate));
+      setUserDcaCanRevoke(Boolean(editingUser.dcaCanRevoke));
+      return;
+    }
+    if (adminRole === 'DIRECTION_CENTRALE') {
+      setUserAllowedDivisions(['DPA']);
+    } else if (adminRole === 'DIRECTION_DPPA') {
+      setUserAllowedDivisions(['DPPA']);
+    } else {
+      setUserAllowedDivisions(['DPA', 'DPPA']);
+    }
+    setUserDcaCanValidate(false);
+    setUserDcaCanRevoke(false);
+  }, [editingUserId, adminRole]);
   const isFinalizedReport =
     current?.status === 'VALIDE' || current?.status === 'SOUMIS';
   const storedSteps: Array<string> = Array.isArray(values.__completed)
@@ -339,25 +468,40 @@ export default function Home() {
     : [];
   const completedSteps = isFinalizedReport
     ? permittedSections
-    : permittedSections.filter((id) => storedSteps.includes(id));
+    : isDppa
+      ? normalizeDppaCompletedList(permittedSections, storedSteps)
+      : permittedSections.filter((id) => storedSteps.includes(id));
   const nextSection = isFinalizedReport
     ? undefined
-    : permittedSections.find((id) => !completedSteps.includes(id));
+    : isDppa
+      ? dppaEditableRubrics(permittedSections).find(
+          (id) => !completedSteps.includes(id),
+        )
+      : permittedSections.find((id) => !completedSteps.includes(id));
+  const meAllowedDivisions: CentralDivisionCode[] =
+    me?.allowedDivisions || resolveUserAllowedDivisions(me?.user);
   const editable =
     periodReady &&
+    activeSpace !== 'DCA' &&
     !!selectedService &&
     me?.user.role === 'CHEF_SERVICE' &&
+    meAllowedDivisions.includes(activeDivision) &&
     (!current || ['BROUILLON', 'REVOQUE', 'CORRIGE'].includes(current.status));
   const selectedAdminService = org.services.find((s: Any) => s.id === service);
-  const enabled = (id: string) =>
-    selectedAdminService
-      ? effectiveRubrics(
-          selectedAdminService.rights || [],
-          selectedAdminService.kind,
-        ).includes(id as (typeof rubricIds)[number])
-      : false;
+  const enabledForDivision = (
+    id: string,
+    div: CentralDivisionCode = activeDivision,
+  ): boolean => {
+    if (!selectedAdminService) return false;
+    const divRights = serviceRightsForDivision(selectedAdminService, div);
+    const list: readonly string[] =
+      div === 'DPPA'
+        ? effectiveDppaRubrics(divRights, selectedAdminService.kind)
+        : effectiveRubrics(divRights, selectedAdminService.kind);
+    return list.includes(id);
+  };
   useEffect(() => {
-    if (!periodReady) return;
+    if (!periodReady || activeSpace === 'DCA') return;
     const finalized =
       current?.status === 'VALIDE' || current?.status === 'SOUMIS';
     const history = Array.isArray(current?.data?.__completed)
@@ -365,18 +509,22 @@ export default function Home() {
       : [];
     const completed = finalized
       ? permittedSections
-      : permittedSections.filter((id) => history.includes(id));
+      : isDppa
+        ? normalizeDppaCompletedList(permittedSections, history)
+        : permittedSections.filter((id) => history.includes(id));
+    const initialNext = (
+      isDppa ? dppaEditableRubrics(permittedSections) : permittedSections
+    ).find((id) => !completed.includes(id));
     setValues(current?.data || {});
     setRubric((prev) =>
-      permittedSections.includes(prev as (typeof rubricIds)[number]) &&
+      permittedSections.includes(prev) &&
       (!editable ||
         completed.some((id) => id === prev) ||
-        prev === permittedSections.find((id) => !completed.includes(id)))
+        prev === initialNext ||
+        (isDppa && prev === 'DPPA.IX'))
         ? prev
         : editable
-          ? (permittedSections.find((id) => !completed.includes(id)) ??
-            permittedSections[0] ??
-            '')
+          ? (initialNext ?? permittedSections[0] ?? '')
           : (permittedSections[0] ?? ''),
     );
   }, [
@@ -386,6 +534,8 @@ export default function Home() {
     service,
     year,
     month,
+    activeDivision,
+    activeSpace,
     periodReady,
     permittedSections.join(','),
   ]);
@@ -399,22 +549,36 @@ export default function Home() {
   };
   for (const item of dashboardServices)
     cards[reportByService.get(item.id)?.status || 'NON INTRODUIT']++;
+  function sanitizePayloadForDivision(rawData: Any) {
+    return isDppa ? stripDppaCalculatedKeys(rawData) : rawData;
+  }
   async function completeRubric() {
     if (!editable) return;
+    if (isDppa && rubric === 'DPPA.IX') {
+      if (nextSection) setRubric(nextSection);
+      return;
+    }
+    const rawCompleted = [...new Set([...completedSteps, rubric])];
+    const nextCompleted = isDppa
+      ? normalizeDppaCompletedList(permittedSections, rawCompleted)
+      : rawCompleted;
     const next = {
       ...values,
-      __completed: [...new Set([...completedSteps, rubric])],
+      __completed: nextCompleted,
     };
     setBusy(true);
     try {
       await api('report', {
+        divisionCode: activeDivision,
         serviceId: service,
         year,
         month,
         version: current?.updatedAt,
-        data: next,
+        data: sanitizePayloadForDivision(next),
       });
-      const n = permittedSections.find((id) => !next.__completed.includes(id));
+      const n = (
+        isDppa ? dppaEditableRubrics(permittedSections) : permittedSections
+      ).find((id) => !next.__completed.includes(id));
       await reload();
       if (n) setRubric(n);
       tell(
@@ -432,11 +596,15 @@ export default function Home() {
     setBusy(true);
     try {
       const x = await api('report', {
+        divisionCode: activeDivision,
         serviceId: service,
         year,
         month,
         version: current?.updatedAt,
-        data: { ...values, __completed: completedSteps },
+        data: sanitizePayloadForDivision({
+          ...values,
+          __completed: completedSteps,
+        }),
       });
       await reload();
       tell('Brouillon enregistré');
@@ -460,14 +628,26 @@ export default function Home() {
     setPendingWorkflow({
       id,
       act,
+      divisionCode: (targetReport?.divisionCode as CentralDivisionCode) || activeDivision,
       serviceName: targetService?.name || 'Service vétérinaire',
       periodLabel: `${monthLabel} ${year}`,
-      rubricCount: act === 'soumettre' ? permittedSections.length : undefined,
+      rubricCount:
+        act === 'soumettre'
+          ? isDppa
+            ? dppaEditableRubrics(permittedSections).length
+            : permittedSections.length
+          : undefined,
     });
   }
   async function executeWorkflowAction(reason: string) {
     if (!pendingWorkflow) return;
-    const { id: initialId, act, serviceName, periodLabel } = pendingWorkflow;
+    const {
+      id: initialId,
+      act,
+      serviceName,
+      periodLabel,
+      divisionCode: pendingDiv,
+    } = pendingWorkflow;
     setBusy(true);
     try {
       let reportId = initialId;
@@ -478,11 +658,15 @@ export default function Home() {
           return;
         }
         const saved = await api('report', {
+          divisionCode: activeDivision,
           serviceId: service,
           year,
           month,
           version: current?.updatedAt,
-          data: { ...values, __completed: completedSteps },
+          data: sanitizePayloadForDivision({
+            ...values,
+            __completed: completedSteps,
+          }),
         });
         if (!saved?.id) return;
         reportId = saved.id;
@@ -496,6 +680,7 @@ export default function Home() {
           reportId,
           serviceName,
           periodLabel,
+          divisionCode: pendingDiv || activeDivision,
         });
       } else {
         tell('Rapport révoqué et renvoyé pour correction.');
@@ -513,11 +698,46 @@ export default function Home() {
     if (permittedSections.length > 0) {
       setRubric(permittedSections[0]);
     }
-    setTab(me?.user?.role === 'ADMIN_NATIONAL' ? 'admin' : 'dashboard');
+    setTab(
+      me?.user?.role === 'ADMIN_NATIONAL'
+        ? 'admin'
+        : activeSpace === 'DCA'
+          ? 'dca'
+          : 'dashboard',
+    );
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }
+  const handleSelectSpace = (space: WorkspaceSpace) => {
+    setActiveSpace(space);
+    setStatusFilter('TOUS');
+    setValidationStatusFilter('TOUS');
+    setUnvalidatedOnly(false);
+    setShowOutline(false);
+    if (space === 'DCA') {
+      setTab('dca');
+      return;
+    }
+    if (tab === 'dca' || tab === 'admin' || tab === 'manuel') {
+      setTab('dashboard');
+    }
+  };
+  const handleOpenDivisionFromDca = (
+    division: CentralDivisionCode,
+    targetServiceId?: string,
+  ) => {
+    setActiveSpace(division);
+    setStatusFilter('TOUS');
+    setValidationStatusFilter('TOUS');
+    setUnvalidatedOnly(false);
+    if (targetServiceId) {
+      setService(targetServiceId);
+      setTab('saisie');
+    } else {
+      setTab('dashboard');
+    }
+  };
   const download = (id: string, type: 'xlsx' | 'pdf') =>
     window.open(
       '/api/export?id=' + encodeURIComponent(id) + '&type=' + type,
@@ -528,23 +748,36 @@ export default function Home() {
       <LoginScreen brand={<BrandHeader />} submit={api} onLogin={reload} />
     );
   const names: Any = {
-    dashboard: 'Tableau de bord',
-    saisie: 'Saisie mensuelle',
-    rapports: 'Rapports et validation',
-    reporting: 'Reporting officiel',
+    dashboard: `Tableau de bord ${activeDivision}`,
+    saisie: `Saisie mensuelle ${activeDivision}`,
+    rapports: `Rapports et validation ${activeDivision}`,
+    reporting: `Reporting officiel ${activeDivision}`,
+    dca: 'Pilotage transversal DCA',
     admin: 'Administration',
     manuel: 'Manuel d’utilisation',
   };
-  const nav: [Tab, React.ReactNode][] = [
-    ['dashboard', <LayoutDashboard size={18} />],
-    ['saisie', <ClipboardList size={18} />],
-    ['rapports', <ShieldCheck size={18} />],
-    ['reporting', <BarChart3 size={18} />],
-    ...(me.user.role === 'ADMIN_NATIONAL'
-      ? ([['admin', <Settings size={18} />]] as [Tab, React.ReactNode][])
-      : []),
-    ['manuel', <BookOpen size={18} />],
-  ];
+  const canAccessDca = Boolean(
+    me.canAccessDca ?? canViewDcaWorkspace(me.user),
+  );
+  const nav: [Tab, React.ReactNode][] =
+    activeSpace === 'DCA'
+      ? [
+          ['dca', <Landmark size={18} />],
+          ...(me.user.role === 'ADMIN_NATIONAL'
+            ? ([['admin', <Settings size={18} />]] as [Tab, React.ReactNode][])
+            : []),
+          ['manuel', <BookOpen size={18} />],
+        ]
+      : [
+          ['dashboard', <LayoutDashboard size={18} />],
+          ['saisie', <ClipboardList size={18} />],
+          ['rapports', <ShieldCheck size={18} />],
+          ['reporting', <BarChart3 size={18} />],
+          ...(me.user.role === 'ADMIN_NATIONAL'
+            ? ([['admin', <Settings size={18} />]] as [Tab, React.ReactNode][])
+            : []),
+          ['manuel', <BookOpen size={18} />],
+        ];
   return (
     <div className="min-h-screen md:flex">
       <aside className="bg-navy text-white md:w-64 md:min-h-screen p-4 shrink-0">
@@ -552,7 +785,9 @@ export default function Home() {
         <p className="text-sm text-slate-300 mt-4 mb-7">
           <strong className="text-white font-semibold">e-Reporting</strong>
           <br />
-          Reporting DPA · ONSSA
+          {activeSpace === 'DCA'
+            ? 'Pilotage DCA · ONSSA'
+            : `Reporting ${activeDivision} · ONSSA`}
         </p>
         <nav className="flex md:block overflow-x-auto gap-2">
           {nav.map(([key, icon]) => (
@@ -645,21 +880,36 @@ export default function Home() {
           <div>
             <h1 className="text-2xl font-bold">{names[tab]}</h1>
             <p className="text-sm text-slate-500">
-              Plateforme nationale ONSSA – DPA
+              {activeSpace === 'DCA'
+                ? DCA_SPACE_META.fullName
+                : `ONSSA · ${DIVISIONS[activeDivision].fullName}`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
+            <DivisionHub
+              activeSpace={activeSpace}
+              allowedDivisions={meAllowedDivisions}
+              canAccessDca={canAccessDca}
+              onSelectSpace={handleSelectSpace}
+              compact
+            />
             {(periodReady || isAdminUser) && (
               <ReportNotifications
-                statusesToReview={unvalidatedReports.map((report) =>
-                  String(report.status),
-                )}
+                statusesToReview={
+                  activeSpace === 'DCA'
+                    ? []
+                    : unvalidatedReports.map((report) => String(report.status))
+                }
                 month={month}
                 year={year}
                 isAdmin={isAdminUser}
                 resetRequests={resetRequests}
                 onOpenResetRequests={openResetRequests}
                 onOpen={() => {
+                  if (activeSpace === 'DCA') {
+                    const fallbackDiv = meAllowedDivisions[0] || 'DPA';
+                    setActiveSpace(fallbackDiv);
+                  }
                   setUnvalidatedOnly(true);
                   setTab('rapports');
                 }}
@@ -667,17 +917,20 @@ export default function Home() {
             )}
           </div>
         </header>
-        {tab !== 'reporting' && tab !== 'admin' && tab !== 'manuel' && (
-          <PeriodRibbon
-            month={month}
-            year={year}
-            disabled={busy}
-            onChange={(nextMonth, nextYear) => {
-              setMonth(nextMonth);
-              setYear(nextYear);
-            }}
-          />
-        )}
+        {tab !== 'reporting' &&
+          tab !== 'dca' &&
+          tab !== 'admin' &&
+          tab !== 'manuel' && (
+            <PeriodRibbon
+              month={month}
+              year={year}
+              disabled={busy}
+              onChange={(nextMonth, nextYear) => {
+                setMonth(nextMonth);
+                setYear(nextYear);
+              }}
+            />
+          )}
         {message && (
           <div
             role="status"
@@ -842,6 +1095,7 @@ export default function Home() {
               ))}
             </div>
             <RegionalMap
+              division={activeDivision}
               regions={org.regions}
               services={org.services.filter(
                 (item: Any) => !serviceKind || item.kind === serviceKind,
@@ -918,8 +1172,21 @@ export default function Home() {
             </div>
           </>
         )}
-        {!periodReady && tab !== 'admin' && tab !== 'reporting' && (
-          <p role="status">Chargement de la période…</p>
+        {!periodReady &&
+          tab !== 'admin' &&
+          tab !== 'reporting' &&
+          tab !== 'dca' &&
+          tab !== 'manuel' && (
+            <p role="status">Chargement de la période…</p>
+          )}
+        {tab === 'dca' && canAccessDca && (
+          <DcaDashboard
+            regions={org.regions}
+            services={org.services}
+            initialYear={year}
+            initialMonth={month}
+            onOpenDivisionSpace={handleOpenDivisionFromDca}
+          />
         )}
         {tab === 'saisie' && periodReady && (
           <div className="panel space-y-4">
@@ -1060,13 +1327,13 @@ export default function Home() {
               const progressPct = Math.round(
                 (completedCount / permittedSections.length) * 100,
               );
-              const unlockedRubrics = permittedSections.filter(
-                (id) =>
-                  !editable ||
-                  completedSteps.includes(id) ||
-                  id === nextSection ||
-                  !nextSection,
-              );
+              const isRubricUnlocked = (id: string) =>
+                !editable ||
+                completedSteps.includes(id) ||
+                id === nextSection ||
+                !nextSection ||
+                (isDppa && id === 'DPPA.IX');
+              const unlockedRubrics = permittedSections.filter(isRubricUnlocked);
               const currentUnlockedIdx = unlockedRubrics.findIndex(
                 (id) => id === rubric,
               );
@@ -1080,15 +1347,22 @@ export default function Home() {
                   ? unlockedRubrics[currentUnlockedIdx + 1]
                   : null;
               const activeRubricTitle =
-                canevas.rubrics.find((x: any) => x[0] === rubric)?.[3] || '';
+                activeCanevas.rubrics.find((x: any) => x[0] === rubric)?.[3] || '';
               const activeSection = sectionGroup(rubric);
-              const activeParent = rubricParentTitles(rubric);
+              const activeParent = isDppa
+                ? {
+                    ...dppaRubricParentTitles(rubric),
+                    sectionCode: rubric,
+                    subsectionCode: undefined,
+                    subsectionTitle: undefined,
+                  }
+                : rubricParentTitles(rubric);
               const activeSectionRubrics = permittedSections.filter(
                 (id) => sectionGroup(id) === activeSection,
               );
-              const hasSubsections = activeSectionRubrics.some(
-                (id) => id.split('.').length >= 3,
-              );
+              const hasSubsections =
+                !isDppa &&
+                activeSectionRubrics.some((id) => id.split('.').length >= 3);
               const rubricSubgroups: {
                 key: string;
                 shortLabel: string;
@@ -1213,9 +1487,18 @@ export default function Home() {
                             items.some(
                               (id) =>
                                 completedSteps.includes(id) ||
-                                id === nextSection,
+                                id === nextSection ||
+                                (isDppa && id === 'DPPA.IX'),
                             ));
                         const isActive = activeSection === sec;
+                        const sectionShortName = isDppa
+                          ? DPPA_RUBRIC_SHORT_LABELS[
+                              items[0] as keyof typeof DPPA_RUBRIC_SHORT_LABELS
+                            ] || items[0]
+                          : SECTION_SHORT_LABELS[sec] || `Section ${sec}`;
+                        const sectionFullTitle = isDppa
+                          ? DPPA_SECTION_TITLES[sec] || items[0]
+                          : SECTION_TITLES[sec] || `Section ${sec}`;
 
                         return (
                           <button
@@ -1224,7 +1507,7 @@ export default function Home() {
                             aria-selected={isActive}
                             key={sec}
                             disabled={!unlocked}
-                            title={SECTION_TITLES[sec] || `Section ${sec}`}
+                            title={sectionFullTitle}
                             onClick={() =>
                               setRubric(
                                 items.find(
@@ -1243,7 +1526,7 @@ export default function Home() {
                           >
                             <span className="vetra-section-roman">{sec}</span>
                             <span className="vetra-section-name">
-                              {SECTION_SHORT_LABELS[sec] || `Section ${sec}`}
+                              {sectionShortName}
                             </span>
                             <span className="vetra-section-state">
                               {!unlocked ? (
@@ -1375,13 +1658,9 @@ export default function Home() {
                               >
                                 {visibleStepRubrics.map((id) => {
                                   const isDone = completedSteps.includes(id);
-                                  const unlocked =
-                                    !editable ||
-                                    isDone ||
-                                    id === nextSection ||
-                                    !nextSection;
+                                  const unlocked = isRubricUnlocked(id);
                                   const label =
-                                    canevas.rubrics.find(
+                                    activeCanevas.rubrics.find(
                                       (x: any) => x[0] === id,
                                     )?.[3] || '';
                                   const suffix = isDone
@@ -1423,9 +1702,9 @@ export default function Home() {
                             title?: string;
                             items: typeof secItems;
                           }[] = [];
-                          const secHasSub = secItems.some(
-                            (id) => id.split('.').length >= 3,
-                          );
+                          const secHasSub =
+                            !isDppa &&
+                            secItems.some((id) => id.split('.').length >= 3);
                           for (const id of secItems) {
                             const parts = id.split('.');
                             const key = secHasSub
@@ -1447,7 +1726,9 @@ export default function Home() {
                           return (
                             <div key={sec} className="vetra-outline-section">
                               <div className="vetra-outline-section-title">
-                                {SECTION_TITLES[sec] || `Section ${sec}`}
+                                {isDppa
+                                  ? DPPA_SECTION_TITLES[sec] || `Section ${sec}`
+                                  : SECTION_TITLES[sec] || `Section ${sec}`}
                               </div>
                               <div className="space-y-1.5">
                                 {subGroups.map((sg) => (
@@ -1463,14 +1744,10 @@ export default function Home() {
                                       {sg.items.map((id) => {
                                         const isDone =
                                           completedSteps.includes(id);
-                                        const unlocked =
-                                          !editable ||
-                                          isDone ||
-                                          id === nextSection ||
-                                          !nextSection;
+                                        const unlocked = isRubricUnlocked(id);
                                         const isCurrent = rubric === id;
                                         const label =
-                                          canevas.rubrics.find(
+                                          activeCanevas.rubrics.find(
                                             (x: any) => x[0] === id,
                                           )?.[3] || '';
                                         return (
@@ -1604,12 +1881,21 @@ export default function Home() {
                       </div>
 
                       <fieldset disabled={busy} className="min-w-0">
-                        <CanevasTable
-                          rubric={rubric}
-                          values={values}
-                          setValues={setValues}
-                          editable={editable}
-                        />
+                        {isDppa ? (
+                          <DppaCanevasTable
+                            rubric={rubric}
+                            values={values}
+                            setValues={setValues}
+                            editable={editable && rubric !== 'DPPA.IX'}
+                          />
+                        ) : (
+                          <CanevasTable
+                            rubric={rubric}
+                            values={values}
+                            setValues={setValues}
+                            editable={editable}
+                          />
+                        )}
                       </fieldset>
                     </>
                   )}
@@ -1631,7 +1917,7 @@ export default function Home() {
                         <Save size={16} aria-hidden="true" />
                         <span>Enregistrer le brouillon</span>
                       </button>
-                      {nextSection && (
+                      {nextSection && !(isDppa && rubric === 'DPPA.IX') && (
                         <button
                           type="button"
                           disabled={busy || !rubric || rubric !== nextSection}
@@ -1644,6 +1930,16 @@ export default function Home() {
                               ? 'Enregistrer la dernière rubrique'
                               : 'Enregistrer et continuer'}
                           </span>
+                          <ArrowRight size={16} aria-hidden="true" />
+                        </button>
+                      )}
+                      {nextSection && isDppa && rubric === 'DPPA.IX' && (
+                        <button
+                          type="button"
+                          className="vetra-dock-btn is-primary"
+                          onClick={() => setRubric(nextSection)}
+                        >
+                          <span>Poursuivre vers {nextSection}</span>
                           <ArrowRight size={16} aria-hidden="true" />
                         </button>
                       )}
@@ -1872,6 +2168,7 @@ export default function Home() {
             {canConsolidate && (
               <ConsolidatedExportBar
                 role={me.user.role}
+                division={activeDivision}
                 year={year}
                 month={month}
                 monthLabel={months[month - 1] || ''}
@@ -1899,7 +2196,17 @@ export default function Home() {
                 </thead>
                 <tbody>
                   {validationReports.map(({ service: s, report: r }: { service: Any; report: Any }) => {
-                    const pct = reportCompletionPercent(r, s.rights || [], s.kind);
+                    const pct = isDppa
+                      ? dppaReportCompletionPercent(
+                          r,
+                          serviceRightsForDivision(s, 'DPPA'),
+                          s.kind,
+                        )
+                      : reportCompletionPercent(
+                          r,
+                          serviceRightsForDivision(s, 'DPA'),
+                          s.kind,
+                        );
                     const pctTone =
                       pct === 100
                         ? 'is-full'
@@ -2002,8 +2309,14 @@ export default function Home() {
                             title={`Rapport ${r.month}/${r.year} · ${s.name}`}
                             disabled={!canExportRow}
                           />
-                          {me.user.role === 'CHEF_DIVISION' &&
-                            r.status === 'SOUMIS' && (
+                          {r &&
+                            canDecideDivisionWorkflow({
+                              user: me.user,
+                              division: activeDivision,
+                              action: 'valider',
+                              serviceDivisionId: s.divisionId,
+                              reportStatus: r.status,
+                            }) && (
                               <button
                                 type="button"
                                 title="Valider définitivement le rapport"
@@ -2016,22 +2329,26 @@ export default function Home() {
                                 <BadgeCheck size={19} aria-hidden="true" />
                               </button>
                             )}
-                          {((me.user.role === 'CHEF_DIVISION' &&
-                            r.status === 'SOUMIS') ||
-                            (me.user.role === 'DIRECTION_CENTRALE' &&
-                              ['SOUMIS', 'VALIDE'].includes(r.status))) && (
-                            <button
-                              type="button"
-                              title="Révoquer le rapport"
-                              aria-label="Révoquer le rapport"
-                              className="vetra-action-icon vetra-action-revoke"
-                              onClick={() =>
-                                requestWorkflowAction(r.id, 'revoquer')
-                              }
-                            >
-                              <RotateCcw size={19} aria-hidden="true" />
-                            </button>
-                          )}
+                          {r &&
+                            canDecideDivisionWorkflow({
+                              user: me.user,
+                              division: activeDivision,
+                              action: 'revoquer',
+                              serviceDivisionId: s.divisionId,
+                              reportStatus: r.status,
+                            }) && (
+                              <button
+                                type="button"
+                                title="Révoquer le rapport"
+                                aria-label="Révoquer le rapport"
+                                className="vetra-action-icon vetra-action-revoke"
+                                onClick={() =>
+                                  requestWorkflowAction(r.id, 'revoquer')
+                                }
+                              >
+                                <RotateCcw size={19} aria-hidden="true" />
+                              </button>
+                            )}
                         </div> : <span className="text-sm text-slate-500">En attente de saisie</span>}
                       </td>
                     </tr>
@@ -2042,21 +2359,30 @@ export default function Home() {
             </div>
           </div>
         )}
-        {tab === 'reporting' && (
-          <Reporting
-            initialYear={year}
-            initialMonth={month}
-            services={org.services
-              .map((item: Any) => ({
-                id: item.id,
-                name: item.name,
-                region: org.regions.find(
-                  (region: Any) => region.id === item.division.regionId,
-                ),
-              }))
-              .filter((item: Any) => item.region)}
-          />
-        )}
+        {tab === 'reporting' && (() => {
+          const reportingServices = org.services
+            .map((item: Any) => ({
+              id: item.id,
+              name: item.name,
+              region: org.regions.find(
+                (region: Any) => region.id === item.division.regionId,
+              ),
+            }))
+            .filter((item: Any) => item.region);
+          return isDppa ? (
+            <DppaReporting
+              initialYear={year}
+              initialMonth={month}
+              services={reportingServices}
+            />
+          ) : (
+            <Reporting
+              initialYear={year}
+              initialMonth={month}
+              services={reportingServices}
+            />
+          );
+        })()}
         {tab === 'manuel' && <UserManual userRole={me.user.role} />}
         {tab === 'admin' && me.user.role === 'ADMIN_NATIONAL' && (
           <div className="space-y-4">
@@ -2412,11 +2738,52 @@ export default function Home() {
                     if (busy) return;
                     const form = e.currentTarget;
                     const d = Object.fromEntries(new FormData(form));
+                    const targetRole = editingUser ? editingUser.role : adminRole;
+                    const finalAllowed: CentralDivisionCode[] =
+                      targetRole === 'DIRECTION_CENTRALE'
+                        ? ['DPA']
+                        : targetRole === 'DIRECTION_DPPA'
+                          ? ['DPPA']
+                          : userAllowedDivisions.length > 0
+                            ? userAllowedDivisions
+                            : ['DPA', 'DPPA'];
+                    const payload: Any = editingUser
+                      ? {
+                          action: 'userEdit',
+                          id: editingUser.id,
+                          name: d.name,
+                          firstName: d.firstName,
+                          email: d.email,
+                          phone: d.phone,
+                          allowedDivisions: finalAllowed,
+                          ...(targetRole === 'DIRECTION_DCA'
+                            ? {
+                                dcaCanValidate: userDcaCanValidate,
+                                dcaCanRevoke: userDcaCanRevoke,
+                              }
+                            : {}),
+                        }
+                      : {
+                          action: 'user',
+                          name: d.name,
+                          firstName: d.firstName,
+                          email: d.email,
+                          phone: d.phone,
+                          password: d.password,
+                          role: d.role,
+                          regionId: d.regionId,
+                          divisionId: d.divisionId,
+                          serviceId: d.serviceId,
+                          allowedDivisions: finalAllowed,
+                          dcaCanValidate:
+                            targetRole === 'DIRECTION_DCA' &&
+                            userDcaCanValidate,
+                          dcaCanRevoke:
+                            targetRole === 'DIRECTION_DCA' && userDcaCanRevoke,
+                        };
                     setBusy(true);
                     try {
-                      await api('admin', editingUser
-                        ? { action: 'userEdit', id: editingUser.id, ...d }
-                        : { action: 'user', ...d });
+                      await api('admin', payload);
                       form.reset();
                       setEditingUserId('');
                       setAdminServiceId('');
@@ -2495,6 +2862,8 @@ export default function Home() {
                       'DIRECTEUR_DCSP',
                       'DIRECTEUR_REGIONAL',
                       'DIRECTION_CENTRALE',
+                      'DIRECTION_DPPA',
+                      'DIRECTION_DCA',
                     ].map((x) => (
                       <option key={x} value={x}>
                         {x === 'DIRECTEUR_DCSP'
@@ -2578,6 +2947,75 @@ export default function Home() {
                       })}
                   </select>
                   </>}
+                  {(() => {
+                    const effectiveRole = editingUser ? editingUser.role : adminRole;
+                    const divisionsLocked =
+                      effectiveRole === 'DIRECTION_CENTRALE' ||
+                      effectiveRole === 'DIRECTION_DPPA' ||
+                      effectiveRole === 'ADMIN_NATIONAL';
+                    return (
+                      <div className="md:col-span-3 flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs">
+                        <span className="font-bold text-navy">
+                          Divisions accessibles :
+                        </span>
+                        {(['DPA', 'DPPA'] as const).map((code) => {
+                          const checked = userAllowedDivisions.includes(code);
+                          return (
+                            <label
+                              key={code}
+                              className="inline-flex items-center gap-1.5 font-medium text-slate-700"
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={busy || divisionsLocked}
+                                checked={checked}
+                                onChange={(e) => {
+                                  setUserAllowedDivisions((prev) => {
+                                    const next = e.target.checked
+                                      ? [...new Set([...prev, code])]
+                                      : prev.filter((item) => item !== code);
+                                    return next.length > 0 ? next : prev;
+                                  });
+                                }}
+                              />
+                              <span>
+                                {code === 'DPA'
+                                  ? 'DPA (Produits Animaux)'
+                                  : 'DPPA (Pêche & Aquaculture)'}
+                              </span>
+                            </label>
+                          );
+                        })}
+                        {effectiveRole === 'DIRECTION_DCA' && (
+                          <>
+                            <span className="text-slate-300">|</span>
+                            <label className="inline-flex items-center gap-1.5 font-medium text-navy">
+                              <input
+                                type="checkbox"
+                                disabled={busy}
+                                checked={userDcaCanValidate}
+                                onChange={(e) =>
+                                  setUserDcaCanValidate(e.target.checked)
+                                }
+                              />
+                              <span>Validation DCA autorisée</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1.5 font-medium text-navy">
+                              <input
+                                type="checkbox"
+                                disabled={busy}
+                                checked={userDcaCanRevoke}
+                                onChange={(e) =>
+                                  setUserDcaCanRevoke(e.target.checked)
+                                }
+                              />
+                              <span>Révocation DCA autorisée</span>
+                            </label>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })()}
                   <button className="btn" disabled={busy}>
                     {editingUser ? 'Enregistrer les modifications' : 'Créer le compte'}
                   </button>
@@ -2621,7 +3059,25 @@ export default function Home() {
                             <br />
                             {user.email}
                           </td>
-                          <td>{ROLE_LABELS[user.role] ?? user.role}</td>
+                          <td>
+                            {ROLE_LABELS[user.role] ?? user.role}
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {resolveUserAllowedDivisions(
+                                user as DivisionAwareUser,
+                              ).map((code) => (
+                                <span
+                                  key={code}
+                                  className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                    code === 'DPPA'
+                                      ? 'bg-sky-100 text-sky-800'
+                                      : 'bg-emerald-100 text-emerald-800'
+                                  }`}
+                                >
+                                  {code}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
                           <td className="text-xs text-slate-600">
                             {user.role === 'DIRECTEUR_DCSP' ? (
                               <>
@@ -2643,6 +3099,20 @@ export default function Home() {
                               attachedRegion
                                 ? `Direction régionale · ${attachedRegion.name}`
                                 : '—'
+                            ) : user.role === 'DIRECTION_DCA' ? (
+                              <span>
+                                Périmètre national DCA
+                                {(user.dcaCanValidate || user.dcaCanRevoke) && (
+                                  <span className="block text-[11px] text-navy font-medium">
+                                    {[
+                                      user.dcaCanValidate ? 'Validation' : '',
+                                      user.dcaCanRevoke ? 'Révocation' : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </span>
+                                )}
+                              </span>
                             ) : (
                               'Périmètre national'
                             )}
@@ -2711,11 +3181,44 @@ export default function Home() {
             {adminSection === 'messagerie' && (
               <AdminMailDiagnostics api={api} />
             )}
-            {adminSection === 'droits' && (
+            {adminSection === 'droits' && (() => {
+              const adminRubrics =
+                adminRightsDivision === 'DPPA'
+                  ? dppaCanevas.rubrics
+                  : canevas.rubrics;
+              return (
               <div className="panel">
-                <h2 className="font-bold mb-3">
-                  Habilitations du service par rubrique
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                  <h2 className="font-bold">
+                    Habilitations du service par rubrique
+                  </h2>
+                  <div
+                    className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 gap-1"
+                    role="tablist"
+                    aria-label="Division des habilitations"
+                  >
+                    {(['DPA', 'DPPA'] as const).map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        role="tab"
+                        aria-selected={adminRightsDivision === code}
+                        onClick={() => setAdminRightsDivision(code)}
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                          adminRightsDivision === code
+                            ? code === 'DPPA'
+                              ? 'bg-sky-700 text-white'
+                              : 'bg-teal text-white'
+                            : 'text-slate-600 hover:bg-white'
+                        }`}
+                      >
+                        {code === 'DPA'
+                          ? 'DPA · Produits Animaux'
+                          : 'DPPA · Pêche & Aquaculture'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <select
                   aria-label="Service"
                   disabled={busy}
@@ -2739,10 +3242,20 @@ export default function Home() {
                       items: any[];
                     }[] = [];
                     let lastSec = '';
-                    for (const row of canevas.rubrics) {
+                    for (const row of adminRubrics) {
                       const id = String(row[0]);
-                      const parent = rubricParentTitles(id);
-                      const subKey = parent.subsectionCode || parent.sectionCode;
+                      const parent =
+                        adminRightsDivision === 'DPPA'
+                          ? {
+                              ...dppaRubricParentTitles(id),
+                              subsectionCode: undefined,
+                              subsectionTitle: undefined,
+                            }
+                          : rubricParentTitles(id);
+                      const subKey =
+                        adminRightsDivision === 'DPPA'
+                          ? id
+                          : parent.subsectionCode || parent.sectionCode;
                       let block = blocks.find((b) => b.key === subKey);
                       if (!block) {
                         block = {
@@ -2779,26 +3292,38 @@ export default function Home() {
                                 type="checkbox"
                                 className="vetra-rights-checkbox"
                                 disabled={!service || busy}
-                                checked={enabled(id)}
+                                checked={enabledForDivision(id, adminRightsDivision)}
                                 onChange={(e) => {
                                   setOrg((o: Any) => ({
                                     ...o,
-                                    services: o.services.map((s: Any) =>
-                                      s.id !== service
-                                        ? s
-                                        : {
-                                            ...s,
-                                            rights: canevas.rubrics.map(
-                                              ([rid]: any) => ({
-                                                rubricId: rid,
-                                                enabled:
-                                                  rid === id
-                                                    ? e.target.checked
-                                                    : enabled(rid),
-                                              }),
-                                            ),
-                                          },
-                                    ),
+                                    services: o.services.map((s: Any) => {
+                                      if (s.id !== service) return s;
+                                      const otherRights = (s.rights || []).filter(
+                                        (r: Any) =>
+                                          (r.divisionCode || 'DPA') !==
+                                          adminRightsDivision,
+                                      );
+                                      const updatedDivisionRights = adminRubrics.map(
+                                        ([rid]: any) => ({
+                                          divisionCode: adminRightsDivision,
+                                          rubricId: rid,
+                                          enabled:
+                                            rid === id
+                                              ? e.target.checked
+                                              : enabledForDivision(
+                                                  rid,
+                                                  adminRightsDivision,
+                                                ),
+                                        }),
+                                      );
+                                      return {
+                                        ...s,
+                                        rights: [
+                                          ...otherRights,
+                                          ...updatedDivisionRights,
+                                        ],
+                                      };
+                                    }),
                                   }));
                                 }}
                               />
@@ -2813,28 +3338,34 @@ export default function Home() {
                   })()}
                 </div>
                 <button
-                  disabled={!service}
+                  disabled={!service || busy}
                   className="btn mt-3"
                   onClick={async () => {
                     try {
                       await api('admin', {
                         action: 'rights',
+                        divisionCode: adminRightsDivision,
                         serviceId: service,
-                        enabled: canevas.rubrics
-                          .filter(([id]: any) => enabled(id))
+                        enabled: adminRubrics
+                          .filter(([id]: any) =>
+                            enabledForDivision(id, adminRightsDivision),
+                          )
                           .map(([id]: any) => id),
                       });
                       await reload();
-                      tell('Habilitations enregistrées');
+                      tell(
+                        `Habilitations ${adminRightsDivision} enregistrées`,
+                      );
                     } catch (e: any) {
                       tell(e.message);
                     }
                   }}
                 >
-                  Enregistrer les habilitations
+                  Enregistrer les habilitations {adminRightsDivision}
                 </button>
               </div>
-            )}
+              );
+            })()}
           </div>
         )}
       </main>

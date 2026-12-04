@@ -22,6 +22,7 @@ export type PendingWorkflowAction = {
   serviceName: string;
   periodLabel: string;
   rubricCount?: number;
+  divisionCode?: 'DPA' | 'DPPA';
 };
 
 export type ValidationSuccessState = {
@@ -29,6 +30,7 @@ export type ValidationSuccessState = {
   reportId: string;
   serviceName: string;
   periodLabel: string;
+  divisionCode?: 'DPA' | 'DPPA';
 };
 
 type Props = {
@@ -148,7 +150,7 @@ export default function ReportValidationModal({
 
           <p className="vetra-val-desc">
             {isFinalApproval
-              ? 'Le rapport mensuel a été officiellement validé et intégré au tableau de bord ainsi qu’aux indicateurs DPA.'
+              ? `Le rapport mensuel a été officiellement validé et intégré au tableau de bord ainsi qu’aux indicateurs ${success.divisionCode ?? 'DPA'}.`
               : 'Votre rapport mensuel complet a été validé, verrouillé et transmis pour visa final.'}
           </p>
 
@@ -282,7 +284,7 @@ export default function ReportValidationModal({
           {isRevoke
             ? 'Le rapport sera déverrouillé et renvoyé au service vétérinaire pour correction.'
             : isValidate
-              ? 'Cette validation définitive officialise les données dans le tableau de bord et les indicateurs DPA.'
+              ? `Cette validation définitive officialise les données dans le tableau de bord et les indicateurs ${pending.divisionCode ?? 'DPA'}.`
               : 'Toutes les rubriques sont complétées. Une fois validé, le rapport sera verrouillé en lecture seule et transmis pour visa final.'}
         </p>
 

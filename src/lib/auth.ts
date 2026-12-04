@@ -11,6 +11,7 @@ import {
   previewSessionVersion,
   previewSetActiveUser,
 } from './preview-store';
+import { isNationalScopeRole } from './divisions';
 
 const globalForPreviewSecret = globalThis as unknown as {
   __vetraPreviewSessionSecret?: string;
@@ -108,7 +109,7 @@ export async function currentUser(): Promise<User | null> {
 
 export async function allowedServices(user: User) {
   if (isPreviewMode()) return previewAllowedServices(user);
-  if (user.role === 'ADMIN_NATIONAL' || user.role === 'DIRECTION_CENTRALE')
+  if (isNationalScopeRole(user.role))
     return (await db.service.findMany({ select: { id: true } })).map(
       (x) => x.id,
     );

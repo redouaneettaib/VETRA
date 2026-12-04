@@ -93,6 +93,7 @@ export type Validated = {
   year: number;
   month: number;
   data: unknown;
+  divisionCode?: string;
 };
 type WorkflowReport = Omit<Validated, 'data'> & { status: string };
 const transmittedStatuses = new Set(['SOUMIS', 'REVOQUE', 'CORRIGE', 'VALIDE']);
@@ -457,6 +458,12 @@ export function analyze(
     status: 'VALIDE',
   })),
 ) {
+  const dpaReports = reports.filter(
+    (report) => !report.divisionCode || report.divisionCode === 'DPA',
+  );
+  const dpaWorkflow = workflow.filter(
+    (report) => !report.divisionCode || report.divisionCode === 'DPA',
+  );
   const serviceMap = new Map(services.map((service) => [service.id, service]));
   const globalScopeLabel = resolveGlobalScopeLabel(services);
   const catalog =
@@ -509,7 +516,7 @@ export function analyze(
         (filters.group === 'region' ? service.region.id : service.id) ===
           group.id,
     );
-    const scoped = reports.filter((report) => {
+    const scoped = dpaReports.filter((report) => {
       const service = serviceMap.get(report.serviceId);
       return (
         service &&
@@ -550,11 +557,11 @@ export function analyze(
       ),
   );
   const activeServiceIds = new Set(activeServices.map((s) => s.id));
-  const scopedReportsAll = reports.filter((report) =>
+  const scopedReportsAll = dpaReports.filter((report) =>
     activeServiceIds.has(report.serviceId),
   );
 
-  const scopedWorkflow = workflow.filter((report) =>
+  const scopedWorkflow = dpaWorkflow.filter((report) =>
     activeServiceIds.has(report.serviceId),
   );
   const workflowNow = periodReports(

@@ -14,6 +14,13 @@ enum Role {
   DIRECTEUR_DCSP
   DIRECTEUR_REGIONAL
   DIRECTION_CENTRALE
+  DIRECTION_DPPA
+  DIRECTION_DCA
+}
+
+enum CentralDivision {
+  DPA
+  DPPA
 }
 
 enum Kind {
@@ -59,49 +66,55 @@ model Service {
 }
 
 model User {
-  id           String    @id @default(cuid())
-  name         String
-  firstName    String
-  email        String    @unique
-  phone        String?
-  role         Role
-  passwordHash String
-  verified     Boolean   @default(false)
-  regionId     String?
-  region       Region?   @relation(fields: [regionId], references: [id])
-  divisionId   String?
-  division     Division? @relation(fields: [divisionId], references: [id])
-  serviceId    String?
-  service      Service?  @relation(fields: [serviceId], references: [id])
-  active       Boolean   @default(true)
-  otps         Otp[]
-  events       Event[]
-  createdAt    DateTime  @default(now())
+  id               String    @id @default(cuid())
+  name             String
+  firstName        String
+  email            String    @unique
+  phone            String?
+  role             Role
+  passwordHash     String
+  verified         Boolean   @default(false)
+  regionId         String?
+  region           Region?   @relation(fields: [regionId], references: [id])
+  divisionId       String?
+  division         Division? @relation(fields: [divisionId], references: [id])
+  serviceId        String?
+  service          Service?  @relation(fields: [serviceId], references: [id])
+  allowedDivisions Json?
+  dcaCanValidate   Boolean   @default(false)
+  dcaCanRevoke     Boolean   @default(false)
+  active           Boolean   @default(true)
+  otps             Otp[]
+  events           Event[]
+  createdAt        DateTime  @default(now())
 }
 
 model RubricRight {
-  serviceId String
-  rubricId  String
-  enabled   Boolean @default(true)
-  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  serviceId    String
+  divisionCode CentralDivision @default(DPA)
+  rubricId     String
+  enabled      Boolean         @default(true)
+  service      Service         @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
-  @@id([serviceId, rubricId])
+  @@id([serviceId, divisionCode, rubricId])
 }
 
 model Report {
-  id        String   @id @default(cuid())
-  serviceId String
-  service   Service  @relation(fields: [serviceId], references: [id])
-  year      Int
-  month     Int
-  status    Status   @default(BROUILLON)
-  data      Json     @default("{}")
-  reason    String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  events    Event[]
+  id           String          @id @default(cuid())
+  serviceId    String
+  divisionCode CentralDivision @default(DPA)
+  service      Service         @relation(fields: [serviceId], references: [id])
+  year         Int
+  month        Int
+  status       Status          @default(BROUILLON)
+  data         Json            @default("{}")
+  reason       String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  events       Event[]
 
-  @@unique([serviceId, year, month])
+  @@unique([serviceId, divisionCode, year, month])
+  @@index([divisionCode, year, month])
 }
 
 model Event {

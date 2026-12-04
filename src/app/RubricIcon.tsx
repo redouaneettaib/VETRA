@@ -1,4 +1,5 @@
 import {
+  Anchor,
   Beef,
   Bird,
   Rabbit,
@@ -10,8 +11,11 @@ import {
   Utensils,
   ShieldAlert,
   Factory,
+  Fish,
   FolderOpen,
+  Globe,
   PackageOpen,
+  RotateCcw,
   Truck,
   Import,
   Upload,
@@ -22,7 +26,7 @@ import {
 } from 'lucide-react';
 import type { RubricId } from '@/lib/canevas';
 
-const icons = {
+const icons: Record<string, typeof ClipboardCheck> = {
   'I.A.1': Beef,
   'I.A.2': Stamp,
   'I.A.3': Bird,
@@ -43,6 +47,17 @@ const icons = {
   V: Upload,
   'VI.A': ListChecks,
   'VI.B': FlaskConical,
+  'DPPA.I': Anchor,
+  'DPPA.II': Utensils,
+  'DPPA.III': RotateCcw,
+  'DPPA.IV.A': Factory,
+  'DPPA.IV.B': Fish,
+  'DPPA.V': Import,
+  'DPPA.VI': Globe,
+  'DPPA.VII': ClipboardCheck,
+  'DPPA.VIII': FlaskConical,
+  'DPPA.IX': Award,
+  'DPPA.X': FileWarning,
 };
 
 export default function RubricIcon({
@@ -54,18 +69,19 @@ export default function RubricIcon({
   size?: number;
   colored?: boolean;
 }) {
-  const Icon = icons[id as RubricId] ?? ClipboardCheck;
+  const Icon = icons[id as RubricId] ?? icons[id] ?? ClipboardCheck;
   const icon = <Icon size={size} aria-hidden="true" className="shrink-0" />;
   if (!colored) return icon;
-  const tone = id.startsWith('VI.')
-    ? 'violet'
-    : id === 'I.D' || id === 'II.C'
-      ? 'rose'
-      : id.startsWith('I.A')
-        ? 'green'
-        : id.startsWith('I.B')
-          ? 'amber'
-          : 'blue';
+  const tone =
+    id.startsWith('VI.') || id === 'DPPA.VIII'
+      ? 'violet'
+      : id === 'I.D' || id === 'II.C' || id === 'DPPA.III' || id === 'DPPA.X'
+        ? 'rose'
+        : id.startsWith('I.A') || id === 'DPPA.IV.B' || id === 'DPPA.IX'
+          ? 'green'
+          : id.startsWith('I.B') || id === 'DPPA.V' || id === 'DPPA.VI'
+            ? 'amber'
+            : 'blue';
   return (
     <span aria-hidden="true" className={`vetra-rubric-icon vetra-kpi-${tone}`}>
       {icon}

@@ -38,6 +38,47 @@ import {
   mailStatus,
 } from './mail';
 import {
+  canAccessDivision,
+  canDecideDivisionWorkflow,
+  canEditDivisionReport,
+  canViewDcaWorkspace,
+  DCA_SPACE_META,
+  defaultWorkspaceForUser,
+  DIVISIONS,
+  isNationalScopeRole,
+  parseDivisionCode,
+  resolveUserAllowedDivisions,
+  normalizeAllowedDivisionsInput,
+} from './divisions';
+import {
+  DPPA_RUBRICS,
+  DPPA_RUBRIC_DEFS,
+  DPPA_RUBRIC_IDS,
+  DPPA_SECTION_TITLES,
+} from './dppa-canevas';
+import {
+  defaultDppaRubricsForKind,
+  effectiveDppaRubrics,
+} from './dppa-forms';
+import { buildDppaSynthesis } from './dppa-indicators';
+import {
+  dppaEditableRubrics,
+  normalizeDppaCompletedList,
+  sanitizeAndValidateDppaPayload,
+} from './dppa-validation';
+import {
+  analyzeDppa,
+  parseDppaFilters,
+} from './dppa-analytics';
+import {
+  aggregateDppaReportsData,
+  exportDppaAnalysis,
+  exportDppaConsolidatedReport,
+  exportDppaReport,
+} from './dppa-exports';
+import { analyzeDcaOverview, type DcaDivisionFilter } from './dca-analytics';
+import { exportDcaOverview } from './dca-exports';
+import {
   getPreviewStore,
   PREVIEW_PASSWORD,
   previewAccounts,
@@ -254,6 +295,7 @@ export async function handlePreviewRoute(
   }
 
   if (path === 'me') {
+    const allowedDivisions = resolveUserAllowedDivisions(u);
     return Response.json({
       user: {
         id: u.id,
@@ -263,13 +305,47 @@ export async function handlePreviewRoute(
         serviceId: u.serviceId,
         divisionId: u.divisionId,
         regionId: u.regionId,
+        allowedDivisions,
+        dcaCanValidate: Boolean(u.dcaCanValidate),
+        dcaCanRevoke: Boolean(u.dcaCanRevoke),
       },
+      allowedDivisions,
+      canAccessDca: canViewDcaWorkspace(u),
+      defaultSpace: defaultWorkspaceForUser(u),
       scope,
     });
   }
 
+  if (path === 'divisions') {
+    const allowedDivisions = resolveUserAllowedDivisions(u);
+    return Response.json({
+      allowedDivisions,
+      canAccessDca: canViewDcaWorkspace(u),
+      defaultSpace: defaultWorkspaceForUser(u),
+      divisions: allowedDivisions.map((code) => DIVISIONS[code]),
+      dca: canViewDcaWorkspace(u) ? DCA_SPACE_META : null,
+    });
+  }
+
   if (path === 'canevas') {
-    return Response.json({ rubrics: RUBRICS, rows: CANEVAS });
+    let division: 'DPA' | 'DPPA' = 'DPA';
+    try {
+      division = parseDivisionCode(req.nextUrl.searchParams.get('division'), 'DPA');
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'Division invalide');
+    }
+    if (!canAccessDivision(u, division)) {
+      return fail('Accès non autorisé à cette division', 403);
+    }
+    if (division === 'DPPA') {
+      return Response.json({
+        division: 'DPPA',
+        rubrics: DPPA_RUBRICS,
+        defs: DPPA_RUBRIC_DEFS,
+        sections: DPPA_SECTION_TITLES,
+      });
+    }
+    return Response.json({ division: 'DPA', rubrics: RUBRICS, rows: CANEVAS });
   }
 
   if (path === 'org') {
@@ -300,6 +376,9 @@ export async function handlePreviewRoute(
             serviceId: usr.serviceId,
             divisionId: usr.divisionId,
             regionId: usr.regionId,
+            allowedDivisions: resolveUserAllowedDivisions(usr),
+            dcaCanValidate: Boolean(usr.dcaCanValidate),
+            dcaCanRevoke: Boolean(usr.dcaCanRevoke),
             active: usr.active,
           }))
         : [],
@@ -356,24 +435,44 @@ export async function handlePreviewRoute(
     if (body.action === 'rights') {
       const srv = store.services.find((s) => s.id === String(body.serviceId));
       if (!srv) return fail('Service introuvable', 404);
+      let divCode: 'DPA' | 'DPPA' = 'DPA';
+      try {
+        divCode = parseDivisionCode(body.divisionCode, 'DPA');
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : 'Division invalide');
+      }
       if (Array.isArray(body.enabled)) {
-        if (
-          body.enabled.some((id: unknown) => !RUBRICS.some((r) => r[0] === id))
-        ) {
+        const validIds =
+          divCode === 'DPPA'
+            ? (DPPA_RUBRIC_IDS as readonly string[])
+            : RUBRICS.map((r) => r[0]);
+        if (body.enabled.some((id: unknown) => !validIds.includes(String(id)))) {
           return fail('Liste invalide');
         }
         const enabledSet = new Set(body.enabled.map(String));
-        srv.rights = RUBRICS.map(([rubricId]) => ({
+        const otherRights = srv.rights.filter(
+          (r) => r.divisionCode !== divCode,
+        );
+        const updatedRights = validIds.map((rubricId) => ({
           serviceId: srv.id,
+          divisionCode: divCode,
           rubricId,
           enabled: enabledSet.has(rubricId),
         }));
+        srv.rights = [...otherRights, ...updatedRights];
       } else if (Array.isArray(body.rights)) {
-        srv.rights = body.rights.map((r: any) => ({
-          serviceId: srv.id,
-          rubricId: String(r.rubricId),
-          enabled: Boolean(r.enabled),
-        }));
+        const otherRights = srv.rights.filter(
+          (r) => r.divisionCode !== divCode,
+        );
+        srv.rights = [
+          ...otherRights,
+          ...body.rights.map((r: any) => ({
+            serviceId: srv.id,
+            divisionCode: divCode,
+            rubricId: String(r.rubricId),
+            enabled: Boolean(r.enabled),
+          })),
+        ];
       } else {
         return fail('Liste invalide');
       }
@@ -387,17 +486,27 @@ export async function handlePreviewRoute(
         return fail('Nom, type et division valides obligatoires');
       }
       const id = previewNextId('srv');
-      const defaultEnabled = new Set(defaultRubricsForKind(kind));
+      const defaultDpa = new Set(defaultRubricsForKind(kind));
+      const defaultDppa = new Set<string>(defaultDppaRubricsForKind(kind));
       store.services.push({
         id,
         name,
         kind,
         divisionId,
-        rights: RUBRICS.map(([rubricId]) => ({
-          serviceId: id,
-          rubricId,
-          enabled: defaultEnabled.has(rubricId),
-        })),
+        rights: [
+          ...RUBRICS.map(([rubricId]) => ({
+            serviceId: id,
+            divisionCode: 'DPA' as const,
+            rubricId,
+            enabled: defaultDpa.has(rubricId),
+          })),
+          ...DPPA_RUBRIC_IDS.map((rubricId) => ({
+            serviceId: id,
+            divisionCode: 'DPPA' as const,
+            rubricId,
+            enabled: defaultDppa.has(rubricId),
+          })),
+        ],
       });
       return Response.json({ ok: true, id });
     }
@@ -650,6 +759,17 @@ export async function handlePreviewRoute(
       target.name = name;
       target.firstName = firstName;
       target.phone = String(body.phone ?? '').trim() || null;
+      if (body.allowedDivisions !== undefined) {
+        target.allowedDivisions = normalizeAllowedDivisionsInput(
+          body.allowedDivisions,
+        );
+      }
+      if (typeof body.dcaCanValidate === 'boolean') {
+        target.dcaCanValidate = body.dcaCanValidate;
+      }
+      if (typeof body.dcaCanRevoke === 'boolean') {
+        target.dcaCanRevoke = body.dcaCanRevoke;
+      }
       return Response.json({ ok: true, id: target.id });
     }
     if (body.action === 'user') {
@@ -673,6 +793,8 @@ export async function handlePreviewRoute(
         'DIRECTEUR_DCSP',
         'DIRECTEUR_REGIONAL',
         'DIRECTION_CENTRALE',
+        'DIRECTION_DPPA',
+        'DIRECTION_DCA',
       ];
       if (!validRoles.includes(role) || (password && password.length < 12)) {
         return fail('Compte incomplet');
@@ -704,6 +826,12 @@ export async function handlePreviewRoute(
       ) {
         return fail('Rattachement obligatoire pour ce profil');
       }
+      const allowedDivisions =
+        role === 'DIRECTION_CENTRALE'
+          ? ['DPA']
+          : role === 'DIRECTION_DPPA'
+            ? ['DPPA']
+            : normalizeAllowedDivisionsInput(body.allowedDivisions);
       const id = previewNextId('usr');
       store.users.push({
         id,
@@ -717,6 +845,10 @@ export async function handlePreviewRoute(
         regionId: div?.regionId ?? reg?.id ?? null,
         divisionId: div?.id ?? null,
         serviceId: srv?.id ?? null,
+        allowedDivisions,
+        dcaCanValidate:
+          role === 'DIRECTION_DCA' && Boolean(body.dcaCanValidate),
+        dcaCanRevoke: role === 'DIRECTION_DCA' && Boolean(body.dcaCanRevoke),
         active: true,
         createdAt: new Date(),
       });
@@ -726,11 +858,21 @@ export async function handlePreviewRoute(
   }
 
   if (path === 'reports' && method === 'GET') {
+    let division: 'DPA' | 'DPPA' = 'DPA';
+    try {
+      division = parseDivisionCode(req.nextUrl.searchParams.get('division'), 'DPA');
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'Division invalide');
+    }
+    if (!canAccessDivision(u, division)) {
+      return fail('Accès non autorisé à cette division', 403);
+    }
     const year = Number(req.nextUrl.searchParams.get('year'));
     const month = Number(req.nextUrl.searchParams.get('month'));
     const matching = store.reports
       .filter(
         (r) =>
+          r.divisionCode === division &&
           scope.includes(r.serviceId) &&
           (!year || r.year === year) &&
           (!month || r.month === month),
@@ -744,86 +886,116 @@ export async function handlePreviewRoute(
   }
 
   if (path === 'report' && method === 'POST') {
-    if (u.role !== 'CHEF_SERVICE' || !u.serviceId || u.serviceId !== body.serviceId) {
-      return fail('Chef de service requis', 403);
+    let divisionCode: 'DPA' | 'DPPA' = 'DPA';
+    try {
+      divisionCode = parseDivisionCode(body.divisionCode, 'DPA');
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'Division invalide');
+    }
+    if (!canEditDivisionReport(u, divisionCode, String(body.serviceId || ''))) {
+      return fail('Chef de service habilité requis', 403);
     }
     const year = Number(body.year);
     const month = Number(body.month);
     const data = obj(body.data);
     const srv = store.services.find((s) => s.id === u.serviceId);
     if (!srv) return fail('Service introuvable', 404);
-    const expected = effectiveRubrics(srv.rights, srv.kind);
     const existing = store.reports.find(
-      (r) => r.serviceId === u.serviceId && r.year === year && r.month === month,
+      (r) =>
+        r.serviceId === u.serviceId &&
+        r.divisionCode === divisionCode &&
+        r.year === year &&
+        r.month === month,
     );
     if (existing && !['BROUILLON', 'REVOQUE', 'CORRIGE'].includes(existing.status)) {
       return fail('Rapport verrouillé', 409);
     }
-    const previousCompleted = Array.isArray(existing?.data?.__completed)
-      ? (existing!.data.__completed as unknown[]).map(String)
-      : [];
-    const rawCompleted = data.__completed ?? [];
-    if (
-      !Array.isArray(rawCompleted) ||
-      !isValidCompletedProgression(
+
+    let next: Record<string, unknown>;
+    if (divisionCode === 'DPPA') {
+      const expected = effectiveDppaRubrics(
+        srv.rights.filter((r) => r.divisionCode === 'DPPA'),
+        srv.kind,
+      );
+      const checked = sanitizeAndValidateDppaPayload({
         expected,
-        previousCompleted,
-        rawCompleted.map(String),
-      )
-    ) {
-      return fail('Complétez les rubriques dans l’ordre du canevas');
-    }
-    const completed = expected.filter((id) =>
-      rawCompleted.map(String).includes(id),
-    );
-    const next: Record<string, unknown> = {
-      ...(existing?.data ?? {}),
-      __completed: completed,
-    };
-    for (const [cell, value] of Object.entries(data)) {
-      if (cell === '__completed' || cell === '__tables') continue;
-      if (existing && Object.hasOwn(existing.data, cell) && existing.data[cell] === value) {
-        continue;
-      }
-      const field = numericCells.get(cell);
-      if (!field || !expected.some((id) => id === field.rubric)) {
-        return fail('Cellule non habilitée : ' + cell, 403);
-      }
-      const num = readNumber(value);
+        previous: obj(existing?.data),
+        data,
+      });
+      if (!checked.ok) return fail(checked.error, checked.status);
+      next = checked.next;
+    } else {
+      const expected = effectiveRubrics(
+        srv.rights.filter((r) => r.divisionCode !== 'DPPA'),
+        srv.kind,
+      );
+      const previousCompleted = Array.isArray(existing?.data?.__completed)
+        ? (existing!.data.__completed as unknown[]).map(String)
+        : [];
+      const rawCompleted = data.__completed ?? [];
       if (
-        value !== '' &&
-        (num === undefined ||
-          !Number.isSafeInteger(num) ||
-          (field.percent && num > 100))
+        !Array.isArray(rawCompleted) ||
+        !isValidCompletedProgression(
+          expected,
+          previousCompleted,
+          rawCompleted.map(String),
+        )
       ) {
-        return fail(
-          'Veuillez saisir un chiffre rond (sans décimale) pour « ' +
-            field.label +
-            ' »',
-        );
+        return fail('Complétez les rubriques dans l’ordre du canevas');
       }
-      if (value === '') delete next[cell];
-      else next[cell] = num;
-    }
-    if (Array.isArray(data.__tables)) {
-      for (const row of data.__tables) {
-        const fields = dynamicFields[row?.rubric];
-        if (!Array.isArray(fields) || !Array.isArray(row?.values)) continue;
-        for (let idx = 0; idx < fields.length; idx++) {
-          const val = row.values[idx];
-          if (fields[idx].kind === 'number' && val !== '' && val !== undefined) {
-            const num = readNumber(val);
-            if (num === undefined || !Number.isSafeInteger(num)) {
-              return fail(
-                'Veuillez saisir des chiffres ronds (sans décimale) dans les lignes de ' +
-                  row.rubric,
-              );
+      const completed = expected.filter((id) =>
+        rawCompleted.map(String).includes(id),
+      );
+      next = {
+        ...(existing?.data ?? {}),
+        __completed: completed,
+      };
+      for (const [cell, value] of Object.entries(data)) {
+        if (cell === '__completed' || cell === '__tables') continue;
+        if (existing && Object.hasOwn(existing.data, cell) && existing.data[cell] === value) {
+          continue;
+        }
+        const field = numericCells.get(cell);
+        if (!field || !expected.some((id) => id === field.rubric)) {
+          return fail('Cellule non habilitée : ' + cell, 403);
+        }
+        const num = readNumber(value);
+        if (
+          value !== '' &&
+          (num === undefined ||
+            !Number.isSafeInteger(num) ||
+            (field.percent && num > 100))
+        ) {
+          return fail(
+            'Veuillez saisir un chiffre rond (sans décimale) pour « ' +
+              field.label +
+              ' »',
+          );
+        }
+        if (value === '') delete next[cell];
+        else next[cell] = num;
+      }
+      if (Array.isArray(data.__tables)) {
+        for (const row of data.__tables) {
+          const fields = dynamicFields[row?.rubric];
+          if (!Array.isArray(fields) || !Array.isArray(row?.values)) continue;
+          for (let idx = 0; idx < fields.length; idx++) {
+            const val = row.values[idx];
+            if (fields[idx].kind === 'number' && val !== '' && val !== undefined) {
+              const num = readNumber(val);
+              if (num === undefined || !Number.isSafeInteger(num)) {
+                return fail(
+                  'Veuillez saisir des chiffres ronds (sans décimale) dans les lignes de ' +
+                    row.rubric,
+                );
+              }
             }
           }
         }
+        next.__tables = data.__tables;
       }
-      next.__tables = data.__tables;
     }
+
     const status: Status =
       existing?.status === 'REVOQUE' || existing?.status === 'CORRIGE'
         ? 'CORRIGE'
@@ -837,7 +1009,8 @@ export async function handlePreviewRoute(
     }
     const created = {
       id: previewNextId('rep'),
-      serviceId: u.serviceId,
+      serviceId: u.serviceId!,
+      divisionCode,
       year,
       month,
       status,
@@ -853,6 +1026,9 @@ export async function handlePreviewRoute(
   if (path === 'workflow' && method === 'POST') {
     const report = store.reports.find((r) => r.id === String(body.id));
     if (!report) return fail('Rapport introuvable', 404);
+    if (!canAccessDivision(u, report.divisionCode)) {
+      return fail('Accès non autorisé à cette division', 403);
+    }
     const srv = store.services.find((s) => s.id === report.serviceId);
     if (!srv) return fail('Service introuvable', 404);
     const action = String(body.action);
@@ -860,40 +1036,69 @@ export async function handlePreviewRoute(
     let nextStatus: Status;
     if (action === 'soumettre') {
       if (
-        u.role !== 'CHEF_SERVICE' ||
-        u.serviceId !== report.serviceId ||
+        !canEditDivisionReport(u, report.divisionCode, report.serviceId) ||
         !['BROUILLON', 'CORRIGE'].includes(report.status)
       ) {
         return fail('Soumission non autorisée', 403);
       }
-      const expected = effectiveRubrics(srv.rights, srv.kind);
-      const completed = obj(report.data).__completed;
-      if (!expected.length) return fail('Aucune rubrique habilitée', 409);
-      if (
-        !Array.isArray(completed) ||
-        expected.some((id) => !completed.includes(id))
-      ) {
-        return fail(
-          'Rubriques incomplètes : ' +
-            expected
-              .filter(
-                (id) => !Array.isArray(completed) || !completed.includes(id),
-              )
-              .join(', '),
-          409,
+      if (report.divisionCode === 'DPPA') {
+        const expected = effectiveDppaRubrics(
+          srv.rights.filter((r) => r.divisionCode === 'DPPA'),
+          srv.kind,
         );
+        const editableExpected = dppaEditableRubrics(expected);
+        const completed = obj(report.data).__completed;
+        if (!expected.length) return fail('Aucune rubrique DPPA habilitée', 409);
+        if (
+          !Array.isArray(completed) ||
+          editableExpected.some((id) => !completed.includes(id))
+        ) {
+          return fail(
+            'Rubriques DPPA incomplètes : ' +
+              editableExpected
+                .filter(
+                  (id) => !Array.isArray(completed) || !completed.includes(id),
+                )
+                .join(', '),
+            409,
+          );
+        }
+        report.data = {
+          ...obj(report.data),
+          __completed: normalizeDppaCompletedList(expected, expected),
+        };
+      } else {
+        const expected = effectiveRubrics(
+          srv.rights.filter((r) => r.divisionCode !== 'DPPA'),
+          srv.kind,
+        );
+        const completed = obj(report.data).__completed;
+        if (!expected.length) return fail('Aucune rubrique habilitée', 409);
+        if (
+          !Array.isArray(completed) ||
+          expected.some((id) => !completed.includes(id))
+        ) {
+          return fail(
+            'Rubriques incomplètes : ' +
+              expected
+                .filter(
+                  (id) => !Array.isArray(completed) || !completed.includes(id),
+                )
+                .join(', '),
+            409,
+          );
+        }
       }
       nextStatus = 'SOUMIS';
     } else if (action === 'valider' || action === 'revoquer') {
-      const divisionCanDecide =
-        u.role === 'CHEF_DIVISION' &&
-        u.divisionId === srv.divisionId &&
-        report.status === 'SOUMIS';
-      const centralCanRevoke =
-        action === 'revoquer' &&
-        u.role === 'DIRECTION_CENTRALE' &&
-        ['SOUMIS', 'VALIDE'].includes(report.status);
-      if (!divisionCanDecide && !centralCanRevoke) {
+      const allowedDecision = canDecideDivisionWorkflow({
+        user: u,
+        division: report.divisionCode,
+        action,
+        serviceDivisionId: srv.divisionId,
+        reportStatus: report.status,
+      });
+      if (!allowedDecision) {
         return fail(
           action === 'valider'
             ? 'Validation non autorisée'
@@ -908,6 +1113,19 @@ export async function handlePreviewRoute(
         return fail('Motif de révocation obligatoire');
       }
       nextStatus = action === 'valider' ? 'VALIDE' : 'REVOQUE';
+      if (nextStatus === 'VALIDE') {
+        const expected =
+          report.divisionCode === 'DPPA'
+            ? effectiveDppaRubrics(
+                srv.rights.filter((r) => r.divisionCode === 'DPPA'),
+                srv.kind,
+              )
+            : effectiveRubrics(
+                srv.rights.filter((r) => r.divisionCode !== 'DPPA'),
+                srv.kind,
+              );
+        report.data = { ...obj(report.data), __completed: expected };
+      }
     } else {
       return fail('Action inconnue');
     }
@@ -931,7 +1149,11 @@ export async function handlePreviewRoute(
   if (path === 'events') {
     const id = String(req.nextUrl.searchParams.get('id') || '');
     const report = store.reports.find((r) => r.id === id);
-    if (!report || !scope.includes(report.serviceId)) {
+    if (
+      !report ||
+      !scope.includes(report.serviceId) ||
+      !canAccessDivision(u, report.divisionCode)
+    ) {
       return fail('Accès refusé', 403);
     }
     const items = store.events
@@ -952,10 +1174,106 @@ export async function handlePreviewRoute(
   }
 
   if (
+    (method === 'GET' && (path === 'dca/overview' || path === 'dca/export')) ||
+    (method === 'POST' && path === 'dca/export/email')
+  ) {
+    if (!canViewDcaWorkspace(u)) {
+      return fail('Accès réservé à la Direction du Contrôle de l’Alimentation (DCA).', 403);
+    }
+    const isDcaEmail = method === 'POST' && path === 'dca/export/email';
+    let dcaRecipient: string | null = null;
+    if (isDcaEmail) {
+      const checked = previewRecipientAddress.safeParse(body.recipient);
+      if (!checked.success) {
+        return fail('Saisissez une seule adresse e-mail valide.');
+      }
+      dcaRecipient = checked.data;
+      if (!mailConfigured()) {
+        return fail(
+          'Le service d’envoi d’e-mails de e-Reporting n’est pas configuré.',
+          503,
+        );
+      }
+    }
+    const params = req.nextUrl.searchParams;
+    const rawDiv = (params.get('division') ?? 'ALL').trim().toUpperCase();
+    const divFilter: DcaDivisionFilter =
+      rawDiv === 'DPA' || rawDiv === 'DPPA' ? rawDiv : 'ALL';
+    const year = Number(params.get('year')) || new Date().getFullYear();
+    const month = Number(params.get('month')) || 11;
+    const mode = params.get('mode') === 'year' ? 'year' : 'month';
+    const trend = params.get('trend') === 'years' ? 'years' : 'months';
+    const span = Number(params.get('span') ?? 5);
+    const regionId = params.get('regionId') ?? 'all';
+    const serviceId = params.get('serviceId') ?? 'all';
+    const statusFilter = params.get('status') ?? 'ALL';
+
+    const minYear = Math.max(1900, year - (trend === 'years' ? span - 1 : 1));
+    const catalogServices = store.services.map((s) => {
+      const h = previewHydrateService(s);
+      return {
+        id: h.id,
+        name: h.name,
+        kind: h.kind,
+        divisionName: h.division.name,
+        region: h.division.region,
+        rights: h.rights,
+      };
+    });
+    const dpaReports = store.reports
+      .filter((r) => r.divisionCode === 'DPA' && r.year >= minYear && r.year <= year)
+      .map((r) => previewHydrateReport(r));
+    const dppaReports = store.reports
+      .filter((r) => r.divisionCode === 'DPPA' && r.year >= minYear && r.year <= year)
+      .map((r) => previewHydrateReport(r));
+
+    const overview = analyzeDcaOverview({
+      division: divFilter,
+      regionId: regionId === 'all' ? '' : regionId,
+      serviceId: serviceId === 'all' ? '' : serviceId,
+      status: statusFilter,
+      year,
+      month,
+      mode,
+      trend,
+      span,
+      services: catalogServices,
+      dpaReports,
+      dppaReports,
+    });
+
+    if (dcaRecipient) {
+      return sendPreviewReportEmail(
+        dcaRecipient,
+        `Pilotage DCA · ${overview.periodLabel}`,
+        await exportDcaOverview(overview, 'pdf'),
+      );
+    }
+    if (path === 'dca/overview') {
+      return Response.json(overview, {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+    }
+    const type = params.get('type');
+    if (type !== 'xlsx' && type !== 'pdf') return fail('Format inconnu');
+    return exportDcaOverview(overview, type);
+  }
+
+  if (
     (method === 'GET' &&
       (path === 'analytics' || path === 'analytics/export')) ||
     (method === 'POST' && path === 'analytics/email')
   ) {
+    const params = req.nextUrl.searchParams;
+    let division: 'DPA' | 'DPPA' = 'DPA';
+    try {
+      division = parseDivisionCode(params.get('division'), 'DPA');
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'Division invalide');
+    }
+    if (!canAccessDivision(u, division)) {
+      return fail('Accès non autorisé à cette division', 403);
+    }
     const isAnalyticsEmail = method === 'POST' && path === 'analytics/email';
     let analyticsRecipient: string | null = null;
     if (isAnalyticsEmail) {
@@ -965,10 +1283,9 @@ export async function handlePreviewRoute(
       }
       analyticsRecipient = checked.data;
     }
-    const params = req.nextUrl.searchParams;
     let filters;
     try {
-      filters = parseFilters(params);
+      filters = division === 'DPPA' ? parseDppaFilters(params) : parseFilters(params);
     } catch (error) {
       return fail(error instanceof Error ? error.message : 'Filtres invalides');
     }
@@ -1012,10 +1329,34 @@ export async function handlePreviewRoute(
     const eligibleIds = new Set(eligible.map((s) => s.id));
     const reports = store.reports.filter(
       (r) =>
+        r.divisionCode === division &&
         eligibleIds.has(r.serviceId) &&
         r.year >= minYear &&
         r.year <= filters.year,
     );
+    if (division === 'DPPA') {
+      const analysis = analyzeDppa(
+        filters,
+        eligible,
+        reports.filter((r) => r.status === 'VALIDE'),
+        reports,
+      );
+      if (analyticsRecipient) {
+        return sendPreviewReportEmail(
+          analyticsRecipient,
+          `Reporting DPPA ${analysis.period}`,
+          await exportDppaAnalysis(analysis, 'pdf'),
+        );
+      }
+      if (path === 'analytics') {
+        return Response.json(analysis, {
+          headers: { 'Cache-Control': 'private, no-store' },
+        });
+      }
+      const type = params.get('type');
+      if (type !== 'xlsx' && type !== 'pdf') return fail('Format inconnu');
+      return exportDppaAnalysis(analysis, type);
+    }
     const analysis = analyze(
       filters,
       eligible,
@@ -1040,27 +1381,57 @@ export async function handlePreviewRoute(
   }
 
   if (path === 'manual') {
-    const scope = resolveAuthorizedManualScope(
+    const scopeManual = resolveAuthorizedManualScope(
       u.role,
       req.nextUrl.searchParams.get('profile'),
     );
     const fmt = req.nextUrl.searchParams.get('format');
-    if (fmt === 'pptx') return buildUserManualPptx(scope);
-    return buildUserManualPdf(scope);
+    if (fmt === 'pptx') return buildUserManualPptx(scopeManual);
+    return buildUserManualPdf(scopeManual);
   }
 
   if (path === 'reporting') {
+    let division: 'DPA' | 'DPPA' = 'DPA';
+    try {
+      division = parseDivisionCode(req.nextUrl.searchParams.get('division'), 'DPA');
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'Division invalide');
+    }
+    if (!canAccessDivision(u, division)) {
+      return fail('Accès non autorisé à cette division', 403);
+    }
     const year = Number(req.nextUrl.searchParams.get('year'));
     const month = Number(req.nextUrl.searchParams.get('month'));
     const rr = store.reports
       .filter(
         (r) =>
+          r.divisionCode === division &&
           scope.includes(r.serviceId) &&
           r.status === 'VALIDE' &&
           (!year || r.year === year) &&
           (!month || r.month === month),
       )
       .map((r) => previewHydrateReport(r));
+
+    const byRegion = Object.entries(
+      rr.reduce((a: Record<string, number>, r) => {
+        const name = r.service.division.region.name;
+        a[name] = (a[name] || 0) + 1;
+        return a;
+      }, {}),
+    );
+
+    if (division === 'DPPA') {
+      const merged = aggregateDppaReportsData(rr);
+      const synthesis = buildDppaSynthesis(merged);
+      return Response.json({
+        division: 'DPPA',
+        count: rr.length,
+        synthesis,
+        totals: synthesis.totals,
+        byRegion,
+      });
+    }
 
     const totals: Record<string, number> = {};
     for (const r of rr) {
@@ -1076,15 +1447,10 @@ export async function handlePreviewRoute(
       if (value !== undefined) totals[key] = value;
     }
     return Response.json({
+      division: 'DPA',
       count: rr.length,
       totals,
-      byRegion: Object.entries(
-        rr.reduce((a: Record<string, number>, r) => {
-          const name = r.service.division.region.name;
-          a[name] = (a[name] || 0) + 1;
-          return a;
-        }, {}),
-      ),
+      byRegion,
     });
   }
 
@@ -1103,6 +1469,15 @@ export async function handlePreviewRoute(
     }
     const params = req.nextUrl.searchParams;
     if (params.get('scope') === 'total') {
+      let division: 'DPA' | 'DPPA' = 'DPA';
+      try {
+        division = parseDivisionCode(params.get('division'), 'DPA');
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : 'Division invalide');
+      }
+      if (!canAccessDivision(u, division)) {
+        return fail('Accès non autorisé à cette division', 403);
+      }
       if (u.role === 'CHEF_SERVICE' || u.role === 'DIRECTEUR_DCSP') {
         return fail(
           'La consolidation multi-services est réservée aux directions régionales, divisions et direction centrale.',
@@ -1126,8 +1501,7 @@ export async function handlePreviewRoute(
         .map((s) => previewHydrateService(s));
       let eligibleServices = scopedServices;
       if (parsed.regionId) {
-        const isCentral =
-          u.role === 'ADMIN_NATIONAL' || u.role === 'DIRECTION_CENTRALE';
+        const isCentral = isNationalScopeRole(u.role);
         if (
           !isCentral &&
           !scopedServices.every((s) => s.division.region.id === parsed.regionId)
@@ -1147,6 +1521,7 @@ export async function handlePreviewRoute(
       const eligibleIds = new Set(eligibleServices.map((s) => s.id));
       const rawReports = store.reports.filter(
         (r) =>
+          r.divisionCode === division &&
           eligibleIds.has(r.serviceId) &&
           r.year === parsed.year &&
           r.month === parsed.month,
@@ -1190,8 +1565,7 @@ export async function handlePreviewRoute(
         includedCount: includedReports.length,
         totalServiceCount: eligibleServices.length,
         regionFilterName:
-          (u.role === 'ADMIN_NATIONAL' || u.role === 'DIRECTION_CENTRALE') &&
-          parsed.regionId
+          isNationalScopeRole(u.role) && parsed.regionId
             ? eligibleServices[0]?.division.region.name
             : undefined,
         regionName: eligibleServices[0]?.division.region.name,
@@ -1216,10 +1590,16 @@ export async function handlePreviewRoute(
             503,
           );
         }
-        return sendPreviewReportEmail(
-          recipient,
-          meta.emailSubject,
-          await exportConsolidatedReport(consolidatedInput, 'pdf'),
+        const pdfResp =
+          division === 'DPPA'
+            ? await exportDppaConsolidatedReport(consolidatedInput, 'pdf')
+            : await exportConsolidatedReport(consolidatedInput, 'pdf');
+        return sendPreviewReportEmail(recipient, meta.emailSubject, pdfResp);
+      }
+      if (division === 'DPPA') {
+        return exportDppaConsolidatedReport(
+          consolidatedInput,
+          type as 'pdf' | 'xlsx',
         );
       }
       return exportConsolidatedReport(
@@ -1229,7 +1609,11 @@ export async function handlePreviewRoute(
     }
     const id = params.get('id');
     const report = store.reports.find((r) => r.id === String(id));
-    if (!report || !scope.includes(report.serviceId)) {
+    if (
+      !report ||
+      !scope.includes(report.serviceId) ||
+      !canAccessDivision(u, report.divisionCode)
+    ) {
       return fail('Accès refusé', 403);
     }
     if (
@@ -1249,14 +1633,21 @@ export async function handlePreviewRoute(
           503,
         );
       }
+      const pdfResp =
+        report.divisionCode === 'DPPA'
+          ? await exportDppaReport(hydrated as any, 'pdf')
+          : await exportReport(hydrated as any, 'pdf');
       return sendPreviewReportEmail(
         recipient,
-        `Rapport ${hydrated.month}/${hydrated.year} · ${hydrated.service.name}`,
-        await exportReport(hydrated as any, 'pdf'),
+        `Rapport ${report.divisionCode} ${hydrated.month}/${hydrated.year} · ${hydrated.service.name}`,
+        pdfResp,
       );
     }
     const type = params.get('type');
     if (type !== 'pdf' && type !== 'xlsx') return fail('Format inconnu');
+    if (report.divisionCode === 'DPPA') {
+      return exportDppaReport(hydrated as any, type);
+    }
     return exportReport(hydrated as any, type);
   }
 

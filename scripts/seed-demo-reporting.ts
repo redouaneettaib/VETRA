@@ -232,9 +232,9 @@ async function main() {
         });
 
         if (!planned) {
-          // Si overwrite est actif et qu'un ancien rapport __demo existe sur un mois
-          // désormais volontairement non introduit, on le retire (jamais un rapport réel).
-          if (existing && isDemo && overwrite) {
+          // Retire tout ancien rapport __demo sur un mois désormais volontairement
+          // vide (décembre 2026 pour les tests, ou avec DEMO_OVERWRITE=true).
+          if (existing && isDemo && (overwrite || (year === 2026 && month === 12))) {
             toDeleteDemoIds.push(existing.id);
           } else {
             skipped++;

@@ -203,7 +203,7 @@ export default function LoginScreen({
             {heading}
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Reporting DPA — Services vétérinaires (ONSSA)
+            Direction du Contrôle de l’Alimentation (DCA) — DPA &amp; DPPA (ONSSA)
           </p>
           {phaseHint && (
             <p className="text-xs text-slate-500 mt-2 leading-relaxed">

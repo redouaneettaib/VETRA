@@ -7,6 +7,9 @@ import {
   REGION_NAMES,
   type PresentationServiceSeed,
 } from './demo-presentation';
+import { planDppaDemoReport } from './demo-dppa';
+import { DPPA_RUBRIC_IDS } from './dppa-canevas';
+import { defaultDppaRubricsForKind, effectiveDppaRubrics } from './dppa-forms';
 import { defaultRubricsForKind, effectiveRubrics, rubricIds } from './forms';
 import {
   matchServiceToProvince,
@@ -270,6 +273,9 @@ export function reconcileCatalogPlan(input: {
 const ENSURE_DCSP_ROLE_SQL = `
 DO $$
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'CentralDivision') THEN
+    CREATE TYPE "CentralDivision" AS ENUM ('DPA', 'DPPA');
+  END IF;
   IF NOT EXISTS (
     SELECT 1
     FROM pg_enum e
@@ -278,11 +284,27 @@ BEGIN
   ) THEN
     ALTER TYPE "Role" ADD VALUE 'DIRECTEUR_DCSP';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    WHERE t.typname = 'Role' AND e.enumlabel = 'DIRECTION_DPPA'
+  ) THEN
+    ALTER TYPE "Role" ADD VALUE 'DIRECTION_DPPA';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    WHERE t.typname = 'Role' AND e.enumlabel = 'DIRECTION_DCA'
+  ) THEN
+    ALTER TYPE "Role" ADD VALUE 'DIRECTION_DCA';
+  END IF;
 END
 $$;
 `;
 
-const SYNC_VERSION = '2026-04-71sv-5dcsp-pg-v2-backfill';
+const SYNC_VERSION = '2026-12-dca-multidiv-v5';
 let syncedVersion: string | null = null;
 let syncInFlight: Promise<void> | null = null;
 
@@ -343,12 +365,13 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
   const rawServices = await prisma.service.findMany({
     include: {
       division: { include: { region: true } },
-      rights: { select: { rubricId: true } },
+      rights: { select: { divisionCode: true, rubricId: true } },
       reports: { select: { id: true, data: true } },
       _count: { select: { users: true } },
     },
   });
 
+  const existingServicesWithDppaRights = new Set<string>();
   const snapshots: ExistingServiceSnapshot[] = rawServices.map((s) => {
     const demoReportIds: string[] = [];
     let realReportCount = 0;
@@ -357,6 +380,14 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
         demoReportIds.push(report.id);
       } else {
         realReportCount++;
+      }
+    }
+    const dpaRubricIds: string[] = [];
+    for (const right of s.rights as { divisionCode?: string; rubricId: string }[]) {
+      if (right.divisionCode === 'DPPA') {
+        existingServicesWithDppaRights.add(s.id);
+      } else {
+        dpaRubricIds.push(right.rubricId);
       }
     }
     return {
@@ -368,7 +399,7 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
       userCount: s._count.users,
       realReportCount,
       demoReportIds,
-      existingRubricIds: s.rights.map((r) => r.rubricId),
+      existingRubricIds: dpaRubricIds,
     };
   });
 
@@ -408,12 +439,13 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
     }
   }
 
-  // 6. Ensure missing rubric rights on existing services
+  // 6. Ensure missing DPA rubric rights on existing services + bootstrap DPPA rights
   for (const item of plan.rightsToEnsure) {
     const enabledSet = new Set<string>(defaultRubricsForKind(item.kind));
     await prisma.rubricRight.createMany({
       data: item.missingRubrics.map((rubricId) => ({
         serviceId: item.serviceId,
+        divisionCode: 'DPA' as const,
         rubricId,
         enabled: enabledSet.has(rubricId),
       })),
@@ -421,9 +453,24 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
     });
   }
 
-  // 7. Create all missing territorial SV and DCSP frontier SV with default rubric rights
+  for (const existing of rawServices) {
+    if (existingServicesWithDppaRights.has(existing.id)) continue;
+    const dppaEnabledSet = new Set<string>(defaultDppaRubricsForKind(existing.kind));
+    await prisma.rubricRight.createMany({
+      data: DPPA_RUBRIC_IDS.map((rubricId) => ({
+        serviceId: existing.id,
+        divisionCode: 'DPPA' as const,
+        rubricId,
+        enabled: dppaEnabledSet.has(rubricId),
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  // 7. Create all missing territorial SV and DCSP frontier SV with default DPA + DPPA rubric rights
   for (const item of plan.creates) {
     const enabledSet = new Set(defaultRubricsForKind(item.kind));
+    const dppaEnabledSet = new Set<string>(defaultDppaRubricsForKind(item.kind));
     try {
       await prisma.service.create({
         data: {
@@ -431,10 +478,18 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
           kind: item.kind,
           divisionId: item.divisionId,
           rights: {
-            create: rubricIds.map((rubricId) => ({
-              rubricId,
-              enabled: enabledSet.has(rubricId),
-            })),
+            create: [
+              ...rubricIds.map((rubricId) => ({
+                divisionCode: 'DPA' as const,
+                rubricId,
+                enabled: enabledSet.has(rubricId),
+              })),
+              ...DPPA_RUBRIC_IDS.map((rubricId) => ({
+                divisionCode: 'DPPA' as const,
+                rubricId,
+                enabled: dppaEnabledSet.has(rubricId),
+              })),
+            ],
           },
         },
       });
@@ -443,20 +498,25 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
     }
   }
 
-  // 8. Backfill realistic 3-year monthly reports for newly created / empty services
-  //    ONLY targets services that currently hold 0 reports (never overwrites real data).
+  // 8. Backfill realistic 3-year monthly reports independently for DPA and DPPA
+  //    ONLY targets services that currently hold 0 reports in that division (never overwrites real data).
   if (typeof prisma.report?.createMany === 'function') {
     const allServices = await prisma.service.findMany({
       include: {
         division: { include: { region: true } },
-        rights: { select: { rubricId: true, enabled: true } },
-        _count: { select: { reports: true } },
+        rights: { select: { divisionCode: true, rubricId: true, enabled: true } },
+        reports: { select: { divisionCode: true } },
       },
       orderBy: { name: 'asc' },
     });
 
-    const emptyServices = allServices.filter((s) => s._count.reports === 0);
-    if (emptyServices.length > 0) {
+    const needsBackfill = allServices.some((s) => {
+      const dpaCount = s.reports.filter((r) => r.divisionCode === 'DPA').length;
+      const dppaCount = s.reports.filter((r) => r.divisionCode === 'DPPA').length;
+      return dpaCount === 0 || dppaCount === 0;
+    });
+
+    if (needsBackfill) {
       const servicesByRegion = new Map<string, typeof allServices>();
       for (const svc of allServices) {
         const regName = svc.division?.region?.name ?? '';
@@ -476,6 +536,7 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
 
       const toInsert: {
         serviceId: string;
+        divisionCode: 'DPA' | 'DPPA';
         year: number;
         month: number;
         status: 'BROUILLON' | 'SOUMIS' | 'REVOQUE' | 'CORRIGE' | 'VALIDE';
@@ -484,39 +545,75 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
       }[] = [];
 
       for (const [serviceIndex, svc] of allServices.entries()) {
-        if (svc._count.reports > 0) continue;
+        const dpaCount = svc.reports.filter((r) => r.divisionCode === 'DPA').length;
+        const dppaCount = svc.reports.filter((r) => r.divisionCode === 'DPPA').length;
+        if (dpaCount > 0 && dppaCount > 0) continue;
+
         const regName = svc.division?.region?.name ?? '';
         const regionList = servicesByRegion.get(regName) ?? [svc];
         const serviceIndexInRegion = Math.max(
           0,
           regionList.findIndex((item) => item.id === svc.id),
         );
-        const permittedRubrics = effectiveRubrics(svc.rights, svc.kind);
+        const dpaRights = svc.rights.filter((r) => r.divisionCode !== 'DPPA');
+        const dppaRights = svc.rights.filter((r) => r.divisionCode === 'DPPA');
+        const permittedDpa = effectiveRubrics(dpaRights, svc.kind);
+        const permittedDppa = effectiveDppaRubrics(dppaRights, svc.kind);
 
         for (const [year, lastMonth] of yearRanges) {
           for (let month = 1; month <= lastMonth; month++) {
-            const planned = planDemoReport({
-              serviceName: svc.name,
-              serviceIndex,
-              serviceIndexInRegion,
-              regionServiceCount: regionList.length,
-              serviceKind: svc.kind,
-              regionName: regName,
-              year,
-              month,
-              currentYear,
-              currentMonth,
-              permittedRubrics,
-            });
-            if (!planned) continue;
-            toInsert.push({
-              serviceId: svc.id,
-              year,
-              month,
-              status: planned.status,
-              data: planned.data,
-              reason: planned.reason,
-            });
+            if (dpaCount === 0) {
+              const plannedDpa = planDemoReport({
+                serviceName: svc.name,
+                serviceIndex,
+                serviceIndexInRegion,
+                regionServiceCount: regionList.length,
+                serviceKind: svc.kind,
+                regionName: regName,
+                year,
+                month,
+                currentYear,
+                currentMonth,
+                permittedRubrics: permittedDpa,
+              });
+              if (plannedDpa) {
+                toInsert.push({
+                  serviceId: svc.id,
+                  divisionCode: 'DPA',
+                  year,
+                  month,
+                  status: plannedDpa.status,
+                  data: plannedDpa.data,
+                  reason: plannedDpa.reason,
+                });
+              }
+            }
+            if (dppaCount === 0) {
+              const plannedDppa = planDppaDemoReport({
+                serviceName: svc.name,
+                serviceIndex,
+                serviceIndexInRegion,
+                regionServiceCount: regionList.length,
+                serviceKind: svc.kind,
+                regionName: regName,
+                year,
+                month,
+                currentYear,
+                currentMonth,
+                permittedRubrics: permittedDppa,
+              });
+              if (plannedDppa) {
+                toInsert.push({
+                  serviceId: svc.id,
+                  divisionCode: 'DPPA',
+                  year,
+                  month,
+                  status: plannedDppa.status,
+                  data: plannedDppa.data,
+                  reason: plannedDppa.reason,
+                });
+              }
+            }
           }
         }
       }
@@ -535,6 +632,38 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
             err instanceof Error ? err.message : 'unknown error',
           );
         }
+      }
+    }
+
+    // 9. Clear any demo-only reports (__demo: true) for December 2026 so the month
+    //    stays clean for user testing (never touches real user-entered reports).
+    if (
+      typeof prisma.report?.findMany === 'function' &&
+      typeof prisma.report?.deleteMany === 'function'
+    ) {
+      try {
+        const dec2026Reports = await prisma.report.findMany({
+          where: { year: 2026, month: 12 },
+          select: { id: true, data: true },
+        });
+        const demoDecIds = dec2026Reports
+          .filter((r) => isDemoData(r.data))
+          .map((r) => r.id);
+        if (demoDecIds.length > 0) {
+          await prisma.$transaction(async (tx) => {
+            await tx.event.deleteMany({
+              where: { reportId: { in: demoDecIds } },
+            });
+            await tx.report.deleteMany({
+              where: { id: { in: demoDecIds } },
+            });
+          });
+        }
+      } catch (err) {
+        console.warn(
+          'VETRA org-sync: dec-2026 demo cleanup skipped:',
+          err instanceof Error ? err.message : 'unknown error',
+        );
       }
     }
   }

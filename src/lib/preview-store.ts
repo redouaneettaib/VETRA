@@ -6,10 +6,17 @@ import {
   PRESENTATION_SERVICES,
   REGION_NAMES,
 } from './demo-presentation';
+import { planDppaDemoReport } from './demo-dppa';
+import {
+  isNationalScopeRole,
+  type CentralDivisionCode,
+} from './divisions';
+import { DPPA_RUBRIC_IDS } from './dppa-canevas';
+import { defaultDppaRubricsForKind, effectiveDppaRubrics } from './dppa-forms';
 import { defaultRubricsForKind, effectiveRubrics, rubricIds } from './forms';
 
 export const PREVIEW_PASSWORD = 'VetraPreview2026!';
-const PREVIEW_STORE_VERSION = '2026-04-71sv-5dcsp-v3-3yr';
+const PREVIEW_STORE_VERSION = '2026-12-dca-multidiv-v5';
 
 /**
  * Mode aperçu autonome strictement réservé à l'environnement de prévisualisation
@@ -26,6 +33,7 @@ export type PreviewRegion = { id: string; name: string };
 export type PreviewDivision = { id: string; name: string; regionId: string };
 export type PreviewRight = {
   serviceId: string;
+  divisionCode: CentralDivisionCode;
   rubricId: string;
   enabled: boolean;
 };
@@ -39,6 +47,7 @@ export type PreviewService = {
 export type PreviewReport = {
   id: string;
   serviceId: string;
+  divisionCode: CentralDivisionCode;
   year: number;
   month: number;
   status: Status;
@@ -98,12 +107,22 @@ function createInitialState(): PreviewState {
   const services: PreviewService[] = PRESENTATION_SERVICES.map((seed) => {
     const region = regionByName.get(seed.regionName)!;
     const division = divisionByRegionId.get(region.id)!;
-    const defaultEnabled = new Set(defaultRubricsForKind(seed.kind));
-    const rights: PreviewRight[] = rubricIds.map((rubricId) => ({
-      serviceId: seed.id,
-      rubricId,
-      enabled: defaultEnabled.has(rubricId),
-    }));
+    const defaultDpaEnabled = new Set(defaultRubricsForKind(seed.kind));
+    const defaultDppaEnabled = new Set<string>(defaultDppaRubricsForKind(seed.kind));
+    const rights: PreviewRight[] = [
+      ...rubricIds.map((rubricId) => ({
+        serviceId: seed.id,
+        divisionCode: 'DPA' as const,
+        rubricId,
+        enabled: defaultDpaEnabled.has(rubricId),
+      })),
+      ...DPPA_RUBRIC_IDS.map((rubricId) => ({
+        serviceId: seed.id,
+        divisionCode: 'DPPA' as const,
+        rubricId,
+        enabled: defaultDppaEnabled.has(rubricId),
+      })),
+    ];
     return {
       id: seed.id,
       name: seed.name,
@@ -131,6 +150,9 @@ function createInitialState(): PreviewState {
       regionId: region.id,
       divisionId: division.id,
       serviceId: acc.serviceId,
+      allowedDivisions: null,
+      dcaCanValidate: false,
+      dcaCanRevoke: false,
       active: true,
       createdAt: now,
     };
@@ -151,12 +173,33 @@ function createInitialState(): PreviewState {
       regionId: region.id,
       divisionId: division.id,
       serviceId: dir.serviceId,
+      allowedDivisions: null,
+      dcaCanValidate: false,
+      dcaCanRevoke: false,
       active: true,
       createdAt: now,
     };
   });
 
   const users: User[] = [
+    {
+      id: 'usr-dca',
+      name: 'BENALI',
+      firstName: 'NADIA',
+      email: 'dca@vetra.local',
+      phone: '0537 67 65 10',
+      role: 'DIRECTION_DCA',
+      passwordHash: '',
+      verified: true,
+      regionId: null,
+      divisionId: null,
+      serviceId: null,
+      allowedDivisions: ['DPA', 'DPPA'],
+      dcaCanValidate: false,
+      dcaCanRevoke: false,
+      active: true,
+      createdAt: now,
+    },
     {
       id: 'usr-direction',
       name: 'ALIBOU',
@@ -169,6 +212,27 @@ function createInitialState(): PreviewState {
       regionId: null,
       divisionId: null,
       serviceId: null,
+      allowedDivisions: ['DPA'],
+      dcaCanValidate: false,
+      dcaCanRevoke: false,
+      active: true,
+      createdAt: now,
+    },
+    {
+      id: 'usr-direction-dppa',
+      name: 'EL MANSOURI',
+      firstName: 'KARIM',
+      email: 'direction.dppa@vetra.local',
+      phone: '0537 67 65 20',
+      role: 'DIRECTION_DPPA',
+      passwordHash: '',
+      verified: true,
+      regionId: null,
+      divisionId: null,
+      serviceId: null,
+      allowedDivisions: ['DPPA'],
+      dcaCanValidate: false,
+      dcaCanRevoke: false,
       active: true,
       createdAt: now,
     },
@@ -184,6 +248,9 @@ function createInitialState(): PreviewState {
       regionId: null,
       divisionId: null,
       serviceId: null,
+      allowedDivisions: ['DPA', 'DPPA'],
+      dcaCanValidate: false,
+      dcaCanRevoke: false,
       active: true,
       createdAt: now,
     },
@@ -201,6 +268,9 @@ function createInitialState(): PreviewState {
       regionId: casaRegion.id,
       divisionId: casaDivision.id,
       serviceId: null,
+      allowedDivisions: null,
+      dcaCanValidate: false,
+      dcaCanRevoke: false,
       active: true,
       createdAt: now,
     },
@@ -216,6 +286,9 @@ function createInitialState(): PreviewState {
       regionId: casaRegion.id,
       divisionId: null,
       serviceId: null,
+      allowedDivisions: null,
+      dcaCanValidate: false,
+      dcaCanRevoke: false,
       active: true,
       createdAt: now,
     },
@@ -255,12 +328,25 @@ function createInitialState(): PreviewState {
     const regionName = regionNameByDivisionId.get(service.divisionId) ?? '';
     const regionList = servicesByRegion.get(regionName) ?? [service];
     const serviceIndexInRegion = regionList.findIndex((s) => s.id === service.id);
-    const permittedRubrics = effectiveRubrics(service.rights, service.kind);
+    const permittedDpa = effectiveRubrics(
+      service.rights.filter((r) => r.divisionCode === 'DPA'),
+      service.kind,
+    );
+    const permittedDppa = effectiveDppaRubrics(
+      service.rights.filter((r) => r.divisionCode === 'DPPA'),
+      service.kind,
+    );
     const authorId = userIdByServiceId.get(service.id) ?? 'usr-chef-casa';
 
     for (const [year, lastMonth] of yearRanges) {
       for (let month = 1; month <= lastMonth; month++) {
-        const planned = planDemoReport({
+        const stamp = new Date(
+          year,
+          month - 1,
+          Math.min(25, 6 + (serviceIndex % 18)),
+        );
+
+        const plannedDpa = planDemoReport({
           serviceName: service.name,
           serviceIndex,
           serviceIndexInRegion: Math.max(0, serviceIndexInRegion),
@@ -271,44 +357,86 @@ function createInitialState(): PreviewState {
           month,
           currentYear,
           currentMonth,
-          permittedRubrics,
+          permittedRubrics: permittedDpa,
         });
-        if (!planned) continue;
+        if (plannedDpa) {
+          const id = `rep-${seq++}`;
+          reports.push({
+            id,
+            serviceId: service.id,
+            divisionCode: 'DPA',
+            year,
+            month,
+            status: plannedDpa.status,
+            data: plannedDpa.data,
+            reason: plannedDpa.reason,
+            createdAt: stamp,
+            updatedAt: stamp,
+          });
+          const isRevoked = plannedDpa.status === 'REVOQUE';
+          const revokerId =
+            serviceIndex % 2 === 0 ? 'usr-div-casa' : 'usr-direction';
+          events.push({
+            id: `evt-${seq++}`,
+            userId: isRevoked ? revokerId : authorId,
+            reportId: id,
+            action: isRevoked
+              ? 'revoquer'
+              : plannedDpa.status === 'VALIDE'
+                ? 'valider'
+                : 'CREATION',
+            oldStatus: isRevoked ? 'SOUMIS' : null,
+            newStatus: plannedDpa.status,
+            reason: plannedDpa.reason,
+            createdAt: stamp,
+          });
+        }
 
-        const stamp = new Date(
-          year,
-          month - 1,
-          Math.min(25, 6 + (serviceIndex % 18)),
-        );
-        const id = `rep-${seq++}`;
-        reports.push({
-          id,
-          serviceId: service.id,
+        const plannedDppa = planDppaDemoReport({
+          serviceName: service.name,
+          serviceIndex,
+          serviceIndexInRegion: Math.max(0, serviceIndexInRegion),
+          regionServiceCount: regionList.length,
+          serviceKind: service.kind,
+          regionName,
           year,
           month,
-          status: planned.status,
-          data: planned.data,
-          reason: planned.reason,
-          createdAt: stamp,
-          updatedAt: stamp,
+          currentYear,
+          currentMonth,
+          permittedRubrics: permittedDppa,
         });
-        const isRevoked = planned.status === 'REVOQUE';
-        const revokerId =
-          serviceIndex % 2 === 0 ? 'usr-div-casa' : 'usr-direction';
-        events.push({
-          id: `evt-${seq++}`,
-          userId: isRevoked ? revokerId : authorId,
-          reportId: id,
-          action: isRevoked
-            ? 'revoquer'
-            : planned.status === 'VALIDE'
-              ? 'valider'
-              : 'CREATION',
-          oldStatus: isRevoked ? 'SOUMIS' : null,
-          newStatus: planned.status,
-          reason: planned.reason,
-          createdAt: stamp,
-        });
+        if (plannedDppa) {
+          const id = `rep-dppa-${seq++}`;
+          reports.push({
+            id,
+            serviceId: service.id,
+            divisionCode: 'DPPA',
+            year,
+            month,
+            status: plannedDppa.status,
+            data: plannedDppa.data,
+            reason: plannedDppa.reason,
+            createdAt: stamp,
+            updatedAt: stamp,
+          });
+          const isRevoked = plannedDppa.status === 'REVOQUE';
+          const revokerId =
+            serviceIndex % 2 === 0 ? 'usr-div-casa' : 'usr-direction-dppa';
+          events.push({
+            id: `evt-${seq++}`,
+            userId: isRevoked ? revokerId : authorId,
+            reportId: id,
+            action: isRevoked
+              ? 'revoquer'
+              : plannedDppa.status === 'VALIDE'
+                ? 'valider'
+                : 'CREATION',
+            oldStatus: isRevoked ? 'SOUMIS' : null,
+            newStatus: plannedDppa.status,
+            reason: plannedDppa.reason,
+            createdAt: stamp,
+          });
+        }
       }
     }
   }
@@ -354,40 +482,52 @@ export function getPreviewStore(): PreviewState {
 export function previewAccounts(): PreviewAccountSummary[] {
   return [
     {
+      email: 'dca@vetra.local',
+      label: 'Direction DCA (Transversal)',
+      role: 'DIRECTION_DCA',
+      detail: 'Pilotage consolidé DCA · DPA & DPPA',
+    },
+    {
       email: 'direction@vetra.local',
-      label: 'Direction centrale',
+      label: 'Direction centrale DPA',
       role: 'DIRECTION_CENTRALE',
-      detail: 'Tableau de bord & Reporting officiel',
+      detail: 'Tableau de bord & Reporting officiel DPA',
+    },
+    {
+      email: 'direction.dppa@vetra.local',
+      label: 'Direction centrale DPPA',
+      role: 'DIRECTION_DPPA',
+      detail: 'Tableau de bord & Reporting Pêche / Aquaculture',
     },
     {
       email: 'admin@vetra.local',
       label: 'Administrateur national',
       role: 'ADMIN_NATIONAL',
-      detail: 'Administration, services & habilitations',
+      detail: 'Administration DPA, DPPA & DCA',
     },
     {
       email: 'dcsp.casa@vetra.local',
       label: 'Chef de service DCSP',
       role: 'CHEF_SERVICE',
-      detail: 'DCSP Casablanca · Rubrique IV uniquement',
+      detail: 'DCSP Casablanca · DPA & DPPA frontaliers',
     },
     {
       email: 'chef.casa@vetra.local',
       label: 'Chef de service provincial',
       role: 'CHEF_SERVICE',
-      detail: 'Service préfectoral de Casablanca',
+      detail: 'Service préfectoral de Casablanca (DPA & DPPA)',
     },
     {
       email: 'division.casa@vetra.local',
       label: 'Chef de division',
       role: 'CHEF_DIVISION',
-      detail: 'Validation régionale · Casablanca-Settat',
+      detail: 'Validation régionale DPA & DPPA · Casablanca-Settat',
     },
     {
       email: 'dr.casa@vetra.local',
       label: 'Directeur régional',
       role: 'DIRECTEUR_REGIONAL',
-      detail: 'Suivi & Reporting · Casablanca-Settat',
+      detail: 'Suivi & Reporting DPA & DPPA · Casablanca-Settat',
     },
     ...PRESENTATION_DCSP_DIRECTORS.map((dir) => ({
       email: dir.email,
@@ -431,7 +571,7 @@ export function previewGetActiveUser(): User | null {
 
 export function previewAllowedServices(user: User): string[] {
   const store = getPreviewStore();
-  if (user.role === 'ADMIN_NATIONAL' || user.role === 'DIRECTION_CENTRALE') {
+  if (isNationalScopeRole(user.role)) {
     return store.services.map((s) => s.id);
   }
   if (user.role === 'CHEF_SERVICE' || user.role === 'DIRECTEUR_DCSP') {
