@@ -113,6 +113,7 @@ su -s /bin/bash vetra -c "
   set +a
   npm install --no-audit --no-fund
   npx prisma generate
+  node scripts/sync-schema-safe.mjs
   npx prisma db push
   npm run build
 "

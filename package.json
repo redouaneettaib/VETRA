@@ -8,6 +8,7 @@
     "start": "next start -H 0.0.0.0",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
+    "db:predeploy": "node scripts/sync-schema-safe.mjs && npx prisma db push --skip-generate",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:demo": "tsx scripts/seed-demo-reporting.ts",
     "test": "vitest run"

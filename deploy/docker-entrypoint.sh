@@ -3,6 +3,7 @@ set -euo pipefail
 
 if [ -n "${DATABASE_URL:-}" ] && [ "${AUTO_DB_PUSH:-true}" = "true" ]; then
   echo "[vetra] Synchronizing Prisma schema with PostgreSQL..."
+  node /app/scripts/sync-schema-safe.mjs
   npx prisma db push --skip-generate
 fi
 
