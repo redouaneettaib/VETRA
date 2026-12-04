@@ -41,7 +41,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const title = 'e-Reporting | DCA — DPA & DPPA · ONSSA';
   const description =
     'Direction du Contrôle de l’Alimentation (DCA) — Plateforme e-Reporting multi-divisions DPA & DPPA (ONSSA)';
-  const ogImageUrl = `${origin}/og-ereporting.png?v=4`;
+  const ogImageUrl = `${origin}/og-ereporting.png?v=5`;
 
   return {
     metadataBase: new URL(origin),
@@ -49,12 +49,12 @@ export async function generateMetadata(): Promise<Metadata> {
     description,
     icons: {
       icon: [
-        { url: '/favicon.ico?v=4', type: 'image/x-icon' },
-        { url: '/favicon-32x32.png?v=4', sizes: '32x32', type: 'image/png' },
-        { url: '/favicon-192x192.png?v=4', sizes: '192x192', type: 'image/png' },
+        { url: '/favicon.ico?v=5', type: 'image/x-icon' },
+        { url: '/favicon-32x32.png?v=5', sizes: '32x32', type: 'image/png' },
+        { url: '/favicon-192x192.png?v=5', sizes: '192x192', type: 'image/png' },
       ],
-      shortcut: '/favicon.ico?v=4',
-      apple: [{ url: '/apple-touch-icon.png?v=4', sizes: '180x180', type: 'image/png' }],
+      shortcut: '/favicon.ico?v=5',
+      apple: [{ url: '/apple-touch-icon.png?v=5', sizes: '180x180', type: 'image/png' }],
     },
     openGraph: {
       title,
@@ -68,8 +68,8 @@ export async function generateMetadata(): Promise<Metadata> {
           url: ogImageUrl,
           secureUrl: ogImageUrl.startsWith('https://') ? ogImageUrl : undefined,
           type: 'image/png',
-          width: 512,
-          height: 512,
+          width: 192,
+          height: 192,
           alt: title,
         },
       ],
