@@ -6,6 +6,7 @@ import fontkit from '@pdf-lib/fontkit';
 import { attachment } from './pdf-tables';
 import {
   AUTH_FIGURES,
+  DPPA_MANUAL_SECTIONS,
   PERMISSION_MATRIX,
   PROFILE_GUIDES,
   REPORTING_MANUAL_SECTIONS,
@@ -95,8 +96,8 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   doc.setTitle(docTitle);
-  doc.setAuthor('ONSSA — Direction des Produits Animaux (DPA)');
-  doc.setSubject('Documentation officielle illustrée e-Reporting (Reporting DPA — ONSSA)');
+  doc.setAuthor('ONSSA — Direction du Contrôle de l’Alimentation (DCA · DPA & DPPA)');
+  doc.setSubject('Documentation officielle illustrée e-Reporting (DCA · DPA & DPPA — ONSSA)');
 
   const publicFile = (rel: string) =>
     fs.readFile(path.join(process.cwd(), 'public', rel));
@@ -206,7 +207,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
     // Cover Eyebrow & Main Title
     drawText(
       cover,
-      'DOCUMENTATION OFFICIELLE ILLUSTRÉE · ONSSA – DPA',
+      'DOCUMENTATION OFFICIELLE ILLUSTRÉE · ONSSA – DCA (DPA & DPPA)',
       M + 8,
       A4_H - 150,
       9.5,
@@ -216,35 +217,35 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
     const coverTitleLines = wrap(
       isSingle
         ? `Manuel d’utilisation illustré\n${PROFILE_GUIDES[scope].title}`
-        : 'Manuel complet d’utilisation — Plateforme e-Reporting (Reporting DPA)',
+        : 'Manuel complet d’utilisation — Plateforme e-Reporting (DCA · DPA & DPPA)',
       INNER - 16,
-      23,
+      22,
     );
     let cy = A4_H - 186;
     for (const line of coverTitleLines) {
-      drawText(cover, line, M + 8, cy, 23, COL.white);
-      cy -= 29;
+      drawText(cover, line, M + 8, cy, 22, COL.white);
+      cy -= 28;
     }
 
     const coverSub = isSingle
-      ? `${PROFILE_GUIDES[scope].voletNumber} (${PROFILE_GUIDES[scope].rolesLabel}) — Procédures illustrées, schémas de workflow officiels et guide complet du Reporting Power BI.`
-      : 'Guide opérationnel complet en 4 volets (Administrateur national, Direction centrale, Direction régionale / Dir. DCSP / Division, Chef de service SV & DCSP), schémas de workflow et Reporting officiel Power BI.';
+      ? `${PROFILE_GUIDES[scope].voletNumber} (${PROFILE_GUIDES[scope].rolesLabel}) — Procédures illustrées DPA & DPPA, schémas de workflow officiels, canevas DPPA (Sections I–X) et Reporting Power BI.`
+      : 'Guide opérationnel complet en 4 volets (Administrateur national, Directions centrales DCA / DPA / DPPA, Direction régionale / Dir. DCSP / Division, Chef de service SV & DCSP), architecture multidivisionnelle DCA, canevas DPA & DPPA et Reporting officiel Power BI.';
     cy -= 6;
-    for (const line of wrap(coverSub, INNER - 16, 11)) {
-      drawText(cover, line, M + 8, cy, 11, COL.skyText);
-      cy -= 16;
+    for (const line of wrap(coverSub, INNER - 16, 10.8)) {
+      drawText(cover, line, M + 8, cy, 10.8, COL.skyText);
+      cy -= 15.5;
     }
 
     // Highlight Metrics Strip on Cover
     const kpiTop = cy - 22;
     const stats = [
-      { v: '12 DR', l: 'Directions régionales' },
-      { v: '76 Services', l: '71 SV + 5 DCSP' },
+      { v: 'DPA & DPPA', l: 'Pilotage transversal DCA' },
+      { v: '76 Services', l: '12 DR · 71 SV + 5 DCSP' },
       {
         v: isSingle ? PROFILE_GUIDES[scope].voletNumber : '4 Volets',
-        l: isSingle ? PROFILE_GUIDES[scope].rolesLabel : '6 Profils RBAC',
+        l: isSingle ? PROFILE_GUIDES[scope].rolesLabel : '8 Profils RBAC',
       },
-      { v: 'Power BI', l: 'Studio & Exports' },
+      { v: 'Power BI', l: 'BI DPA, BI DPPA & DCA' },
     ];
     const statW = (INNER - 16 - 3 * 10) / 4;
     stats.forEach((st, idx) => {
@@ -339,10 +340,10 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
     );
     drawText(
       cover,
-      'Direction des Produits Animaux (DPA) — Division de l’Hygiène et de la Sécurité des Produits Animaux',
+      'Direction du Contrôle de l’Alimentation (DCA) — Division des Produits Animaux (DPA) & Division des Produits de la Pêche et de l’Aquaculture (DPPA)',
       M + 8,
       125,
-      8.8,
+      8.1,
       COL.skyText,
     );
     drawText(
@@ -357,7 +358,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
       cover,
       isSingle
         ? `Diffusion restreinte : profil ${PROFILE_GUIDES[scope].title}`
-        : 'Diffusion complète : Administrateur national & Direction centrale',
+        : 'Diffusion complète : Administrateur national & Directions centrales (DCA, DPA, DPPA)',
       M + 8,
       46,
       8.5,
@@ -388,7 +389,7 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
       height: smallLogo.height,
     });
     const headerTitle =
-      wrap(`ONSSA – DPA · ${docTitle}`, INNER - smallLogo.width - 96, 8.2)[0] ??
+      wrap(`ONSSA · DCA (DPA & DPPA) · ${docTitle}`, INNER - smallLogo.width - 96, 8.2)[0] ??
       docTitle;
     drawText(
       p,
@@ -617,11 +618,11 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   // =========================================================================
   drawSectionBanner(
     'Chapitre 1 · Prise en main & Sécurité',
-    'Connexion sécurisée e-Reporting et gestion du mot de passe',
-    'Accès nominatif par profil avec cloisonnement automatique des données et réinitialisation assistée',
+    'Connexion sécurisée unique e-Reporting (DCA · DPA & DPPA) et mot de passe',
+    'Authentification unique, comptes mutualisés, bascule d’espace métier et réinitialisation assistée',
   );
   drawParagraph(
-    'L’accès à la plateforme nationale e-Reporting (Reporting DPA — ONSSA) est protégé par une authentification individuelle (adresse e-mail professionnelle + mot de passe). Dès la connexion, l’interface, les tableaux de bord, les consolidations, le Reporting Power BI et le présent manuel s’adaptent automatiquement à votre profil et à votre périmètre territorial.',
+    'L’accès à la plateforme nationale multidivisionnelle e-Reporting (Direction du Contrôle de l’Alimentation — DPA & DPPA — ONSSA) repose sur une authentification unique (adresse e-mail professionnelle + mot de passe). Dès la connexion, l’interface, le sélecteur d’espace (Pilotage DCA, Espace DPA, Espace DPPA), les tableaux de bord, les consolidations, le Reporting Power BI et le présent manuel s’adaptent automatiquement à votre profil et à votre périmètre territorial.',
   );
   for (const af of AUTH_FIGURES) {
     await drawFigure(af, 215);
@@ -696,8 +697,8 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
 
   drawSubheading(
     scope === 'regional' || scope === 'service'
-      ? `Vos droits et responsabilités — ${PROFILE_GUIDES[scope].title}`
-      : 'Matrice complète des droits et périmètres des 6 profils (RBAC)',
+      ? `Vos droits et responsabilités (DPA & DPPA) — ${PROFILE_GUIDES[scope].title}`
+      : 'Matrice complète des droits et périmètres (8 rôles RBAC — DCA · DPA & DPPA)',
   );
   drawTable(permHead, permRows, permRatios);
 
@@ -743,17 +744,46 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
   }
 
   // =========================================================================
-  // FINAL CHAPTER: DETAILED OFFICIAL POWER BI REPORTING GUIDE
+  // DEDICATED CHAPTER: ESPACE DPPA (PÊCHE & AQUACULTURE) & PILOTAGE DCA
   // =========================================================================
-  const repChapNum = targetProfiles.length + 3;
+  const dppaChapNum = targetProfiles.length + 3;
   drawSectionBanner(
-    `Chapitre ${repChapNum} · Décisionnel & Power BI`,
-    'Guide complet du Reporting officiel (Power BI & Exports)',
-    'Exploitation des filtres de périmètre, 4 onglets DPA, Studio multi-paramètres et exports synchronisés Excel / PDF',
+    `Chapitre ${dppaChapNum} · Architecture DCA & Espace DPPA`,
+    'Espace DPPA (Pêche & Aquaculture) & Pilotage transversal DCA',
+    'Canevas officiel DPPA (Sections I à X), Section IX auto-calculée, périmètre DCSP (V, VI & IX), BI DPPA et gouvernance transversale DCA',
     true,
   );
   drawParagraph(
-    'Le module Reporting officiel consolide exclusivement les rapports au statut VALIDE dans votre périmètre autorisé (Service vétérinaire, Direction DCSP, Direction régionale ou National). Il offre un pilotage exécutif de niveau Power BI permettant de sélectionner librement un ou plusieurs paramètres d’une section pour les comparer sur une période, sur l’année ou entre années, séparément ou ensemble, en graphiques et en tableaux croisés.',
+    'La plateforme e-Reporting fédère sous la Direction du Contrôle de l’Alimentation (DCA) l’espace DPA (Produits Animaux, conservé à 100 %) et le nouvel espace métier DPPA (Produits de la Pêche et de l’Aquaculture) avec un compte unique mutualisé pour les services territoriaux/frontaliers et régionaux, des circuits de reporting et d’exports strictement indépendants par division, et un tableau de bord transversal DCA à ségrégation stricte des grandeurs opérationnelles.',
+  );
+
+  for (const section of DPPA_MANUAL_SECTIONS) {
+    drawSubheading(section.title);
+    drawParagraph(section.subtitle, 8.8, COL.slate500);
+    drawTable(
+      ['Composant / Règle métier', 'Fonctionnement opérationnel détaillé'],
+      section.items.map((it) => [it.label, it.description]),
+      [0.32, 0.68],
+    );
+    if (section.figures?.length) {
+      for (const f of section.figures) {
+        await drawFigure(f, 285);
+      }
+    }
+  }
+
+  // =========================================================================
+  // FINAL CHAPTER: DETAILED OFFICIAL POWER BI REPORTING GUIDE
+  // =========================================================================
+  const repChapNum = targetProfiles.length + 4;
+  drawSectionBanner(
+    `Chapitre ${repChapNum} · Décisionnel & Power BI`,
+    'Guide complet du Reporting officiel (Power BI & Exports — DPA & DPPA)',
+    'Exploitation des filtres de périmètre, 4 onglets BI (DPA & DPPA), Studio multi-paramètres et exports synchronisés Excel / PDF',
+    true,
+  );
+  drawParagraph(
+    'Le module Reporting officiel consolide exclusivement les rapports au statut VALIDE dans votre division active (DPA ou DPPA) et votre périmètre autorisé (Service vétérinaire, Direction DCSP, Direction régionale ou National). Il offre un pilotage exécutif de niveau Power BI permettant de sélectionner librement un ou plusieurs paramètres d’une section pour les comparer sur une période, sur l’année ou entre années, séparément ou ensemble, en graphiques et en tableaux croisés.',
   );
 
   await drawFigure(WORKFLOW_DIAGRAMS.reportingPowerBi, 285);
@@ -786,10 +816,10 @@ export async function buildUserManualPdf(scope: 'all' | ManualProfileKey) {
     });
     drawText(
       p,
-      'ONSSA · Direction des Produits Animaux (DPA) — Plateforme nationale e-Reporting (Reporting DPA)',
+      'ONSSA · Direction du Contrôle de l’Alimentation (DCA · DPA & DPPA) — Plateforme nationale e-Reporting',
       M,
       20,
-      7.6,
+      7.4,
       COL.slate500,
     );
     const pgLabel = `Page ${i + 1} / ${totalPages}`;

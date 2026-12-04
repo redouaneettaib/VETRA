@@ -143,10 +143,10 @@ function shell(w: number, h: number, tag: string, title: string, subtitle: strin
   ${textPath(tag, 47, 34, 11.5, '#9DE5CD', { bold: true })}
   ${textPath(title, 34, 65, 22, '#FFFFFF', { bold: true })}
   ${textPath(subtitle, 34, 86, 12.8, '#DBEAFE')}
-  ${textPath('ONSSA · DPA · e-Reporting', w - 34, 34, 11.5, '#CBD5E1', { align: 'end', bold: true })}
+  ${textPath('ONSSA · DCA (DPA & DPPA) · e-Reporting', w - 34, 34, 11.5, '#CBD5E1', { align: 'end', bold: true })}
   ${body}
   <line x1="34" y1="${h - 34}" x2="${w - 34}" y2="${h - 34}" stroke="#E2E8F0" stroke-width="1"/>
-  ${textPath('Schéma officiel du Manuel d’utilisation — Plateforme nationale e-Reporting DPA · ONSSA', 34, h - 14, 10.5, '#64748B')}
+  ${textPath('Schéma officiel du Manuel d’utilisation — Plateforme nationale e-Reporting · DCA (DPA & DPPA) · ONSSA', 34, h - 14, 10.5, '#64748B')}
   ${textPath('Gouvernance & Workflow', w - 34, h - 14, 10.5, '#0B6E69', { align: 'end', bold: true })}
 </svg>`;
 }
@@ -824,6 +824,231 @@ function buildStudioPowerBiAnnotatedSvg(): string {
   );
 }
 
+// ============================================================================
+// DIAGRAM 6: ARCHITECTURE MULTIDIVISIONNELLE DCA (DPA & DPPA)
+// ============================================================================
+function buildDcaArchitectureSvg(): string {
+  const W = 1400;
+  const H = 740;
+
+  const body = `
+    <!-- Top Banner: Direction du Contrôle de l'Alimentation (DCA) -->
+    <g filter="url(#shadow)">
+      <rect x="40" y="122" width="1320" height="106" rx="14" fill="#0F2D47" stroke="#0B6E69" stroke-width="2"/>
+      <rect x="40" y="122" width="10" height="106" rx="5" fill="#15946F"/>
+    </g>
+    <rect x="68" y="138" width="235" height="24" rx="12" fill="#15946F"/>
+    ${textPath('PILOTAGE TRANSVERSAL DCA', 185.5, 154, 11, '#FFFFFF', { align: 'middle', bold: true })}
+    ${textPath('Direction du Contrôle de l’Alimentation (DCA) — Vision consolidée nationale', 320, 156, 16.5, '#FFFFFF', { bold: true })}
+    ${wrappedText(
+      'Rôle DIRECTION_DCA (+ ADMIN_NATIONAL) : suivi simultané DPA & DPPA (taux de transmission, taux de validation, rapports manquants, comparatif des 12 DR, exports Excel/PDF DCA) avec ségrégation stricte des grandeurs métiers (aucune addition d’unités incompatibles entre DPA et DPPA).',
+      68,
+      184,
+      1265,
+      11.5,
+      16.5,
+      '#DBEAFE',
+    )}
+
+    ${arrowDown(370, 228, 272, '#0B6E69')}
+    ${arrowDown(1030, 228, 272, '#0369A1')}
+
+    <!-- Left Space: DPA -->
+    <g filter="url(#shadow)">
+      <rect x="40" y="274" width="635" height="210" rx="14" fill="#FFFFFF" stroke="#0B6E69" stroke-width="2"/>
+      <rect x="40" y="274" width="635" height="44" rx="14" fill="#0B6E69"/>
+      <rect x="40" y="302" width="635" height="16" fill="#0B6E69"/>
+    </g>
+    ${textPath('ESPACE MÉTIER 1 · DPA (Division des Produits Animaux)', 62, 302, 14, '#FFFFFF', { bold: true })}
+    ${textPath('• Direction centrale DPA (DIRECTION_CENTRALE) : périmètre DPA exclusif.', 62, 344, 11.5, '#1E293B', { bold: true })}
+    ${textPath('• SV Provinciaux (71) : 19 rubriques (Sections I, II, III, V et VI).', 62, 368, 11.2, '#334155')}
+    ${textPath('• SV Frontaliers DCSP (5) : Section IV (Contrôles à l’importation PAOA).', 62, 392, 11.2, '#334155')}
+    ${textPath('• Workflow indépendant (BROUILLON → SOUMIS → VALIDE / REVOQUE DV ou DC).', 62, 416, 11.2, '#334155')}
+    ${textPath('• Reporting BI DPA (8 KPI, Studio multi-paramètres, consolidation & exports).', 62, 440, 11.2, '#334155')}
+    <rect x="62" y="452" width="590" height="22" rx="6" fill="#ECFDF5" stroke="#A7F3D0"/>
+    ${textPath('Socle DPA existant 100 % préservé — historiques et règles inchangés', 357, 467, 10.5, '#065F46', { align: 'middle', bold: true })}
+
+    <!-- Right Space: DPPA -->
+    <g filter="url(#shadow)">
+      <rect x="725" y="274" width="635" height="210" rx="14" fill="#FFFFFF" stroke="#0369A1" stroke-width="2"/>
+      <rect x="725" y="274" width="635" height="44" rx="14" fill="#0369A1"/>
+      <rect x="725" y="302" width="635" height="16" fill="#0369A1"/>
+    </g>
+    ${textPath('ESPACE MÉTIER 2 · DPPA (Pêche & Aquaculture)', 747, 302, 14, '#FFFFFF', { bold: true })}
+    ${textPath('• Direction centrale DPPA (DIRECTION_DPPA) : périmètre DPPA exclusif.', 747, 344, 11.5, '#1E293B', { bold: true })}
+    ${textPath('• SV Provinciaux (71) : 11 rubriques (Sections I à X, dont IX auto-calculée).', 747, 368, 11.2, '#334155')}
+    ${textPath('• SV Frontaliers DCSP (5) : Sections V (Import/Export), VI (Destinations) & IX.', 747, 392, 11.2, '#334155')}
+    ${textPath('• Workflow indépendant DPPA (aucune interférence avec les statuts DPA).', 747, 416, 11.2, '#334155')}
+    ${textPath('• Reporting BI DPPA (8 KPI Pêche/Aqua., Studio BI, consolidation & exports).', 747, 440, 11.2, '#334155')}
+    <rect x="747" y="452" width="590" height="22" rx="6" fill="#E0F2FE" stroke="#7DD3FC"/>
+    ${textPath('Parité fonctionnelle complète : saisie décimale 2 chiffres (T) + Section IX verrouillée', 1042, 467, 10.5, '#075985', { align: 'middle', bold: true })}
+
+    ${arrowDown(370, 484, 526, '#0F2D47')}
+    ${arrowDown(1030, 484, 526, '#0F2D47')}
+
+    <!-- Bottom Shared Layer: Mutualized Accounts & Single Sign-On -->
+    <g filter="url(#shadow)">
+      <rect x="40" y="528" width="1320" height="156" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.6"/>
+      <rect x="40" y="528" width="1320" height="36" rx="14" fill="#F1F5F9"/>
+      <rect x="40" y="550" width="1320" height="14" fill="#F1F5F9"/>
+    </g>
+    ${textPath('SOCLE MUTUALISÉ · AUTHENTIFICATION UNIQUE & COMPTES PARTAGÉS (12 DR · 12 DIVISIONS · 76 SERVICES)', 62, 551, 12, '#0F2D47', { bold: true })}
+
+    <!-- 3 Shared Profile Cards -->
+    <rect x="62" y="578" width="408" height="90" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+    ${textPath('1. Services vétérinaires (71 SV + 5 DCSP)', 78, 599, 12, '#0F2D47', { bold: true })}
+    ${wrappedText('Un seul compte CHEF_SERVICE pour saisir et soumettre séparément le rapport mensuel DPA et le rapport mensuel DPPA via le sélecteur d’espace.', 78, 619, 376, 10.5, 14.5, '#334155')}
+
+    <rect x="496" y="578" width="408" height="90" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+    ${textPath('2. Niveau régional (DR, Dir. DCSP & Chef division)', 512, 599, 12, '#0F2D47', { bold: true })}
+    ${wrappedText('Un seul compte mutualisé : le Chef de division valide/révoque DPA et DPPA indépendamment ; le DR et le Dir. DCSP exercent leur droit de regard sur les deux.', 512, 619, 376, 10.5, 14.5, '#334155')}
+
+    <rect x="930" y="578" width="408" height="90" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+    ${textPath('3. Administration nationale (8 rôles RBAC)', 946, 599, 12, '#0F2D47', { bold: true })}
+    ${wrappedText('Paramétrage des divisions autorisées par utilisateur (DPA / DPPA), gestion des rôles DIRECTION_DPPA et DIRECTION_DCA, et habilitations par division.', 946, 619, 376, 10.5, 14.5, '#334155')}
+  `;
+
+  return shell(
+    W,
+    H,
+    'ARCHITECTURE MULTIDIVISIONNELLE · DCA',
+    'Plateforme unique e-Reporting : Pilotage DCA, Espace DPA & Espace DPPA',
+    'Authentification unique, comptes mutualisés, séparation stricte des canevas/workflows et gouvernance des 8 rôles',
+    body,
+  );
+}
+
+// ============================================================================
+// DIAGRAM 7: CANEVAS OFFICIEL DPPA (SECTIONS I A X) & SECTION IX AUTO-CALCULÉE
+// ============================================================================
+function buildDppaCanevasWorkflowSvg(): string {
+  const W = 1400;
+  const H = 760;
+
+  const cards = [
+    {
+      x: 40,
+      y: 124,
+      w: 422,
+      h: 228,
+      color: '#0369A1',
+      soft: '#E0F2FE',
+      tag: 'MARCHÉ LOCAL & RAPPELS',
+      title: 'Sections I, II & III (SV Provinciaux)',
+      lines: [
+        '• I — Quais de débarquement, Halles aux poissons, PDA/VDP et Marchés de gros (Inspectées & Saisies en T, attestations & CSO).',
+        '• II — Restauration collective & points de vente (commissions mixtes, sorties SV, tonnages contrôlés/saisis, PV).',
+        '• III — Rappels & Retraits : tableau dynamique multi-lignes (nature, quantité, unité T/boîtes, motif, établissement, mesures).',
+      ],
+    },
+    {
+      x: 489,
+      y: 124,
+      w: 422,
+      h: 228,
+      color: '#0B6E69',
+      soft: '#ECFDF5',
+      tag: 'ÉTABLISSEMENTS & AQUACULTURE',
+      title: 'Sections IV, IV bis & VII (SV Provinciaux)',
+      lines: [
+        '• IV — Établissements de traitement PP & PDP (farine/huile de poisson, PP inspectés/saisis en T, CSO & Laissez-Passer).',
+        '• IV bis — Mollusques bivalves & poissons vivants (centres de conditionnement, purification, fermes aquacoles, CSO & LP).',
+        '• VII — Suivi sanitaire (inspections partielles sur 13 catégories d’établissements, bateaux côtiers/hauturiers à escargots).',
+      ],
+    },
+    {
+      x: 938,
+      y: 124,
+      w: 422,
+      h: 228,
+      color: '#B45309',
+      soft: '#FEF3C7',
+      tag: 'IMPORT / EXPORT · LABO · PV',
+      title: 'Sections V, VI, VIII & X',
+      lines: [
+        '• V (SV + DCSP) — Importations (Admis / Non admis) & Exportations (Contrôlé / Refoulé) PP, PDP, Aquaculture, Naissains, Escargots.',
+        '• VI (SV + DCSP) — Exportations selon 9 destinations (UE, Brésil, UEE, Chine, Afrique, Golfe, USA, Australie, Autres) + CSE.',
+        '• VIII — Prélèvements officiels (Microbiologie, Chimie, Non-conformités).  • X — Nature des 4 catégories de PV dressés.',
+      ],
+    },
+  ];
+
+  const cardsSvg = cards
+    .map(
+      (c) => `
+      <g filter="url(#shadow)">
+        <rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="14" fill="#FFFFFF" stroke="${c.color}" stroke-width="1.6"/>
+        <rect x="${c.x}" y="${c.y}" width="${c.w}" height="38" rx="14" fill="${c.color}"/>
+        <rect x="${c.x}" y="${c.y + 24}" width="${c.w}" height="14" fill="${c.color}"/>
+      </g>
+      ${textPath(c.tag, c.x + 16, c.y + 24, 10.8, '#FFFFFF', { bold: true })}
+      ${textPath(c.title, c.x + 16, c.y + 62, 13, '#0F2D47', { bold: true })}
+      ${c.lines
+        .map((ln, idx) =>
+          wrappedText(ln, c.x + 16, c.y + 84 + idx * 48, c.w - 32, 10.3, 13.8, '#334155'),
+        )
+        .join('\n')}
+    `,
+    )
+    .join('\n');
+
+  const body = `
+    ${cardsSvg}
+
+    ${arrowDown(251, 352, 396, '#0369A1')}
+    ${arrowDown(700, 352, 396, '#0B6E69')}
+    ${arrowDown(1149, 352, 396, '#B45309')}
+
+    <!-- Highlight Box: Section IX Auto-Calculated -->
+    <g filter="url(#shadow)">
+      <rect x="40" y="398" width="1320" height="122" rx="14" fill="#E0F2FE" stroke="#0369A1" stroke-width="2"/>
+      <rect x="40" y="398" width="10" height="122" rx="5" fill="#0369A1"/>
+    </g>
+    <rect x="68" y="414" width="275" height="24" rx="12" fill="#0369A1"/>
+    ${textPath('SECTION IX · AUTO-CALCULÉE', 205.5, 430, 11, '#FFFFFF', { align: 'middle', bold: true })}
+    ${textPath('Certification des Produits de la Pêche et Aquaculture (Renseignement automatique — lecture seule)', 360, 432, 15, '#0F2D47', { bold: true })}
+    ${wrappedText(
+      'Renseignée automatiquement en temps réel à partir des certificats saisis dans les sections I (attestations & CSO halles/MG), IV (CSO & LP PP/PDP), IV bis (CSO & LP Aquaculture) et V (certificats export/import, non-admission et refoulement). Verrouillée en lecture seule et non bloquante dans la progression séquentielle (de DPPA.VIII vers DPPA.X).',
+      68,
+      462,
+      1264,
+      11.3,
+      16,
+      '#1E293B',
+    )}
+
+    ${arrowDown(700, 520, 560, '#0F2D47')}
+
+    <!-- Bottom 3 Governance / Output Rules -->
+    <g filter="url(#shadow)">
+      <rect x="40" y="562" width="422" height="136" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+      <rect x="489" y="562" width="422" height="136" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+      <rect x="938" y="562" width="422" height="136" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+    </g>
+
+    <rect x="40" y="562" width="422" height="7" rx="3.5" fill="#0369A1"/>
+    ${textPath('Règles de saisie & Formatage DPPA', 58, 592, 13, '#0F2D47', { bold: true })}
+    ${wrappedText('• Quantités en Tonnes (T) : nombres positifs à 2 décimales exactes (ex. 145,35 T). • Effectifs, PV, inspections et certificats : nombres entiers ≥ 0. • Totaux Σ recalculés côté serveur.', 58, 616, 386, 10.6, 15.5, '#334155')}
+
+    <rect x="489" y="562" width="422" height="7" rx="3.5" fill="#0B6E69"/>
+    ${textPath('Périmètre DCSP & Workflow indépendant', 507, 592, 13, '#0F2D47', { bold: true })}
+    ${wrappedText('• Les 5 postes frontaliers DCSP saisissent les Sections V, VI et visualisent IX. • Validation (Chef de division) et révocation (DV ou Direction DPPA) indépendantes de DPA.', 507, 616, 386, 10.6, 15.5, '#334155')}
+
+    <rect x="938" y="562" width="422" height="7" rx="3.5" fill="#B45309"/>
+    ${textPath('Reporting BI DPPA & Exports officiels', 956, 592, 13, '#0F2D47', { bold: true })}
+    ${wrappedText('• 4 onglets BI DPPA, 8 KPI Pêche/Aquaculture, Studio multi-paramètres, consolidation multi-services DPPA et exports officiels Excel (.xlsx) & PDF.', 956, 616, 386, 10.6, 15.5, '#334155')}
+  `;
+
+  return shell(
+    W,
+    H,
+    'ESPACE MÉTIER DPPA · CANEVAS SECTIONS I À X',
+    'Structure du canevas officiel DPPA, Section IX auto-calculée & Reporting BI',
+    'Contrôle sanitaire des Produits de la Pêche et de l’Aquaculture — Saisie guidée, validation indépendante et restitution BI',
+    body,
+  );
+}
+
 async function main() {
   const diagrams: { file: string; svg: string }[] = [
     { file: 'wf_01_cycle_vie_rapport.png', svg: buildWorkflowCycleSvg() },
@@ -831,6 +1056,8 @@ async function main() {
     { file: 'wf_03_saisie_mensuelle.png', svg: buildSaisieCascadeSvg() },
     { file: 'wf_04_reporting_powerbi.png', svg: buildReportingPowerBiWorkflowSvg() },
     { file: 'wf_05_studio_powerbi_schema.png', svg: buildStudioPowerBiAnnotatedSvg() },
+    { file: 'wf_06_architecture_dca_dpa_dppa.png', svg: buildDcaArchitectureSvg() },
+    { file: 'wf_07_canevas_dppa_sections.png', svg: buildDppaCanevasWorkflowSvg() },
   ];
 
   for (const d of diagrams) {

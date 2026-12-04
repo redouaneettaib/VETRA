@@ -8,6 +8,7 @@ import {
   allowedManualProfiles,
   AUTH_FIGURES,
   canViewFullManual,
+  DPPA_MANUAL_SECTIONS,
   mapUserRoleToManualProfile,
   PERMISSION_MATRIX,
   PROFILE_GUIDES,
@@ -26,12 +27,15 @@ describe('Manuel d’utilisation illustré e-Reporting par profil (Web, PDF & PP
       'service',
     ]);
     expect(WORKFLOW_STAGES.length).toBe(6);
-    expect(PERMISSION_MATRIX.length).toBeGreaterThanOrEqual(10);
+    expect(PERMISSION_MATRIX.length).toBeGreaterThanOrEqual(11);
     expect(REPORTING_MANUAL_SECTIONS.length).toBe(4);
+    expect(DPPA_MANUAL_SECTIONS.length).toBe(4);
 
-    // Vérifie explicitement la gouvernance des 6 rôles dont DIRECTEUR_DCSP === DIRECTEUR_REGIONAL
+    // Vérifie explicitement la gouvernance des 8 rôles (DCA, DPA, DPPA + territoriaux)
     expect(mapUserRoleToManualProfile('ADMIN_NATIONAL')).toBe('admin');
     expect(mapUserRoleToManualProfile('DIRECTION_CENTRALE')).toBe('central');
+    expect(mapUserRoleToManualProfile('DIRECTION_DPPA')).toBe('central');
+    expect(mapUserRoleToManualProfile('DIRECTION_DCA')).toBe('central');
     expect(mapUserRoleToManualProfile('DIRECTEUR_REGIONAL')).toBe('regional');
     expect(mapUserRoleToManualProfile('DIRECTEUR_DCSP')).toBe('regional');
     expect(mapUserRoleToManualProfile('CHEF_DIVISION')).toBe('regional');
@@ -56,6 +60,7 @@ describe('Manuel d’utilisation illustré e-Reporting par profil (Web, PDF & PP
       PROFILE_GUIDES,
       WORKFLOW_STAGES,
       PERMISSION_MATRIX,
+      DPPA_MANUAL_SECTIONS,
       REPORTING_MANUAL_SECTIONS,
       WORKFLOW_DIAGRAMS,
       AUTH_FIGURES,
@@ -63,9 +68,11 @@ describe('Manuel d’utilisation illustré e-Reporting par profil (Web, PDF & PP
     expect(serialized).not.toContain('qlik');
     expect(serialized).not.toContain('vetra');
     expect(serialized).not.toContain('veille & analyse ia');
+    expect(serialized).toContain('dppa');
+    expect(serialized).toContain('section ix');
   });
 
-  it('vérifie que les 27 schémas de workflow et captures live e-Reporting existent dans public/tutoriel/images/', () => {
+  it('vérifie que les 29 schémas de workflow (DPA, DPPA & DCA) et captures live e-Reporting existent dans public/tutoriel/images/', () => {
     const imgDir = path.join(process.cwd(), 'public', 'tutoriel', 'images');
     const allFigures = [
       ...Object.values(WORKFLOW_DIAGRAMS),
@@ -74,11 +81,12 @@ describe('Manuel d’utilisation illustré e-Reporting par profil (Web, PDF & PP
         g.workflowDiagram,
         ...g.steps.flatMap((s) => s.figures ?? []),
       ]),
+      ...DPPA_MANUAL_SECTIONS.flatMap((s) => s.figures ?? []),
       ...REPORTING_MANUAL_SECTIONS.flatMap((s) => s.figures ?? []),
     ];
 
     const uniqueFiles = new Set(allFigures.map((f) => f.filename));
-    expect(uniqueFiles.size).toBeGreaterThanOrEqual(27);
+    expect(uniqueFiles.size).toBeGreaterThanOrEqual(29);
     for (const filename of uniqueFiles) {
       const fullPath = path.join(imgDir, filename);
       expect(fs.existsSync(fullPath), `Missing image ${filename}`).toBe(true);
@@ -86,9 +94,11 @@ describe('Manuel d’utilisation illustré e-Reporting par profil (Web, PDF & PP
     }
   });
 
-  it('restreint la visibilité du manuel : intégralité pour Admin et Direction centrale, section dédiée pour les autres profils', () => {
+  it('restreint la visibilité du manuel : intégralité pour Admin et Directions centrales (DCA/DPA/DPPA), section dédiée pour les autres profils', () => {
     expect(canViewFullManual('ADMIN_NATIONAL')).toBe(true);
     expect(canViewFullManual('DIRECTION_CENTRALE')).toBe(true);
+    expect(canViewFullManual('DIRECTION_DPPA')).toBe(true);
+    expect(canViewFullManual('DIRECTION_DCA')).toBe(true);
     expect(canViewFullManual('DIRECTEUR_REGIONAL')).toBe(false);
     expect(canViewFullManual('DIRECTEUR_DCSP')).toBe(false);
     expect(canViewFullManual('CHEF_DIVISION')).toBe(false);
@@ -106,6 +116,18 @@ describe('Manuel d’utilisation illustré e-Reporting par profil (Web, PDF & PP
       'regional',
       'service',
     ]);
+    expect(allowedManualProfiles('DIRECTION_DPPA')).toEqual([
+      'admin',
+      'central',
+      'regional',
+      'service',
+    ]);
+    expect(allowedManualProfiles('DIRECTION_DCA')).toEqual([
+      'admin',
+      'central',
+      'regional',
+      'service',
+    ]);
     expect(allowedManualProfiles('DIRECTEUR_REGIONAL')).toEqual(['regional']);
     expect(allowedManualProfiles('DIRECTEUR_DCSP')).toEqual(['regional']);
     expect(allowedManualProfiles('CHEF_DIVISION')).toEqual(['regional']);
@@ -116,6 +138,8 @@ describe('Manuel d’utilisation illustré e-Reporting par profil (Web, PDF & PP
     expect(resolveAuthorizedManualScope('DIRECTION_CENTRALE', 'service')).toBe(
       'service',
     );
+    expect(resolveAuthorizedManualScope('DIRECTION_DPPA', 'all')).toBe('all');
+    expect(resolveAuthorizedManualScope('DIRECTION_DCA', 'all')).toBe('all');
     expect(resolveAuthorizedManualScope('DIRECTEUR_REGIONAL', 'all')).toBe(
       'regional',
     );

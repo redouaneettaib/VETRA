@@ -10,9 +10,9 @@ async function run() {
   try {
     const tables = await prisma.$queryRawUnsafe(`
       SELECT
-        to_regclass('public."Report"')::text AS report_tbl,
-        to_regclass('public."RubricRight"')::text AS right_tbl,
-        to_regclass('public."User"')::text AS user_tbl
+        to_regclass(format('%I.%I', current_schema(), 'Report'))::text AS report_tbl,
+        to_regclass(format('%I.%I', current_schema(), 'RubricRight'))::text AS right_tbl,
+        to_regclass(format('%I.%I', current_schema(), 'User'))::text AS user_tbl
     `);
     const row = Array.isArray(tables) ? tables[0] : null;
     if (!row || !row.report_tbl || !row.right_tbl || !row.user_tbl) {
@@ -32,7 +32,13 @@ async function run() {
     await prisma.$executeRawUnsafe(`
       DO $$
       BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'CentralDivision') THEN
+        IF NOT EXISTS (
+          SELECT 1
+          FROM pg_type t
+          JOIN pg_namespace n ON n.oid = t.typnamespace
+          WHERE t.typname = 'CentralDivision'
+            AND n.nspname = current_schema()
+        ) THEN
           CREATE TYPE "CentralDivision" AS ENUM ('DPA', 'DPPA');
         END IF;
       END
@@ -54,7 +60,7 @@ async function run() {
     const rightCols = await prisma.$queryRawUnsafe(`
       SELECT 1 AS ok
       FROM information_schema.columns
-      WHERE table_schema = 'public'
+      WHERE table_schema = current_schema()
         AND table_name = 'RubricRight'
         AND column_name = 'divisionCode'
       LIMIT 1
@@ -63,9 +69,20 @@ async function run() {
       await prisma.$executeRawUnsafe(
         `ALTER TABLE "RubricRight" ADD COLUMN "divisionCode" "CentralDivision" NOT NULL DEFAULT 'DPA'`,
       );
-      await prisma.$executeRawUnsafe(
-        `ALTER TABLE "RubricRight" DROP CONSTRAINT IF EXISTS "RubricRight_pkey"`,
-      );
+      const pkRows = await prisma.$queryRawUnsafe(`
+        SELECT conname
+        FROM pg_constraint
+        WHERE conrelid = to_regclass(format('%I.%I', current_schema(), 'RubricRight'))
+          AND contype = 'p'
+      `);
+      for (const pk of Array.isArray(pkRows) ? pkRows : []) {
+        const name = String(pk.conname || '').replace(/"/g, '""');
+        if (name) {
+          await prisma.$executeRawUnsafe(
+            `ALTER TABLE "RubricRight" DROP CONSTRAINT IF EXISTS "${name}"`,
+          );
+        }
+      }
       await prisma.$executeRawUnsafe(
         `ALTER TABLE "RubricRight" ADD CONSTRAINT "RubricRight_pkey" PRIMARY KEY ("serviceId", "divisionCode", "rubricId")`,
       );
@@ -75,7 +92,7 @@ async function run() {
     const reportCols = await prisma.$queryRawUnsafe(`
       SELECT 1 AS ok
       FROM information_schema.columns
-      WHERE table_schema = 'public'
+      WHERE table_schema = current_schema()
         AND table_name = 'Report'
         AND column_name = 'divisionCode'
       LIMIT 1

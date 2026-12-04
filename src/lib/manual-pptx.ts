@@ -59,11 +59,11 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
 
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_WIDE'; // 13.33 x 7.5 in (16:9)
-  pptx.author = 'ONSSA — Direction des Produits Animaux (DPA)';
-  pptx.company = 'ONSSA · DPA';
+  pptx.author = 'ONSSA — Direction du Contrôle de l’Alimentation (DCA · DPA & DPPA)';
+  pptx.company = 'ONSSA · DCA (DPA & DPPA)';
   pptx.subject = isSingle
     ? `Manuel d’utilisation e-Reporting — ${PROFILE_GUIDES[scope].title}`
-    : 'Manuel complet d’utilisation e-Reporting (Reporting DPA — 4 Volets)';
+    : 'Manuel complet d’utilisation e-Reporting (DCA · DPA & DPPA — 4 Volets)';
   pptx.title = pptx.subject;
 
   const onssaLogo = publicAsset('ONSSA_officiel.jpg');
@@ -158,14 +158,14 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       line: { color: C.border, width: 0.75 },
     });
     slide.addText(
-      `ONSSA · Direction des Produits Animaux (DPA) — Manuel officiel e-Reporting (Reporting DPA) · ${generatedOn}`,
+      `ONSSA · Direction du Contrôle de l’Alimentation (DCA · DPA & DPPA) — Manuel officiel e-Reporting · ${generatedOn}`,
       {
         x: 0.55,
         y: 7.1,
         w: 10.5,
         h: 0.28,
         fontFace: FONT,
-        fontSize: 8.8,
+        fontSize: 8.6,
         color: C.slate500,
       },
     );
@@ -334,55 +334,55 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       });
     }
 
-    s.addText('DOCUMENTATION OFFICIELLE ILLUSTRÉE · ONSSA – DPA', {
+    s.addText('DOCUMENTATION OFFICIELLE ILLUSTRÉE · ONSSA – DCA (DPA & DPPA)', {
       x: 0.65,
       y: 1.82,
       w: 6.7,
       h: 0.3,
       fontFace: FONT,
-      fontSize: 11,
+      fontSize: 10.5,
       bold: true,
       color: C.mint,
     });
     s.addText(
       isSingle
         ? `Manuel d’utilisation\n${PROFILE_GUIDES[scope].title}`
-        : 'Manuel complet d’utilisation\ne-Reporting · Reporting DPA',
+        : 'Manuel complet d’utilisation\ne-Reporting · DCA (DPA & DPPA)',
       {
         x: 0.65,
         y: 2.18,
         w: 6.7,
         h: 1.55,
         fontFace: FONT,
-        fontSize: isSingle ? 26 : 30,
+        fontSize: isSingle ? 26 : 29,
         bold: true,
         color: C.white,
       },
     );
     s.addText(
       isSingle
-        ? `${PROFILE_GUIDES[scope].voletNumber} (${PROFILE_GUIDES[scope].rolesLabel}) — Workflow illustré, captures d’écran HD et guide complet du Reporting officiel Power BI.`
-        : 'Guide illustré en 4 volets (Administrateur national, Direction centrale, Direction régionale / Dir. DCSP / Division, Chef de service SV & DCSP), workflows officiels et Reporting Power BI.',
+        ? `${PROFILE_GUIDES[scope].voletNumber} (${PROFILE_GUIDES[scope].rolesLabel}) — Architecture DCA, espaces DPA & DPPA (Sections I–X), captures HD et Reporting officiel Power BI.`
+        : 'Guide illustré en 4 volets (Admin, Directions centrales DCA/DPA/DPPA, Direction régionale / Dir. DCSP / Division, Chef de service SV & DCSP), canevas DPA & DPPA et Reporting Power BI.',
       {
         x: 0.65,
         y: 3.84,
         w: 6.5,
         h: 1.05,
         fontFace: FONT,
-        fontSize: 13,
+        fontSize: 12.6,
         color: C.sky,
       },
     );
 
     // 4 KPI Tiles on Cover
     const kpis = [
-      { v: '12 DR', l: 'Directions régionales' },
-      { v: '76 SV', l: '71 Territoriaux + 5 DCSP' },
+      { v: 'DPA & DPPA', l: 'Pilotage transversal DCA' },
+      { v: '76 SV', l: '12 DR · 71 SV + 5 DCSP' },
       {
         v: isSingle ? PROFILE_GUIDES[scope].voletNumber : '4 Volets',
-        l: isSingle ? PROFILE_GUIDES[scope].rolesLabel : '6 Profils RBAC',
+        l: isSingle ? PROFILE_GUIDES[scope].rolesLabel : '8 Profils RBAC',
       },
-      { v: 'Power BI', l: 'Studio multi-paramètres' },
+      { v: 'Power BI', l: 'BI DPA, BI DPPA & DCA' },
     ];
     kpis.forEach((k, i) => {
       const kx = 0.65 + (i % 2) * 3.32;
@@ -482,10 +482,10 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       5.52,
       5.95,
       1.38,
-      'Session sécurisée & Cloisonnement automatique',
+      'Session unique mutualisée & Cloisonnement automatique',
       [
-        'Chaque profil accède exclusivement à son périmètre (Service, DCSP, Région ou National).',
-        'La cloche « À traiter » signale en temps réel les dossiers soumis, corrigés ou révoqués.',
+        'Un seul compte donne accès aux espaces DPA et DPPA selon votre rôle (sélection dans la barre latérale).',
+        'La cloche « À traiter » signale en temps réel les dossiers soumis, corrigés ou révoqués de la division active.',
       ],
       C.navy,
     );
@@ -533,7 +533,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     addHeader(
       s,
       'Architecture territoriale & Gouvernance',
-      'Hiérarchie nationale ONSSA – DPA : 12 DR · 12 Divisions · 76 Services',
+      'Hiérarchie nationale ONSSA · DCA (DPA & DPPA) : 12 DR · 12 Divisions · 76 Services',
     );
     addImageFrame(
       s,
@@ -542,7 +542,115 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.32,
       12.23,
       5.24,
-      'Cloisonnement serveur strict des 6 rôles : Admin national, Direction centrale, DR & Dir. DCSP (droit de regard sans validation), Chef de division (validation) et Chef de service (71 SV + 5 DCSP)',
+      'Cloisonnement serveur strict des 8 rôles : Admin national, Directions centrales (DCA, DPA, DPPA), DR & Dir. DCSP (droit de regard), Chef de division (validation) et Chef de service (71 SV + 5 DCSP)',
+    );
+  }
+
+  // =========================================================================
+  // DEDICATED DPPA & DCA SLIDES (3 ILLUSTRATED SLIDES FOR ALL PROFILES)
+  // =========================================================================
+  {
+    const sArch = pptx.addSlide();
+    addHeader(
+      sArch,
+      'Architecture multidivisionnelle · Direction du Contrôle de l’Alimentation (DCA)',
+      'Plateforme unique e-Reporting : Pilotage transversal DCA, Espace DPA & Espace DPPA',
+    );
+    addImageFrame(
+      sArch,
+      WORKFLOW_DIAGRAMS.dcaArchitecture.filename,
+      0.55,
+      1.32,
+      12.23,
+      5.24,
+      'Authentification unique et comptes mutualisés pour 76 Services (71 SV + 5 DCSP), 2 espaces métiers indépendants (DPA & DPPA), 8 rôles RBAC et pilotage transversal DCA',
+    );
+  }
+
+  {
+    const sCan = pptx.addSlide();
+    addHeader(
+      sCan,
+      'Espace DPPA · Division des Produits de la Pêche et de l’Aquaculture',
+      'Canevas mensuel officiel DPPA (Sections I à X) & Section IX auto-calculée',
+    );
+    addImageFrame(
+      sCan,
+      WORKFLOW_DIAGRAMS.dppaCanevas.filename,
+      0.55,
+      1.32,
+      12.23,
+      5.24,
+      '11 rubriques officielles (Sections I à X), quantités en Tonnes à 2 décimales, Rappels dynamiques Section III, périmètre DCSP (V, VI & IX) et Section IX 100 % auto-calculée (lecture seule, non bloquante)',
+    );
+  }
+
+  {
+    const sOps = pptx.addSlide();
+    addHeader(
+      sOps,
+      'Espace DPPA & Pilotage transversal DCA · Exploitation opérationnelle',
+      'Saisie DPPA, Périmètre DCSP, Reporting BI DPPA & Tableau de bord transversal DCA',
+    );
+    addBulletCard(
+      sOps,
+      0.55,
+      1.36,
+      5.95,
+      2.65,
+      '1. Règles de saisie DPPA & Périmètre DCSP',
+      [
+        'Tonnes (T) validées à 2 décimales (0,00 T) ; effectifs, PV, inspections et certificats en entiers >= 0.',
+        'Section III (Rappels/Retraits) : tableau dynamique multi-lignes (ou validation à vide si aucun rappel).',
+        'Section IX (Certification) : agrégation automatique en temps réel depuis I, IV, IV bis et V (lecture seule, non bloquante).',
+        'Services frontaliers DCSP (5 postes) : habilitation automatique sur Sections V, VI (9 destinations + CSE) et IX.',
+      ],
+      C.teal,
+    );
+    addBulletCard(
+      sOps,
+      6.83,
+      1.36,
+      5.95,
+      2.65,
+      '2. Workflow indépendant & Consolidation DPPA',
+      [
+        'Un service dispose d’un rapport DPA et d’un rapport DPPA totalement indépendants pour un même mois.',
+        'Validation (VALIDE) et révocation (REVOQUE DV / REVOQUE DC) tracées séparément pour chaque division.',
+        'Carte interactive des 12 Régions et tableau de bord dédiés aux taux de transmission et de validation DPPA.',
+        'Barre « Total consolidé DPPA » (National, DR ou Division) : exports 1 clic Excel (.xlsx), PDF et E-mail.',
+      ],
+      C.navy,
+    );
+    addBulletCard(
+      sOps,
+      0.55,
+      4.24,
+      5.95,
+      2.65,
+      '3. Reporting officiel BI DPPA & Exports dédiés',
+      [
+        'Consolide exclusivement les rapports DPPA au statut VALIDE sur votre périmètre territorial.',
+        '4 onglets BI : Tableau de bord (8 KPI Pêche & Aquaculture), Indicateurs DPPA, Suivi des transmissions et Détail par rubrique.',
+        'Studio Power BI multi-paramètres : comparaisons Période, Année et Entre années (Ensemble ou Fiches).',
+        'Classeur Excel DPPA multi-feuilles fidèle au canevas (Sections I–X) et rapport exécutif PDF institutionnel.',
+      ],
+      C.tealBright,
+    );
+    addBulletCard(
+      sOps,
+      6.83,
+      4.24,
+      5.95,
+      2.65,
+      '4. Pilotage transversal DCA (DIRECTION_DCA & Admin)',
+      [
+        'Vue consolidée globale (taux de transmission, taux de validation, retards et rapports manquants DPA & DPPA).',
+        'Ségrégation stricte : les grandeurs métiers DPA et DPPA restent toujours présentées séparément (zéro mélange d’unités).',
+        'Comparatif des 12 Régions DPA vs DPPA (Mensuel, Annuel, Interannuel) et accès direct aux rapports manquants.',
+        'Exports transversaux DCA en 1 clic : Dossier exécutif PDF, Classeur Excel multi-onglets et envoi par E-mail.',
+      ],
+      C.amber,
     );
   }
 
@@ -593,10 +701,10 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       5.42,
       5.95,
       1.48,
-      'Typage Provincial vs Frontalier (DCSP)',
+      'Typage Provincial vs Frontalier (DCSP) — DPA & DPPA',
       [
-        'PROVINCIAL active par défaut 19 rubriques (Sections I, II, III, V et VI).',
-        'FRONTALIER (DCSP) active par défaut la Section IV (Contrôles à l’importation).',
+        'PROVINCIAL : 19 rubriques DPA (I, II, III, V, VI) + 11 rubriques DPPA (Sections I à X).',
+        'FRONTALIER (DCSP) : Section IV en DPA + Sections V, VI et IX auto-calculée en DPPA.',
       ],
       C.teal,
     );
@@ -605,7 +713,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     addHeader(
       s2,
       'Volet 1 · Administrateur national (ADMIN_NATIONAL)',
-      'Comptes utilisateurs (6 rôles), Habilitations par rubrique & Messagerie',
+      'Comptes utilisateurs (8 rôles), Habilitations DPA / DPPA & Messagerie',
     );
     addImageFrame(
       s2,
@@ -614,7 +722,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       3.92,
       3.12,
-      'Comptes, 6 rôles RBAC & alertes MDP',
+      'Comptes, 8 rôles RBAC & alertes MDP',
     );
     addImageFrame(
       s2,
@@ -623,7 +731,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       3.92,
       3.12,
-      'Habilitations fines par rubrique',
+      'Habilitations par rubrique (DPA & DPPA)',
     );
     addImageFrame(
       s2,
@@ -640,10 +748,10 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       4.98,
       6.0,
       1.92,
-      'Gestion des 6 rôles & habilitations fines',
+      'Gestion des 8 rôles & habilitations DPA / DPPA',
       [
-        'Assignez le rôle exact : DIRECTEUR_DCSP (droit de regard rattaché au DR) vs CHEF_SERVICE (saisie).',
-        'Activez ou masquez chaque rubrique par service : la jauge 100 % se recalcule aussitôt.',
+        'Assignez les rôles centraux dédiés (DIRECTION_CENTRALE DPA, DIRECTION_DPPA, DIRECTION_DCA) et territoriaux.',
+        'Basculez entre DPA et DPPA dans « Habilitations » : la jauge 100 % se recalcule par division.',
         'Désactivation instantanée d’un compte sans perte de l’historique d’audit.',
       ],
       C.teal,
@@ -671,8 +779,8 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     const s1 = pptx.addSlide();
     addHeader(
       s1,
-      'Volet 2 · Direction centrale (DIRECTION_CENTRALE)',
-      'Pilotage national en temps réel & Carte interactive des 12 Régions du Maroc',
+      'Volet 2 · Directions centrales (DCA · DPA · DPPA)',
+      'Pilotage national (DPA, DPPA & DCA) & Carte interactive des 12 Régions',
     );
     addImageFrame(
       s1,
@@ -681,7 +789,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       5.95,
       3.62,
-      'Tableau de bord national — 76 services attendus, taux de validation et filtres Type/DR',
+      'Tableau de bord national — 76 services attendus (DPA ou DPPA), taux de validation et filtres Type/DR',
     );
     addImageFrame(
       s1,
@@ -690,7 +798,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       5.95,
       3.62,
-      'Carte interactive des 12 Régions du Maroc et classement avec écarts mensuels',
+      'Carte interactive des 12 Régions du Maroc et classement avec écarts mensuels (DPA & DPPA)',
     );
     addBulletCard(
       s1,
@@ -698,10 +806,10 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       5.42,
       12.23,
       1.48,
-      'Suivi opérationnel national (71 SV territoriaux + 5 SV frontaliers DCSP)',
+      'Suivi opérationnel national cloisonné par division (DPA · DPPA · Pilotage transversal DCA)',
       [
-        'Filtrez par période (Mois/Année), type de service (Tous / Provinciaux / Frontaliers DCSP) ou Direction régionale.',
-        'Cliquez sur n’importe quelle carte KPI ou sur une région de la carte interactive pour afficher la liste exacte des services et relancer les retards.',
+        'DIRECTION_CENTRALE pilote DPA, DIRECTION_DPPA pilote DPPA et DIRECTION_DCA supervise les deux divisions avec ségrégation stricte des unités.',
+        'Filtrez par période, type de service (71 SV / 5 DCSP) ou DR et cliquez sur une région ou un rapport manquant pour relancer les retards.',
       ],
       C.teal,
     );
@@ -709,8 +817,8 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     const s2 = pptx.addSlide();
     addHeader(
       s2,
-      'Volet 2 · Direction centrale (DIRECTION_CENTRALE)',
-      'Contrôle national, Validation, Révocation DC & Total consolidé multi-services',
+      'Volet 2 · Directions centrales (DCA · DPA · DPPA)',
+      'Contrôle national, Validation, Révocation DC & Total consolidé (DPA & DPPA)',
     );
     addImageFrame(
       s2,
@@ -727,10 +835,10 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       4.0,
       2.62,
-      'Total consolidé en 1 clic',
+      'Total consolidé DPA / DPPA en 1 clic',
       [
-        'Consolide automatiquement les rapports validés (National ou par DR).',
-        'Recalcule les totaux DPA, TIAC et établissements II.A/II.B sans ressaisie.',
+        'Consolide automatiquement les rapports validés de la division active (National ou par DR).',
+        'Recalcule les totaux DPA (TIAC, II.A/II.B) ou DPPA (Sections I–X & IX) sans ressaisie.',
         'Export immédiat en Excel (.xlsx), PDF officiel ou envoi E-mail.',
       ],
       C.teal,
@@ -743,9 +851,9 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       2.66,
       'Contrôle qualité & Révocation DC',
       [
-        'Cloche « À traiter » pour filtrer les rapports SOUMIS et CORRIGE.',
-        'Validation officielle (VALIDE) ou Révocation motivée (REVOQUE DC).',
-        'La révocation DC rouvre le rapport chez le service avec motif tracé.',
+        'Cloche « À traiter » pour filtrer les rapports SOUMIS et CORRIGE de la division.',
+        'Validation officielle (VALIDE) ou Révocation motivée (REVOQUE DC) par DPA ou DPPA.',
+        'DIRECTION_DCA consulte et exporte le tableau de bord transversal sans interférer dans le workflow.',
       ],
       C.rose,
     );
@@ -786,10 +894,10 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       5.42,
       5.95,
       1.48,
-      'Directeur régional (DIRECTEUR_REGIONAL)',
+      'Directeur régional (DIRECTEUR_REGIONAL — Compte unique DPA & DPPA)',
       [
-        'Droit de regard complet sur les SV territoriaux et le service DCSP de sa région (ne saisit pas, ne valide pas).',
-        'Exporte le Total consolidé régional et exploite le Reporting officiel Power BI de sa région.',
+        'Droit de regard complet sur les SV territoriaux et le service DCSP de sa région dans DPA et DPPA (ne saisit pas, ne valide pas).',
+        'Bascule d’un clic entre DPA et DPPA pour exporter le Total consolidé régional et consulter Power BI.',
       ],
       C.navyMid,
     );
@@ -799,10 +907,10 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       5.42,
       5.95,
       1.48,
-      'Directeur DCSP (DIRECTEUR_DCSP — Équivalent DR)',
+      'Directeur DCSP (DIRECTEUR_DCSP — Compte unique DPA & DPPA)',
       [
         'Rôle strictement équivalent au Directeur régional : droit de regard uniquement (ne saisit pas, ne valide pas).',
-        'Suit la Section IV de son service DCSP en lecture seule, télécharge les exports validés et utilise Power BI.',
+        'Suit la Section IV (DPA) et les Sections V, VI & IX (DPPA) de son poste DCSP, télécharge les exports et utilise Power BI.',
       ],
       C.teal,
     );
@@ -811,7 +919,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     const sB = pptx.addSlide();
     addHeader(
       sB,
-      'Volet 3 · Chef de division vétérinaire (CHEF_DIVISION)',
+      'Volet 3 · Chef de division vétérinaire (CHEF_DIVISION — DPA & DPPA)',
       'Contrôle qualité, Validation (VALIDE), Révocation (REVOQUE DV) & Total consolidé',
     );
     addImageFrame(
@@ -821,7 +929,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       7.95,
       5.14,
-      'Chef de division — Contrôle détaillé des dossiers SOUMIS/CORRIGE (SV & DCSP), validation et Total consolidé division',
+      'Chef de division — Contrôle détaillé des dossiers SOUMIS/CORRIGE (DPA & DPPA, SV & DCSP), validation et Total consolidé',
     );
     addBulletCard(
       sB,
@@ -829,11 +937,11 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       4.0,
       2.62,
-      'Arbitrage exclusif au niveau régional',
+      'Arbitrage exclusif par division (DPA & DPPA)',
       [
-        'Seul le Chef de division valide (VALIDE) ou révoque (REVOQUE DV) les rapports de la division.',
-        'Valide à la fois les SV territoriaux et le service frontalier DCSP rattaché.',
-        'La validation alimente aussitôt les tableaux BI du DR, du Dir. DCSP et de la DC.',
+        'Seul le Chef de division valide (VALIDE) ou révoque (REVOQUE DV) les rapports DPA et DPPA de la division.',
+        'Valide à la fois les SV territoriaux et le service frontalier DCSP rattaché de façon indépendante par division.',
+        'La validation alimente aussitôt Power BI (DPA/DPPA) et le tableau de bord transversal DCA.',
       ],
       C.teal,
     );
@@ -845,9 +953,9 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       2.66,
       'Révocation motivée & Consolidation',
       [
-        'En cas d’anomalie, renvoie en REVOQUE DV avec motif obligatoire précis.',
+        'En cas d’anomalie, renvoie en REVOQUE DV avec motif obligatoire précis sur la division concernée.',
         'Le rapport se déverrouille aussitôt chez le Chef de service pour retransmission (CORRIGE).',
-        'Export 1 clic du Total consolidé division en Excel / PDF.',
+        'Export 1 clic du Total consolidé division (DPA ou DPPA) en Excel / PDF.',
       ],
       C.rose,
     );
@@ -876,8 +984,8 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     const s2 = pptx.addSlide();
     addHeader(
       s2,
-      'Volet 4 · Chef de service vétérinaire (SV Provincial & Frontalier DCSP)',
-      'Saisie en cascade, Sommaire du canevas, Saisie DCSP (Section IV) et Correction',
+      'Volet 4 · Chef de service vétérinaire (SV Provincial & DCSP — DPA & DPPA)',
+      'Saisie guidée DPA & DPPA (Sections I–X), DCSP (IV / V–VI–IX) et Correction',
     );
     addImageFrame(
       s2,
@@ -886,7 +994,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       3.92,
       3.12,
-      'SV Provincial : cascade & totaux Σ',
+      'SV Provincial : cascade DPA & totaux Σ',
     );
     addImageFrame(
       s2,
@@ -904,7 +1012,7 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.36,
       3.92,
       3.12,
-      'SV Frontalier DCSP : Section IV',
+      'SV Frontalier DCSP : IV (DPA) · V/VI/IX (DPPA)',
     );
     addBulletCard(
       s2,
@@ -912,11 +1020,11 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       4.98,
       6.0,
       1.92,
-      'Saisie fiable et sans erreur de calcul',
+      'Un seul compte pour DPA et DPPA',
       [
-        'Enregistrement en brouillon illimité et totaux automatiques Σ en temps réel.',
-        'Rubrique I.D (TIAC) : ajoutez 1 ligne par foyer ou validez à vide si aucun foyer.',
-        'Soumission sécurisée à 100 % : le DR / Dir. DCSP consulte et le Chef de division valide.',
+        'Basculez entre DPA (19 rubriques / Sec. IV DCSP) et DPPA (Sections I–X à 2 décimales / Sec. V, VI & IX DCSP).',
+        'Rappels DPPA Section III & TIAC DPA I.D en tableau dynamique ; Section IX DPPA auto-calculée en lecture seule.',
+        'Soumission indépendante à 100 % par division : le DR/Dir. DCSP consulte et le Chef de division valide.',
       ],
       C.teal,
     );
@@ -928,8 +1036,8 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       1.92,
       'Traitement rapide d’une révocation (REVOQUE DV / DC)',
       [
-        'Un bandeau rouge affiche le motif exact transmis par le Chef de division ou la DC.',
-        'Le formulaire se déverrouille aussitôt : corrigez uniquement les rubriques ciblées.',
+        'Un bandeau rouge affiche le motif exact transmis par le Chef de division ou la Direction centrale (DPA ou DPPA).',
+        'Le formulaire se déverrouille aussitôt : corrigez uniquement les rubriques ciblées sans impacter l’autre division.',
         'Cliquez sur « Retransmettre le rapport corrigé » (statut CORRIGE) pour validation.',
       ],
       C.rose,
@@ -1137,10 +1245,10 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
     const s = pptx.addSlide();
     addHeader(
       s,
-      'Synthèse & Matrice des droits (RBAC)',
+      'Synthèse & Matrice des droits (RBAC · DCA / DPA / DPPA)',
       scope === 'regional' || scope === 'service'
-        ? `Vos droits et périmètre — ${PROFILE_GUIDES[scope].title}`
-        : 'Matrice complète des droits et responsabilités des 6 profils',
+        ? `Vos droits et périmètre (DPA & DPPA) — ${PROFILE_GUIDES[scope].title}`
+        : 'Matrice complète des droits et responsabilités (8 rôles RBAC — DCA · DPA & DPPA)',
     );
 
     const headerCells: PptxGenJS.TableCell[] =
@@ -1154,12 +1262,12 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
         : scope === 'service'
           ? [
               { text: 'Module / Action', options: { bold: true, color: C.white, fill: { color: C.navy } } },
-              { text: 'Chef de service (SV provincial & frontalier DCSP)', options: { bold: true, color: C.white, fill: { color: C.teal }, align: 'center' } },
+              { text: 'Chef de service (SV provincial & frontalier DCSP — DPA & DPPA)', options: { bold: true, color: C.white, fill: { color: C.teal }, align: 'center' } },
             ]
           : [
               { text: 'Module / Action', options: { bold: true, color: C.white, fill: { color: C.navy } } },
               { text: 'Admin', options: { bold: true, color: C.white, fill: { color: C.navy }, align: 'center' } },
-              { text: 'Dir. centrale', options: { bold: true, color: C.white, fill: { color: C.teal }, align: 'center' } },
+              { text: 'Dir. centrales', options: { bold: true, color: C.white, fill: { color: C.teal }, align: 'center' } },
               { text: 'Dir. régionale', options: { bold: true, color: C.white, fill: { color: C.navyMid }, align: 'center' } },
               { text: 'Dir. DCSP', options: { bold: true, color: C.white, fill: { color: C.navyMid }, align: 'center' } },
               { text: 'Chef division', options: { bold: true, color: C.white, fill: { color: C.teal }, align: 'center' } },
@@ -1202,12 +1310,12 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
 
     s.addTable([headerCells, ...bodyRows], {
       x: 0.55,
-      y: 1.32,
+      y: 1.26,
       w: 12.23,
       colW,
-      rowH: 0.44,
+      rowH: 0.4,
       fontFace: FONT,
-      fontSize: scope === 'all' || scope === 'admin' || scope === 'central' ? 8.3 : 9.8,
+      fontSize: scope === 'all' || scope === 'admin' || scope === 'central' ? 7.8 : 9.2,
       color: C.slate900,
       border: { type: 'solid', color: C.border, pt: 0.7 },
       valign: 'middle',
@@ -1224,14 +1332,14 @@ export async function buildUserManualPptx(scope: 'all' | ManualProfileKey) {
       line: { color: C.teal, width: 1 },
     });
     s.addText(
-      'Règle de gouvernance : le Directeur régional et le Directeur DCSP exercent un droit de regard en lecture seule (ne saisissent pas, ne valident pas) ; la validation relève du Chef de division ou de la Direction centrale.',
+      'Règle de gouvernance (DCA · DPA & DPPA) : le Directeur régional et le Directeur DCSP exercent un droit de regard en lecture seule ; la validation relève du Chef de division ou de la Direction centrale (DPA / DPPA).',
       {
         x: 0.75,
         y: 6.46,
         w: 11.83,
         h: 0.34,
         fontFace: FONT,
-        fontSize: 9.8,
+        fontSize: 9.4,
         bold: true,
         color: C.navy,
       },

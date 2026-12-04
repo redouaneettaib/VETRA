@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Download,
   FileText,
+  Fish,
   GitBranch,
   Landmark,
   Lock,
@@ -26,6 +27,7 @@ import {
   allowedManualProfiles,
   AUTH_FIGURES,
   canViewFullManual,
+  DPPA_MANUAL_SECTIONS,
   mapUserRoleToManualProfile,
   PERMISSION_MATRIX,
   PROFILE_GUIDES,
@@ -50,20 +52,20 @@ const PROFILE_TABS: {
   },
   {
     key: 'central',
-    label: 'Direction centrale',
-    sublabel: 'Pilotage & validation nationale',
+    label: 'Directions centrales (DCA / DPA / DPPA)',
+    sublabel: 'Pilotage national & transversal',
     Icon: Landmark,
   },
   {
     key: 'regional',
     label: 'Direction régionale & DCSP',
-    sublabel: 'DR, Dir. DCSP & Chef division',
+    sublabel: 'DR, Dir. DCSP & Chef division (DPA & DPPA)',
     Icon: MapPin,
   },
   {
     key: 'service',
     label: 'Chef de service',
-    sublabel: 'SV provincial & frontalier DCSP',
+    sublabel: 'SV provincial & DCSP (DPA & DPPA)',
     Icon: Building2,
   },
 ];
@@ -80,7 +82,7 @@ const STAGE_BADGE_STYLES: Record<
   emerald: 'bg-emerald-50 text-emerald-800 border-emerald-300',
 };
 
-type ManualChapter = 'profile' | 'workflow' | 'reporting';
+type ManualChapter = 'profile' | 'dppa' | 'workflow' | 'reporting';
 
 function FigureCard({
   figure,
@@ -162,21 +164,21 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
           <div className="min-w-0 max-w-2xl">
             <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-200 mb-1.5">
               <BookOpen size={15} aria-hidden="true" />
-              Documentation officielle illustrée · e-Reporting · Reporting DPA · ONSSA
+              Documentation officielle illustrée · e-Reporting · DCA (DPA &amp; DPPA) · ONSSA
             </div>
             <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
               {fullAccess
-                ? 'Manuel complet d’utilisation illustré (4 Volets)'
+                ? 'Manuel complet d’utilisation illustré — DCA, DPA & DPPA (4 Volets)'
                 : userRole === 'DIRECTEUR_DCSP'
-                  ? 'Manuel d’utilisation illustré — Directeur DCSP (Droit de regard)'
+                  ? 'Manuel d’utilisation illustré — Directeur DCSP (DPA & DPPA)'
                   : `Manuel d’utilisation illustré — ${activeGuide.title}`}
             </h2>
             <p className="mt-1.5 text-sm md:text-base text-blue-100">
               {fullAccess
-                ? 'Guides opérationnels illustrés pour tous les profils (captures d’écran HD + schémas de workflow officiels), gouvernance RBAC et Reporting officiel Power BI — téléchargeables en PDF et PowerPoint (PPTX).'
+                ? 'Guides opérationnels illustrés pour tous les profils (8 rôles RBAC), architecture multidivisionnelle DCA, canevas officiel DPPA (Sections I–X & Section IX auto-calculée), workflows et Reporting Power BI — téléchargeables en PDF et PowerPoint (PPTX).'
                 : userRole === 'DIRECTEUR_DCSP'
-                  ? 'Guide opérationnel illustré équivalent à celui du Directeur régional : droit de regard sur votre poste frontalier DCSP (sans saisie ni validation) et guide complet du Reporting Power BI — téléchargeables en PDF et PowerPoint (PPTX).'
-                  : 'Guide opérationnel illustré dédié à votre profil (captures d’écran HD + schémas de workflow officiels) et guide complet du Reporting Power BI — téléchargeables en PDF et PowerPoint (PPTX).'}
+                  ? 'Guide opérationnel illustré équivalent à celui du Directeur régional : droit de regard sur votre poste frontalier DCSP en DPA (Section IV) et en DPPA (Sections V, VI & IX), et guide du Reporting Power BI — téléchargeables en PDF et PowerPoint (PPTX).'
+                  : 'Guide opérationnel illustré dédié à votre profil sur les espaces DPA et DPPA (captures HD + schémas de workflow officiels) et guide complet du Reporting Power BI — téléchargeables en PDF et PowerPoint (PPTX).'}
             </p>
           </div>
 
@@ -235,21 +237,21 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
         {/* Institutional Scope Strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 pt-2 border-t border-white/15 text-xs">
           <div className="rounded-xl bg-white/10 px-3 py-2">
-            <span className="block text-teal-200 font-bold">12 DR · 12 Divisions</span>
-            <span className="text-blue-100">Couverture nationale ONSSA</span>
+            <span className="block text-teal-200 font-bold">DCA · DPA &amp; DPPA</span>
+            <span className="text-blue-100">2 espaces métiers + pilotage DCA</span>
           </div>
           <div className="rounded-xl bg-white/10 px-3 py-2">
-            <span className="block text-teal-200 font-bold">76 Services officiels</span>
+            <span className="block text-teal-200 font-bold">12 DR · 76 Services</span>
             <span className="text-blue-100">71 SV territoriaux + 5 DCSP</span>
           </div>
           <div className="rounded-xl bg-white/10 px-3 py-2">
-            <span className="block text-teal-200 font-bold">Workflows & Captures HD</span>
-            <span className="text-blue-100">Cliquez sur une image pour zoomer</span>
+            <span className="block text-teal-200 font-bold">8 Profils RBAC &amp; HD</span>
+            <span className="text-blue-100">Cliquez sur un schéma pour zoomer</span>
           </div>
           <div className="rounded-xl bg-white/10 px-3 py-2">
-            <span className="block text-teal-200 font-bold">Éditions PDF & PPTX</span>
+            <span className="block text-teal-200 font-bold">Éditions PDF &amp; PPTX</span>
             <span className="text-blue-100">
-              {fullAccess ? 'Accès complet (4 volets)' : `Dédié : ${activeGuide.title}`}
+              {fullAccess ? 'Accès complet (4 volets + DPPA)' : `Dédié : ${activeGuide.title}`}
             </span>
           </div>
         </div>
@@ -269,6 +271,7 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                 : `Mon guide illustré (${activeGuide.title})`,
               ClipboardList,
             ],
+            ['dppa', 'Espace DPPA & Pilotage DCA', Fish],
             [
               'workflow',
               fullAccess
@@ -518,6 +521,69 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
         </div>
       )}
 
+      {/* CHAPTER 1B: DEDICATED DPPA (PÊCHE & AQUACULTURE) & DCA TRANSVERSAL GUIDE */}
+      {chapter === 'dppa' && (
+        <div className="space-y-5">
+          <article className="panel space-y-4 border-l-4 border-l-teal">
+            <div>
+              <h3 className="text-lg font-bold text-navy flex items-center gap-2">
+                <Fish size={18} className="text-teal" aria-hidden="true" />
+                Espace DPPA (Pêche &amp; Aquaculture) &amp; Architecture multidivisionnelle DCA
+              </h3>
+              <p className="text-sm text-slate-700 leading-relaxed mt-1">
+                Sous l’égide de la <strong>Direction du Contrôle de l’Alimentation (DCA)</strong>,
+                la plateforme unique <strong>e-Reporting</strong> fédère l’espace existant{' '}
+                <strong>DPA</strong> (Produits Animaux) et le nouvel espace métier{' '}
+                <strong>DPPA</strong> (Produits de la Pêche et de l’Aquaculture). Chaque service
+                utilise un seul identifiant mutualisé pour saisir et suivre deux rapports mensuels
+                strictement indépendants, alimentant respectivement le Reporting BI DPA, le
+                Reporting BI DPPA et le tableau de bord transversal DCA.
+              </p>
+            </div>
+          </article>
+
+          {DPPA_MANUAL_SECTIONS.map((section) => (
+            <article key={section.id} className="panel space-y-4">
+              <div className="border-b border-slate-100 pb-3">
+                <h4 className="text-base font-bold text-navy">
+                  {section.title}
+                </h4>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  {section.subtitle}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {section.items.map((item) => (
+                  <div
+                    key={item.label}
+                    className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-1"
+                  >
+                    <h5 className="text-sm font-bold text-navy">
+                      {item.label}
+                    </h5>
+                    <p className="text-xs text-slate-700 leading-relaxed">
+                      {item.description}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              {section.figures && section.figures.length > 0 && (
+                <div className="space-y-3 pt-1">
+                  {section.figures.map((f) => (
+                    <FigureCard
+                      key={f.filename}
+                      figure={f}
+                      badge="Architecture DCA / DPPA"
+                      onZoom={setLightbox}
+                    />
+                  ))}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+
       {/* CHAPTER 2: VISUAL WORKFLOWS & ROLE-SCOPED PERMISSIONS MATRIX */}
       {chapter === 'workflow' && (
         <div className="space-y-5">
@@ -636,8 +702,8 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
               </h3>
               <p className="text-xs text-slate-600 mt-0.5">
                 {fullAccess
-                  ? 'Synthèse des accès et actions autorisées pour l’ensemble des 6 rôles de la plateforme.'
-                  : 'Synthèse des accès et actions autorisées pour votre profil.'}
+                  ? 'Synthèse des accès et actions autorisées pour l’ensemble des 8 rôles de la plateforme (DCA · DPA & DPPA).'
+                  : 'Synthèse des accès et actions autorisées pour votre profil (DPA & DPPA).'}
               </p>
             </div>
             <div className="scroll">
@@ -648,7 +714,7 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
                     {fullAccess ? (
                       <>
                         <th>Admin national</th>
-                        <th>Direction centrale</th>
+                        <th>Directions centrales (DCA / DPA / DPPA)</th>
                         <th>Directeur régional</th>
                         <th>Directeur DCSP</th>
                         <th>Chef de division</th>
@@ -714,11 +780,13 @@ export default function UserManual({ userRole }: { userRole?: string | null }) {
               <p className="text-sm text-slate-700 leading-relaxed mt-1">
                 Le module <strong>Reporting officiel</strong> consolide
                 exclusivement les rapports au statut <strong>VALIDE</strong> dans
-                votre périmètre autorisé (Service vétérinaire, Direction régionale
-                ou National). Il associe un tableau de bord exécutif DPA, un
-                studio d’analyse multi-paramètres Power BI (1 à 8 paramètres,
-                comparaisons sur la période, sur l’année ou entre années, mode
-                Ensemble ou Séparément) et des exports synchronisés Excel / PDF.
+                votre division active (<strong>DPA</strong> ou <strong>DPPA</strong>)
+                et votre périmètre autorisé (Service vétérinaire, Direction DCSP,
+                Direction régionale ou National). Il associe un tableau de bord
+                exécutif (8 KPI DPA ou 8 KPI DPPA), un studio d’analyse
+                multi-paramètres Power BI (1 à 8 paramètres, comparaisons sur la
+                période, sur l’année ou entre années, mode Ensemble ou Séparément)
+                et des exports synchronisés Excel / PDF.
               </p>
             </div>
             <FigureCard

@@ -93,12 +93,22 @@ export const WORKFLOW_DIAGRAMS = {
     'Guide visuel annoté du Studio Power BI multi-paramètres (sélection 1–8 paramètres, horizons Période / Année / Entre années, mode Ensemble vs Séparément et tableau croisé)',
     'workflow',
   ),
+  dcaArchitecture: fig(
+    'wf_06_architecture_dca_dpa_dppa.png',
+    'Architecture multidivisionnelle e-Reporting (DCA · DPA & DPPA) : authentification unique, comptes mutualisés, cloisonnement des espaces métiers et gouvernance des 8 rôles',
+    'workflow',
+  ),
+  dppaCanevas: fig(
+    'wf_07_canevas_dppa_sections.png',
+    'Canevas officiel DPPA (Sections I à X) : règles décimales 2 chiffres en Tonnes, rappels dynamiques Section III, périmètre DCSP (V, VI & IX), Section IX auto-calculée et Reporting BI DPPA',
+    'workflow',
+  ),
 } as const;
 
 export const AUTH_FIGURES: ManualFigure[] = [
   fig(
     '01_connexion.png',
-    'Écran de connexion officiel e-Reporting (Reporting DPA — ONSSA) avec authentification sécurisée par profil',
+    'Écran de connexion officiel e-Reporting (DCA · DPA & DPPA — ONSSA) avec authentification unique sécurisée par profil',
     'screen',
   ),
   fig(
@@ -112,6 +122,7 @@ export const AUTH_FIGURES: ManualFigure[] = [
  * Maps each application Role to its dedicated manual volet.
  * Note: DIRECTEUR_DCSP has an oversight / "droit de regard" role (no data entry,
  * no validation), strictly equivalent to DIRECTEUR_REGIONAL on his DCSP scope.
+ * DIRECTION_DPPA and DIRECTION_DCA share the central national pilotage volet.
  */
 export function mapUserRoleToManualProfile(
   role?: string | null,
@@ -120,6 +131,8 @@ export function mapUserRoleToManualProfile(
     case 'ADMIN_NATIONAL':
       return 'admin';
     case 'DIRECTION_CENTRALE':
+    case 'DIRECTION_DPPA':
+    case 'DIRECTION_DCA':
       return 'central';
     case 'DIRECTEUR_REGIONAL':
     case 'DIRECTEUR_DCSP':
@@ -132,7 +145,12 @@ export function mapUserRoleToManualProfile(
 }
 
 export function canViewFullManual(role?: string | null): boolean {
-  return role === 'ADMIN_NATIONAL' || role === 'DIRECTION_CENTRALE';
+  return (
+    role === 'ADMIN_NATIONAL' ||
+    role === 'DIRECTION_CENTRALE' ||
+    role === 'DIRECTION_DPPA' ||
+    role === 'DIRECTION_DCA'
+  );
 }
 
 export function allowedManualProfiles(
@@ -227,6 +245,15 @@ export const WORKFLOW_STAGES: WorkflowStage[] = [
 ];
 
 export const PERMISSION_MATRIX: PermissionMatrixRow[] = [
+  {
+    capability: 'Espaces métiers (DCA / DPA / DPPA)',
+    admin: 'DCA + DPA + DPPA (complet)',
+    central: 'DPA (DC DPA) · DPPA (DC DPPA) · DCA+DPA+DPPA (DC DCA)',
+    regional: 'DPA & DPPA (compte unique)',
+    dcspDirector: 'DPA & DPPA (compte unique)',
+    division: 'DPA & DPPA (compte unique)',
+    service: 'DPA & DPPA (compte unique)',
+  },
   {
     capability: 'Périmètre des données',
     admin: 'National (12 DR · 76 SV)',
@@ -326,18 +353,18 @@ export const PROFILE_GUIDES: Record<ManualProfileKey, ManualProfileGuide> = {
     title: 'Administrateur national',
     rolesLabel: 'ADMIN_NATIONAL',
     scopeSummary:
-      'Périmètre national complet : 12 Directions régionales, 12 Divisions vétérinaires, 71 SV territoriaux et 5 SV frontaliers DCSP (76 services officiels).',
+      'Périmètre national complet sur tous les espaces (DCA, DPA & DPPA) : 12 Directions régionales, 12 Divisions vétérinaires, 71 SV territoriaux et 5 SV frontaliers DCSP (76 services officiels).',
     mission:
-      'Paramétrer la structure territoriale, gérer le cycle de vie des comptes utilisateurs et des 6 rôles officiels, configurer les habilitations de rubriques par service, traiter les demandes de réinitialisation de mot de passe et vérifier la messagerie.',
+      'Paramétrer la structure territoriale, gérer le cycle de vie des comptes utilisateurs et des 8 rôles officiels (incluant Direction DPPA et Direction DCA), définir les divisions autorisées (DPA / DPPA), configurer les habilitations de rubriques DPA et DPPA par service, traiter les réinitialisations de mot de passe et vérifier la messagerie.',
     keyModules: [
       'Administration — Organisation nationale (12 DR & 12 Divisions)',
       'Administration — Services (71 SV territoriaux + 5 SV frontaliers DCSP)',
-      'Administration — Comptes utilisateurs, rôles & demandes de réinitialisation MDP',
-      'Administration — Habilitations du service par rubrique',
+      'Administration — Comptes utilisateurs (8 rôles RBAC, divisions DPA/DPPA & droits DCA)',
+      'Administration — Habilitations par rubrique (bascule DPA / DPPA par service)',
       'Administration — Messagerie & Diagnostic d’envoi e-mail',
-      'Supervision nationale (Tableau de bord, Rapports & Reporting Power BI)',
+      'Supervision nationale DCA, DPA & DPPA (Tableaux de bord, Rapports & Reporting BI)',
     ],
-    workflowDiagram: WORKFLOW_DIAGRAMS.gouvernance,
+    workflowDiagram: WORKFLOW_DIAGRAMS.dcaArchitecture,
     steps: [
       {
         number: '01',
@@ -361,8 +388,8 @@ export const PROFILE_GUIDES: Record<ManualProfileKey, ManualProfileGuide> = {
         action: 'Menu Administration → Onglet Services',
         details: [
           'Gérez les 71 Services vétérinaires provinciaux/préfectoraux et les 5 Services vétérinaires frontaliers DCSP.',
-          'Lors de la création d’un service, sélectionnez impérativement son type exact : Provincial (19 rubriques par défaut : Sections I, II, III, V, VI) ou Frontalier / DCSP (Section IV Importation).',
-          'Ne supprimez jamais un service disposant déjà de rapports historiques : préférez le renommage ou la désactivation des comptes associés pour préserver les comparaisons interannuelles (2024–2026).',
+          'Lors de la création d’un service, sélectionnez impérativement son type exact : Provincial (19 rubriques DPA + 11 rubriques DPPA Sections I à X) ou Frontalier / DCSP (Section IV en DPA ; Sections V, VI et IX en DPPA).',
+          'Ne supprimez jamais un service disposant déjà de rapports historiques : préférez le renommage ou la désactivation des comptes associés pour préserver les comparaisons interannuelles (2024–2026) sur DPA et DPPA.',
         ],
         figures: [
           fig(
@@ -373,33 +400,34 @@ export const PROFILE_GUIDES: Record<ManualProfileKey, ManualProfileGuide> = {
       },
       {
         number: '03',
-        title: 'Créer et administrer les comptes utilisateurs & traiter les réinitialisations MDP',
+        title: 'Créer et administrer les comptes utilisateurs (8 rôles, DPA/DPPA/DCA) & réinitialisations MDP',
         action: 'Menu Administration → Onglet Comptes utilisateurs',
         details: [
-          'Créez chaque compte avec nom, prénom, e-mail professionnel, téléphone et rôle exact : ADMIN_NATIONAL, DIRECTION_CENTRALE, DIRECTEUR_REGIONAL, DIRECTEUR_DCSP, CHEF_DIVISION ou CHEF_SERVICE.',
-          'Pour un DIRECTEUR_DCSP, sélectionnez son service frontalier DCSP : il est automatiquement rattaché hiérarchiquement au Directeur régional parent avec un rôle strict de droit de regard (sans saisie ni validation).',
+          'Créez chaque compte avec nom, prénom, e-mail professionnel, téléphone et rôle exact parmi les 8 rôles : ADMIN_NATIONAL, DIRECTION_DCA (pilotage transversal), DIRECTION_CENTRALE (DPA), DIRECTION_DPPA (Pêche & Aquaculture), DIRECTEUR_REGIONAL, DIRECTEUR_DCSP, CHEF_DIVISION ou CHEF_SERVICE.',
+          'Pour les profils mutualisés (Chef de service, Chef de division, Directeur régional, Directeur DCSP), un seul compte donne accès à DPA et DPPA (modifiable via le sélecteur de divisions autorisées). Pour DIRECTION_DCA, activez si besoin les options de validation/révocation DCA.',
+          'Pour un DIRECTEUR_DCSP, sélectionnez son service frontalier DCSP : il est automatiquement rattaché hiérarchiquement au Directeur régional parent avec un rôle strict de droit de regard (sans saisie ni validation) sur DPA et DPPA.',
           'Le compteur orange dans la barre latérale et sur l’onglet Comptes utilisateurs signale les demandes de réinitialisation de mot de passe en attente à traiter en un clic.',
         ],
         figures: [
           fig(
             '05_admin_comptes.png',
-            'Administration · Onglet Comptes utilisateurs — Gestion des 6 rôles, rattachements hiérarchiques et traitement des réinitialisations MDP',
+            'Administration · Onglet Comptes utilisateurs — Gestion des 8 rôles RBAC, divisions autorisées DPA/DPPA et traitement des réinitialisations MDP',
           ),
         ],
       },
       {
         number: '04',
-        title: 'Configurer les habilitations de rubriques par service',
-        action: 'Menu Administration → Onglet Habilitations',
+        title: 'Configurer les habilitations de rubriques DPA et DPPA par service',
+        action: 'Menu Administration → Onglet Habilitations (Bascule DPA / DPPA)',
         details: [
-          'Activez ou désactivez finement chaque rubrique (Sections I à VI) pour un service vétérinaire donné.',
-          'Toute rubrique désactivée disparaît immédiatement de la saisie du Chef de service et est exclue du calcul de complétude (100 %).',
-          'La modification d’habilitations préserve intégralement les rubriques déjà complétées dans un brouillon en cours.',
+          'Sélectionnez la division centrale ciblée (DPA ou DPPA) puis activez ou désactivez finement chaque rubrique (Sections I à VI en DPA ; Sections I à X en DPPA) pour un service vétérinaire donné.',
+          'Toute rubrique désactivée disparaît immédiatement de la saisie du Chef de service dans la division concernée et est exclue du calcul de complétude (100 %). En DPPA, la Section IX reste automatiquement renseignée et non bloquante.',
+          'La modification d’habilitations dans une division n’affecte jamais l’autre division et préserve intégralement les brouillons en cours.',
         ],
         figures: [
           fig(
             '06_admin_habilitations.png',
-            'Administration · Onglet Habilitations — Paramétrage précis des rubriques autorisées par service vétérinaire',
+            'Administration · Onglet Habilitations — Paramétrage précis des rubriques autorisées par service et par division (DPA / DPPA)',
           ),
         ],
       },
@@ -409,7 +437,7 @@ export const PROFILE_GUIDES: Record<ManualProfileKey, ManualProfileGuide> = {
         action: 'Menu Administration → Onglet Messagerie',
         details: [
           'Vérifiez le statut de la configuration SMTP / messagerie de la plateforme.',
-          'Lancez un e-mail de test afin de garantir le bon acheminement des alertes de réinitialisation et des rapports PDF envoyés par e-mail.',
+          'Lancez un e-mail de test afin de garantir le bon acheminement des alertes de réinitialisation et des rapports PDF (DPA, DPPA et DCA) envoyés par e-mail.',
         ],
         figures: [
           fig(
@@ -420,29 +448,30 @@ export const PROFILE_GUIDES: Record<ManualProfileKey, ManualProfileGuide> = {
       },
     ],
     bestPractices: [
-      'Vérifiez toujours le type (Provincial vs Frontalier) lors de l’ajout d’un service pour appliquer immédiatement le bon canevas DPA.',
-      'Pour les 5 postes frontaliers, attribuez bien le rôle CHEF_SERVICE au responsable chargé de la saisie Section IV et le rôle DIRECTEUR_DCSP au directeur assurant le droit de regard.',
-      'Surveillez le badge orange des réinitialisations MDP en période de clôture mensuelle afin de débloquer rapidement les équipes terrain.',
+      'Vérifiez toujours le type (Provincial vs Frontalier) lors de l’ajout d’un service pour appliquer immédiatement les bons canevas DPA et DPPA.',
+      'Pour les 5 postes frontaliers, attribuez bien le rôle CHEF_SERVICE au responsable chargé de la saisie (Section IV DPA + Sections V/VI DPPA) et le rôle DIRECTEUR_DCSP au directeur assurant le droit de regard.',
+      'Respectez le cloisonnement central : DIRECTION_CENTRALE reste strictement bornée à DPA, DIRECTION_DPPA à DPPA, et DIRECTION_DCA dispose de la vue transversale consolidée.',
     ],
   },
 
   central: {
     key: 'central',
     voletNumber: 'Volet 2',
-    title: 'Direction centrale',
-    rolesLabel: 'DIRECTION_CENTRALE',
+    title: 'Directions centrales (DCA · DPA · DPPA)',
+    rolesLabel: 'DIRECTION_DCA · DIRECTION_CENTRALE (DPA) · DIRECTION_DPPA (DPPA)',
     scopeSummary:
-      'Vision nationale consolidée sur les 12 Directions régionales, 12 Divisions et 76 services vétérinaires (71 SV territoriaux + 5 SV frontaliers DCSP).',
+      'Vision nationale consolidée sur les 12 DR, 12 Divisions et 76 services vétérinaires : périmètre exclusif DPA pour DIRECTION_CENTRALE, exclusif DPPA pour DIRECTION_DPPA, et pilotage transversal DCA + consultation DPA/DPPA pour DIRECTION_DCA.',
     mission:
-      'Piloter la collecte mensuelle nationale sur la carte du Maroc, contrôler la qualité des rapports transmis, prononcer la validation ou la révocation de niveau central (REVOQUE DC), produire le Total consolidé national et conduire les analyses décisionnelles Power BI.',
+      'Piloter la collecte mensuelle nationale (DPA, DPPA et synthèse transversale DCA), contrôler la qualité des rapports transmis, prononcer les révocations motivées de niveau central (REVOQUE DC) dans sa division, produire le Total consolidé national et conduire les analyses décisionnelles Power BI.',
     keyModules: [
-      'Tableau de bord national (76 services attendus & Carte interactive des 12 Régions)',
-      'Rapports et validation (Contrôle national, Validation, Révocation DC & Total consolidé)',
-      'Saisie mensuelle (Consultation en lecture seule rubrique par rubrique)',
-      'Reporting officiel Power BI (4 onglets, 8 KPI, Studio multi-paramètres & Exports Excel/PDF)',
-      'Manuel d’utilisation complet (Web, PDF & PowerPoint PPTX — 4 volets)',
+      'Pilotage transversal DCA (DIRECTION_DCA & Admin — Taux DPA/DPPA, manquants, comparatif régional & exports DCA)',
+      'Tableau de bord national DPA ou DPPA (76 services attendus & Carte interactive des 12 Régions)',
+      'Rapports et validation (Contrôle national, Révocation DC & Total consolidé DPA ou DPPA)',
+      'Saisie mensuelle (Consultation en lecture seule rubrique par rubrique — DPA ou DPPA)',
+      'Reporting officiel Power BI (4 onglets, 8 KPI DPA ou DPPA, Studio multi-paramètres & Exports Excel/PDF)',
+      'Manuel d’utilisation complet (Web, PDF & PowerPoint PPTX — 4 volets + Guide DPPA/DCA)',
     ],
-    workflowDiagram: WORKFLOW_DIAGRAMS.cycleVie,
+    workflowDiagram: WORKFLOW_DIAGRAMS.dcaArchitecture,
     steps: [
       {
         number: '01',
@@ -523,11 +552,11 @@ export const PROFILE_GUIDES: Record<ManualProfileKey, ManualProfileGuide> = {
     steps: [
       {
         number: '01',
-        title: 'Directeur régional — Exercer le droit de regard et piloter la région (sans validation)',
-        action: 'Menu Tableau de bord → Période + Découpage provincial de la région',
+        title: 'Directeur régional — Exercer le droit de regard DPA & DPPA sur sa région (sans validation)',
+        action: 'Sélecteur DPA / DPPA → Menu Tableau de bord → Période + Découpage provincial',
         details: [
-          'Visualisez immédiatement l’état de tous les services vétérinaires de votre région (SV provinciaux/préfectoraux et service frontalier DCSP rattaché) : services attendus, saisis, non introduits, brouillons, soumis, révoqués et validés.',
-          'Consultez la carte provinciale de votre région et cliquez sur n’importe quel service pour consulter son rapport en lecture seule afin d’exercer votre droit de regard et relancer les retards.',
+          'Avec un compte unique, basculez entre l’espace DPA (Produits Animaux) et l’espace DPPA (Pêche & Aquaculture) pour suivre séparément l’avancement de tous les services de votre région (SV provinciaux et service frontalier DCSP rattaché).',
+          'Consultez la carte provinciale de votre région et cliquez sur n’importe quel service pour consulter son rapport DPA ou DPPA en lecture seule afin d’exercer votre droit de regard et relancer les retards.',
           'Rappel de gouvernance : le Directeur régional dispose d’un droit de regard et de supervision complet ; il ne saisit pas et ne valide pas les rapports (la validation relève du Chef de division).',
         ],
         figures: [
@@ -539,12 +568,12 @@ export const PROFILE_GUIDES: Record<ManualProfileKey, ManualProfileGuide> = {
       },
       {
         number: '02',
-        title: 'Directeur DCSP — Exercer le droit de regard sur son poste frontalier (équivalent DR, sans validation)',
-        action: 'Menu Tableau de bord / Saisie mensuelle (lecture seule) / Reporting officiel',
+        title: 'Directeur DCSP — Exercer le droit de regard DPA & DPPA sur son poste frontalier (sans validation)',
+        action: 'Sélecteur DPA / DPPA → Tableau de bord / Saisie (lecture seule) / Reporting officiel',
         details: [
           'Le manuel et les prérogatives du Directeur DCSP sont strictement équivalents à ceux du Directeur régional sur son périmètre frontalier DCSP, rattaché hiérarchiquement au Directeur régional de la région parente.',
-          'Suivez depuis votre Tableau de bord l’état d’avancement du service vétérinaire frontalier DCSP (Section IV — Importation) et ouvrez le rapport en lecture seule pour vérifier les volumes contrôlés et les quantités non admises.',
-          'Rappel de gouvernance : tout comme le Directeur régional, le Directeur DCSP n’a qu’un droit de regard. Il ne saisit pas (saisie effectuée par le Chef de service DCSP) et ne valide pas (validation effectuée par le Chef de division). Une fois le rapport validé, il peut exporter en Excel/PDF et exploiter le Reporting officiel Power BI.',
+          'Suivez depuis votre Tableau de bord l’état d’avancement de votre poste frontalier dans les deux espaces : Section IV (Importation) en DPA, et Sections V (Import/Export PP & Aquaculture), VI (Exportations par destination) et IX (Certification auto-calculée) en DPPA.',
+          'Rappel de gouvernance : tout comme le Directeur régional, le Directeur DCSP n’a qu’un droit de regard. Il ne saisit pas et ne valide pas (validation effectuée par le Chef de division). Une fois le rapport validé, il peut exporter en Excel/PDF et exploiter le Reporting officiel Power BI (DPA et DPPA).',
         ],
         figures: [
           fig(
@@ -555,11 +584,11 @@ export const PROFILE_GUIDES: Record<ManualProfileKey, ManualProfileGuide> = {
       },
       {
         number: '03',
-        title: 'Chef de division — Contrôler, valider (VALIDE) ou révoquer (REVOQUE DV)',
-        action: 'Menu Rapports et validation → Onglet En validation & Cloche « À traiter »',
+        title: 'Chef de division — Contrôler, valider (VALIDE) ou révoquer (REVOQUE DV) en DPA et en DPPA',
+        action: 'Sélecteur DPA / DPPA → Rapports et validation → Onglet En validation & Cloche « À traiter »',
         details: [
-          'Seul le Chef de division (au niveau régional) dispose des boutons d’arbitrage sur les rapports aux statuts SOUMIS et CORRIGE de sa division (services provinciaux et service DCSP rattaché).',
-          'Ouvrez le rapport en lecture détaillée (icône Œil), vérifiez les totaux et la cohérence des rubriques, puis cliquez sur Valider (statut VALIDE) pour alimenter immédiatement la consolidation et Power BI.',
+          'Avec un seul compte, le Chef de division arbitre indépendamment les dossiers SOUMIS et CORRIGE dans l’espace DPA et dans l’espace DPPA (services provinciaux et service DCSP rattaché). La validation d’un rapport DPA n’impacte jamais le statut du rapport DPPA du même mois.',
+          'Ouvrez le rapport en lecture détaillée (icône Œil), vérifiez les totaux (et en DPPA la cohérence des tonnages à 2 décimales, des rappels Section III et de la Section IX auto-calculée), puis cliquez sur Valider (VALIDE).',
           'En cas d’anomalie, cliquez sur Révoquer en renseignant un motif obligatoire : le rapport passe en REVOQUE DV et se déverrouille aussitôt chez le Chef de service pour correction.',
         ],
         figures: [
@@ -571,18 +600,18 @@ export const PROFILE_GUIDES: Record<ManualProfileKey, ManualProfileGuide> = {
       },
       {
         number: '04',
-        title: 'Exploiter la consolidation et le Reporting officiel Power BI sur votre périmètre',
+        title: 'Exploiter la consolidation et le Reporting officiel Power BI (DPA et DPPA) sur votre périmètre',
         action: 'Menus Rapports et validation (Exports / Total consolidé) & Reporting officiel',
         details: [
-          'Le Directeur régional et le Chef de division peuvent exporter le Total consolidé régional/division (Excel & PDF) dès que les rapports du périmètre sont validés ; le Directeur DCSP télécharge les exports officiels de son service DCSP dès sa validation.',
-          'Dans Reporting officiel, consultez les 8 KPI DPA, les Indicateurs DPA, le Suivi des transmissions et utilisez le Studio Power BI multi-paramètres (Période, Année, Entre années 2024–2026) ainsi que les exports Excel BI et PDF.',
+          'Le Directeur régional et le Chef de division peuvent exporter le Total consolidé régional/division (Excel & PDF) séparément pour DPA et pour DPPA dès validation ; le Directeur DCSP télécharge les exports officiels de son service DCSP.',
+          'Dans Reporting officiel, consultez les 8 KPI DPA ou les 8 KPI DPPA, les indicateurs de synthèse, le Suivi des transmissions et utilisez le Studio Power BI multi-paramètres (Période, Année, Entre années 2024–2026) ainsi que les exports Excel BI et PDF.',
         ],
       },
     ],
     bestPractices: [
-      'Directeur régional & Directeur DCSP : utilisez le tableau de bord et la consultation en lecture seule pour accompagner les Chefs de service avant la date limite, en gardant à l’esprit que la validation relève du Chef de division.',
-      'Directeur régional : intégrez systématiquement le suivi du service frontalier DCSP rattaché à votre région dans vos points de coordination.',
-      'Chef de division : validez les rapports conformes au fil de l’eau afin que le Directeur régional, le Directeur DCSP et la Direction centrale disposent d’un Reporting Power BI à jour en continu.',
+      'Directeur régional & Directeur DCSP : basculez systématiquement entre DPA et DPPA avant la clôture mensuelle pour suivre l’avancement des deux divisions sans oubli.',
+      'Directeur régional : intégrez le suivi du service frontalier DCSP rattaché à votre région dans vos points de coordination DPA et DPPA.',
+      'Chef de division : validez les rapports DPA et DPPA conformes au fil de l’eau afin que la Direction régionale, la DPA, la DPPA et la DCA disposent d’indicateurs consolidés à jour.',
     ],
   },
 
@@ -592,60 +621,65 @@ export const PROFILE_GUIDES: Record<ManualProfileKey, ManualProfileGuide> = {
     title: 'Chef de service vétérinaire (Provincial & Frontalier DCSP)',
     rolesLabel: 'CHEF_SERVICE',
     scopeSummary:
-      'Périmètre strictement dédié à votre Service vétérinaire : 19 rubriques habilitées (Sections I, II, III, V, VI) pour un SV provincial/préfectoral, ou Section IV (Importation) pour un SV frontalier DCSP.',
+      'Compte unique mutualisé dédié à votre Service vétérinaire sur les deux divisions : en DPA, 19 rubriques (SV provincial) ou Section IV (DCSP) ; en DPPA, Sections I à X avec Section IX auto-calculée (SV provincial) ou Sections V, VI & IX (DCSP).',
     mission:
-      'Saisir mensuellement avec exactitude les données d’activité de votre service grâce à la navigation guidée en cascade, sauvegarder vos brouillons, soumettre votre rapport à 100 %, corriger immédiatement en cas de révocation DV/DC et suivre vos résultats validés dans le Reporting Power BI.',
+      'Saisir mensuellement avec exactitude les données d’activité DPA et DPPA de votre service grâce au sélecteur d’espace et à la navigation guidée, sauvegarder vos brouillons, soumettre chaque rapport à 100 %, corriger immédiatement en cas de révocation DV/DC et suivre vos résultats validés dans le Reporting Power BI.',
     keyModules: [
-      'Tableau de bord (État mensuel et historique des rapports de votre service)',
-      'Saisie mensuelle guidée en cascade (Section › Sous-section › Rubrique active complète)',
+      'Sélecteur d’espace DPA / DPPA (un seul compte, deux rapports mensuels indépendants)',
+      'Tableau de bord (État mensuel et historique des rapports DPA et DPPA de votre service)',
+      'Saisie mensuelle guidée (Cascade DPA Sections I–VI · Canevas DPPA Sections I–X & Section IX auto-calculée)',
       'Rapports et validation (Suivi du statut et exports Excel/PDF disponibles dès validation)',
-      'Reporting officiel Power BI (Analyses, Studio multi-paramètres & Exports dédiés à votre service)',
+      'Reporting officiel Power BI (Analyses, Studio multi-paramètres & Exports DPA et DPPA dédiés à votre service)',
     ],
     workflowDiagram: WORKFLOW_DIAGRAMS.saisieCascade,
     steps: [
       {
         number: '01',
-        title: 'Ouvrir la Saisie mensuelle et naviguer en cascade sans amalgame',
-        action: 'Menu Saisie mensuelle → Bandeau Période → Section › Sous-section › Rubrique active',
+        title: 'Choisir l’espace (DPA ou DPPA) et naviguer dans le canevas mensuel',
+        action: 'Sélecteur DPA / DPPA → Saisie mensuelle → Bandeau Période → Sections & Rubriques',
         details: [
-          'Vérifiez le mois et l’année sélectionnés dans le ruban supérieur, le nom exact de votre service et le statut du rapport (NON INTRODUIT, BROUILLON, SOUMIS, REVOQUE DV/DC, CORRIGE ou VALIDE).',
-          'Cliquez sur la grande Section souhaitée (I · Marché local, II · Établissements, III · Transport, V · Exportation, VI · Laboratoire), puis utilisez les deux sélecteurs en cascade juste en dessous : « Sous-section » (ex. I.A · Établissements) et « Rubrique active » affichée avec son libellé complet (ex. I.A.1 · Contrôle des viandes rouges).',
-          'Naviguez à tout moment avec les boutons Précédente / Suivante : la colonne Σ Total se recalcule automatiquement dès la saisie.',
+          'Sélectionnez votre espace métier dans le menu latéral ou en haut à droite (« DPA · Produits Animaux » ou « DPPA · Pêche & Aquaculture »), puis vérifiez le mois, l’année et le statut du rapport.',
+          'Dans l’espace DPA, naviguez en cascade (Section › Sous-section › Rubrique active) parmi les Sections I, II, III, V et VI (19 rubriques pour un SV provincial) avec recalcul automatique Σ.',
+          'Dans l’espace DPPA, parcourez les 11 rubriques des Sections I à X (Quais/Halles/MG, Restauration & PDV, Rappels dynamiques Section III, Établissements PP/PDP, Bivalves & Poissons vivants, Import/Export, Destinations, Suivi sanitaire, Prélèvements, Certification IX et PV).',
         ],
         figures: [
           fig(
             '19_chef_saisie_cascade.png',
-            'Chef de service provincial · Nouvelle navigation en cascade (Section › Sous-section › Rubrique active) et grille avec totaux automatiques Σ',
+            'Chef de service provincial · Navigation en cascade DPA (Section › Sous-section › Rubrique active) et grille avec totaux automatiques Σ',
           ),
+          WORKFLOW_DIAGRAMS.dppaCanevas,
         ],
       },
       {
         number: '02',
-        title: 'Contrôler votre avancement global via le Sommaire du canevas',
-        action: 'Bouton « Sommaire » en haut à droite de la barre de progression',
+        title: 'Respecter les règles de saisie DPPA (2 décimales en Tonnes, Rappels III & Section IX auto-calculée)',
+        action: 'Espace DPPA → Saisie mensuelle → Sommaire & Enregistrement brouillon',
         details: [
-          'Cliquez sur « Sommaire » pour déplier la vue hiérarchique complète de toutes vos sections, sous-sections et rubriques habilitées avec leurs coches d’avancement.',
-          'Enregistrez en brouillon aussi souvent que nécessaire durant le mois ; pour la rubrique I.D (Foyers TIAC), ajoutez une ligne par foyer constaté ou validez la rubrique à vide si aucun foyer n’est survenu.',
+          'En DPPA, toutes les quantités en Tonnes (T) acceptent jusqu’à 2 décimales (ex. 145,35 T) et tous les effectifs, PV, inspections et certificats sont des entiers positifs ou nuls.',
+          'La Section III (Rappels et Retraits) fonctionne en tableau dynamique multi-lignes : ajoutez une ligne par événement ou validez la rubrique à vide si aucun rappel n’est intervenu durant le mois.',
+          'La Section IX (Certification des Produits de la Pêche et Aquaculture) est 100 % calculée automatiquement à partir des sections I, IV, IV bis et V : elle est verrouillée en lecture seule et n’entrave pas le passage de DPPA.VIII à DPPA.X.',
+          'Cliquez sur « Sommaire » à tout moment (en DPA comme en DPPA) pour contrôler les coches d’avancement jusqu’à 100 %.',
         ],
         figures: [
           fig(
             '20_chef_saisie_sommaire.png',
-            'Chef de service · Panneau « Sommaire » déplié montrant la hiérarchie complète Section / Sous-section / Rubrique et les coches de complétude',
+            'Chef de service · Panneau « Sommaire » déplié montrant la hiérarchie complète des rubriques et les coches de complétude',
           ),
         ],
       },
       {
         number: '03',
-        title: 'Saisie ciblée pour un Chef de service frontalier DCSP (Section IV — Importation)',
-        action: 'Menu Saisie mensuelle → Section IV · Activités relatives à l’importation',
+        title: 'Saisie ciblée pour un Chef de service frontalier DCSP (DPA Section IV & DPPA Sections V, VI et IX)',
+        action: 'Sélecteur DPA / DPPA → Saisie mensuelle du poste frontalier DCSP',
         details: [
-          'Pour les 5 Services vétérinaires frontaliers DCSP, le canevas s’adapte automatiquement à la Section IV (Importation : Aliments pour animaux, PAOA, quantités contrôlées et non admises en kg avec sous-totaux automatiques Σ).',
-          'Une fois la rubrique complétée (1 / 1 rubrique — 100 %), soumettez le rapport : votre Directeur DCSP et votre Directeur régional peuvent le consulter en droit de regard, et votre Chef de division procède à sa validation.',
+          'En espace DPA, le canevas frontalier DCSP affiche automatiquement la Section IV (Importation : Aliments pour animaux et PAOA en kg avec sous-totaux Σ).',
+          'En espace DPPA, le canevas frontalier DCSP affiche automatiquement les Sections V (Importation/Exportation PP, PDP, Aquaculture, Naissains et Escargots en Tonnes), VI (Exportations selon les 9 destinations + CSE) et la Section IX (Certification auto-calculée en lecture seule).',
+          'Soumettez séparément votre rapport DPA et votre rapport DPPA dès que chacun atteint 100 % : votre Directeur DCSP et votre Directeur régional les consultent en droit de regard, et votre Chef de division valide chaque division indépendamment.',
         ],
         figures: [
           fig(
             '21_dcsp_saisie.png',
-            'Chef de service frontalier DCSP · Saisie dédiée à la Section IV (Activités relatives à l’importation) avec sous-totaux automatiques Σ',
+            'Chef de service frontalier DCSP · Saisie dédiée aux contrôles frontaliers avec sous-totaux automatiques Σ',
           ),
         ],
       },
@@ -654,19 +688,136 @@ export const PROFILE_GUIDES: Record<ManualProfileKey, ManualProfileGuide> = {
         title: 'Soumettre à 100 %, corriger si révoqué (REVOQUE DV/DC) et exploiter votre Reporting BI',
         action: 'Complétude 100 % → Soumettre · Si révoqué → Corriger et Retransmettre (CORRIGE)',
         details: [
-          'Lorsque toutes les rubriques habilitées atteignent 100 %, cliquez sur « Soumettre le rapport » : le dossier passe au statut SOUMIS (lecture seule) pour contrôle par le Chef de division.',
-          'En cas de révocation (REVOQUE DV par le Chef de division ou REVOQUE DC par la Direction centrale), un bandeau rouge affiche le motif exact et déverrouille automatiquement la saisie : rectifiez les rubriques signalées puis cliquez sur « Retransmettre le rapport corrigé » (statut CORRIGE).',
-          'Dès la validation officielle (VALIDE), les exports Excel/PDF du rapport se déverrouillent et vos chiffres alimentent instantanément votre espace Reporting officiel Power BI.',
+          'Lorsque toutes les rubriques habilitées d’une division atteignent 100 %, cliquez sur « Soumettre le rapport » : le dossier passe au statut SOUMIS (lecture seule) pour contrôle par le Chef de division.',
+          'En cas de révocation (REVOQUE DV par le Chef de division ou REVOQUE DC par la Direction centrale DPA ou DPPA), un bandeau rouge affiche le motif exact et déverrouille automatiquement la saisie : rectifiez les rubriques signalées puis cliquez sur « Retransmettre le rapport corrigé » (statut CORRIGE).',
+          'Dès la validation officielle (VALIDE), les exports Excel/PDF du rapport se déverrouillent et vos chiffres alimentent instantanément votre espace Reporting officiel Power BI (DPA ou DPPA).',
         ],
       },
     ],
     bestPractices: [
-      'Enregistrez régulièrement en brouillon au fil du mois sans attendre la fin de période.',
-      'Vérifiez toujours les unités demandées (têtes, kg, tonnes, nombre d’actes) et la colonne Σ Total avant de cliquer sur Soumettre.',
+      'Enregistrez régulièrement en brouillon vos rapports DPA et DPPA au fil du mois sans attendre la clôture.',
+      'Vérifiez les unités propres à chaque espace : entiers (têtes, kg, tonnes, actes) en DPA ; Tonnes à 2 décimales (0,00 T) et entiers en DPPA, et vérifiez la synthèse auto-calculée Section IX avant soumission.',
       'En cas de mot de passe oublié, utilisez le lien « Mot de passe oublié ? » sur l’écran Connexion à e-Reporting.',
     ],
   },
 };
+
+export const DPPA_MANUAL_SECTIONS: ReportingManualSection[] = [
+  {
+    id: 'dca-architecture',
+    title: '1. Architecture multidivisionnelle DCA & Navigation entre espaces (DCA · DPA · DPPA)',
+    subtitle:
+      'Une plateforme unique sous l’égide de la Direction du Contrôle de l’Alimentation (DCA) regroupant deux espaces métiers indépendants et un pilotage transversal.',
+    items: [
+      {
+        label: 'Authentification unique & Comptes mutualisés',
+        description:
+          'Les Chefs de service (71 SV + 5 DCSP), Chefs de division, Directeurs régionaux et Directeurs DCSP utilisent un seul identifiant pour accéder à la fois à l’espace DPA et à l’espace DPPA via le sélecteur situé dans le menu latéral et en haut à droite.',
+      },
+      {
+        label: 'Cloisonnement strict des directions centrales (8 rôles RBAC)',
+        description:
+          'DIRECTION_CENTRALE accède exclusivement à DPA, DIRECTION_DPPA exclusivement à DPPA, DIRECTION_DCA dispose du tableau de bord transversal DCA et d’une consultation des deux divisions, et ADMIN_NATIONAL administre l’ensemble.',
+      },
+      {
+        label: 'Indépendance complète des rapports et workflows',
+        description:
+          'Chaque service dispose d’un rapport mensuel DPA et d’un rapport mensuel DPPA totalement distincts (statuts BROUILLON, SOUMIS, REVOQUE, CORRIGE, VALIDE, historiques, habilitations et exports séparés).',
+      },
+      {
+        label: 'Préservation intégrale du socle DPA',
+        description:
+          'Toutes les fonctionnalités, les 19 rubriques, les règles de calcul, les données historiques et les exports de l’espace DPA restent 100 % intacts et sans aucune régression.',
+      },
+    ],
+    figures: [WORKFLOW_DIAGRAMS.dcaArchitecture],
+  },
+  {
+    id: 'dppa-canevas',
+    title: '2. Canevas officiel DPPA (Sections I à X) & Section IX auto-calculée',
+    subtitle:
+      'Reproduction fidèle du rapport mensuel synthétique des activités de contrôle sanitaire des Produits de la Pêche et de l’Aquaculture.',
+    items: [
+      {
+        label: 'Sections I, II & III — Marché local, Restauration & Rappels dynamiques',
+        description:
+          'I : Quais de débarquement, Halles aux poissons, PDA/VDP et Marchés de gros (Inspectées & Saisies en T par famille + attestations/CSO). II : Restauration collective & points de vente (commissions mixtes, sorties SV, tonnages, PV). III : Rappels et retraits en tableau dynamique multi-lignes.',
+      },
+      {
+        label: 'Sections IV, IV bis & VII — Établissements PP/PDP, Bivalves & Suivi sanitaire',
+        description:
+          'IV : Établissements de traitement PP & PDP (farine/huile, PP inspectés/saisis en T, CSO & Laissez-Passer). IV bis : Mollusques bivalves & poissons vivants (centres de conditionnement/purification, fermes aquacoles, CSO & LP). VII : Inspections partielles sur 13 catégories d’établissements.',
+      },
+      {
+        label: 'Sections V, VI, VIII & X — Import/Export, 9 Destinations, Prélèvements & PV',
+        description:
+          'V : Importations (Admis/Non admis) & Exportations (Contrôlé/Refoulé) PP, PDP, Aquaculture, Naissains/Alevins et Escargots terrestres. VI : Exportations selon 9 destinations (UE, Brésil, UEE, Chine, Afrique, Pays du Golfe, USA, Australie, Autres) + CSE. VIII : Prélèvements officiels (Microbiologie, Chimie, N-C). X : 4 natures de PV dressés.',
+      },
+      {
+        label: 'Section IX (Auto-calculée, lecture seule) & Règles de saisie (2 décimales)',
+        description:
+          'La Section IX (Certification) agrège automatiquement en temps réel les certificats issus de I, IV, IV bis et V ; verrouillée en lecture seule et non bloquante dans la progression. Toutes les quantités en Tonnes (T) sont validées à 2 décimales exactes et les effectifs/certificats/PV en entiers ≥ 0.',
+      },
+    ],
+    figures: [WORKFLOW_DIAGRAMS.dppaCanevas],
+  },
+  {
+    id: 'dppa-dcsp-bi',
+    title: '3. Périmètre DCSP frontalier, Reporting officiel BI DPPA & Exports',
+    subtitle:
+      'Parité fonctionnelle complète entre DPA et DPPA pour les contrôles frontaliers, la consolidation multi-services et le décisionnel BI.',
+    items: [
+      {
+        label: 'Canevas dédié aux 5 postes frontaliers DCSP en DPPA',
+        description:
+          'Les Services vétérinaires frontaliers DCSP sont automatiquement habilités sur les Sections V (Importation/Exportation), VI (Exportations par destination) et IX (Certification auto-calculée en lecture seule).',
+      },
+      {
+        label: 'Tableau de bord DPPA, Carte interactive & Consolidation multi-services',
+        description:
+          'L’espace DPPA dispose de son propre tableau de bord mensuel, de la carte interactive des 12 Régions alimentée par les statuts DPPA, et de la barre « Total consolidé DPPA » (National, DR ou Division) exportable en Excel (.xlsx), PDF et par E-mail.',
+      },
+      {
+        label: 'Reporting officiel BI DPPA (4 onglets & Studio multi-paramètres)',
+        description:
+          'Consolide exclusivement les rapports DPPA au statut VALIDE : 8 KPI clés Pêche & Aquaculture (tonnages locaux, saisies, importations, exportations, inspections, certificats, prélèvements, PV), Synthèse officielle DPPA, Suivi des transmissions, Détail par rubrique et Studio multi-paramètres.',
+      },
+      {
+        label: 'Exports officiels individuels et BI DPPA (Excel & PDF)',
+        description:
+          'Classeur Excel DPPA multi-feuilles fidèle au canevas officiel (Sections I à X + Synthèse DPPA) et rapport PDF institutionnel avec logos ONSSA / e-Reporting, partage et envoi E-mail en 1 clic.',
+      },
+    ],
+  },
+  {
+    id: 'dca-pilotage',
+    title: '4. Pilotage transversal DCA — Gouvernance consolidée DPA & DPPA',
+    subtitle:
+      'Espace exécutif dédié à la Direction du Contrôle de l’Alimentation (DIRECTION_DCA) et à l’Administrateur national.',
+    items: [
+      {
+        label: 'Ségrégation stricte des grandeurs opérationnelles DPA et DPPA',
+        description:
+          'Les indicateurs de pilotage (taux de transmission, taux de validation, rapports manquants, retards) sont consolidés globalement et par division, tandis que les grandeurs métiers DPA et DPPA sont toujours présentées séparément sans jamais additionner d’unités hétérogènes.',
+      },
+      {
+        label: 'Comparatif des 12 Régions & Matrice de couverture DPA vs DPPA',
+        description:
+          'Compare côte à côte les performances de transmission et de validation des 12 Directions régionales sur DPA et sur DPPA, en vue mensuelle, annuelle ou interannuelle, avec filtrage par division, région, service et statut.',
+      },
+      {
+        label: 'Suivi ciblé des rapports manquants & Accès direct',
+        description:
+          'Liste instantanément tous les services en retard ou non introduits (DPA et/ou DPPA) avec un raccourci permettant d’ouvrir directement le rapport du service dans la division concernée.',
+      },
+      {
+        label: 'Exports transversaux DCA (Excel & PDF + E-mail)',
+        description:
+          'Génère en 1 clic le dossier exécutif transversal DCA en PDF ou le classeur Excel consolidé (synthèse globale, comparatif régional DPA/DPPA, liste des manquants et grandeurs séparées DPA et DPPA).',
+      },
+    ],
+  },
+];
 
 export const REPORTING_MANUAL_SECTIONS: ReportingManualSection[] = [
   {
