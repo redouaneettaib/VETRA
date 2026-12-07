@@ -87,7 +87,9 @@ export default function CanevasTable({
       .map((entry, index) => ({ entry, index }))
       .filter(({ entry }) => entry.rubric === rubric);
     const autoBlankRow =
-      rubric === 'II.C' && editable && rubricEntries.length === 0;
+      (rubric === 'II.C' || rubric === 'I.D') &&
+      editable &&
+      rubricEntries.length === 0;
     const displayedEntries: {
       entry: Entry;
       index: number;
@@ -127,7 +129,9 @@ export default function CanevasTable({
         const hasAnyForRubric = current.some((e) => e.rubric === rubric);
         const blank = () => ({ rubric, values: fields.map(() => '') });
         const toAppend =
-          rubric === 'II.C' && !hasAnyForRubric ? [blank(), blank()] : [blank()];
+          (rubric === 'II.C' || rubric === 'I.D') && !hasAnyForRubric
+            ? [blank(), blank()]
+            : [blank()];
         return {
           ...old,
           __tables: [...current, ...toAppend],
@@ -148,7 +152,7 @@ export default function CanevasTable({
             <span aria-hidden="true">·</span>
             <span>
               {autoBlankRow
-                ? 'Ligne prête à la saisie (laissez vide si aucun cas ce mois-ci)'
+                ? 'Ligne prête à la saisie (laissez vide si aucun cas ce mois-ci : enregistré à 0)'
                 : 'Saisie libre structurée'}
             </span>
           </div>
