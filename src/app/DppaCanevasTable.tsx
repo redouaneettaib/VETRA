@@ -477,6 +477,23 @@ export default function DppaCanevasTable({
     const rubricEntries = entries
       .map((entry, index) => ({ entry, index }))
       .filter(({ entry }) => entry.rubric === 'DPPA.III');
+    const autoBlankRow = editable && rubricEntries.length === 0;
+    const displayedEntries: {
+      entry: DynamicEntry;
+      index: number;
+      isVirtualBlank?: boolean;
+    }[] = autoBlankRow
+      ? [
+          {
+            entry: {
+              rubric: 'DPPA.III',
+              values: DPPA_III_DYNAMIC_FIELDS.map(() => ''),
+            },
+            index: entries.length,
+            isVirtualBlank: true,
+          },
+        ]
+      : rubricEntries;
     const totalQty = dppaRecallTotalTonnes(values);
 
     const editDynamic = (index: number, update?: DynamicEntry) => {
@@ -501,15 +518,15 @@ export default function DppaCanevasTable({
         const current: DynamicEntry[] = Array.isArray(old.__tables)
           ? old.__tables
           : [];
+        const hasAnyForRubric = current.some((e) => e.rubric === 'DPPA.III');
+        const blank = (): DynamicEntry => ({
+          rubric: 'DPPA.III',
+          values: DPPA_III_DYNAMIC_FIELDS.map(() => ''),
+        });
+        const toAppend = !hasAnyForRubric ? [blank(), blank()] : [blank()];
         return {
           ...old,
-          __tables: [
-            ...current,
-            {
-              rubric: 'DPPA.III',
-              values: DPPA_III_DYNAMIC_FIELDS.map(() => ''),
-            },
-          ],
+          __tables: [...current, ...toAppend],
         };
       });
     };
@@ -531,6 +548,14 @@ export default function DppaCanevasTable({
                 {formatDppaValue(totalQty, 'decimal')} T
               </strong>
             </span>
+            {autoBlankRow && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Ligne prête à la saisie (laissez vide si aucun rappel ce mois-ci : enregistré à 0)
+                </span>
+              </>
+            )}
           </div>
           {editable && (
             <button
@@ -545,7 +570,7 @@ export default function DppaCanevasTable({
           )}
         </div>
 
-        {rubricEntries.length === 0 && (
+        {displayedEntries.length === 0 && (
           <div className="vetra-dynamic-empty">
             <span className="vetra-dynamic-empty-icon" aria-hidden="true">
               <Inbox size={20} />
@@ -555,32 +580,22 @@ export default function DppaCanevasTable({
                 Aucun rappel ou retrait enregistré ce mois-ci
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                {editable
-                  ? 'Cliquez sur « Ajouter un rappel / retrait » si des produits de la pêche non conformes ont été retirés du marché local.'
-                  : 'Aucune opération déclarée pour cette période.'}
+                Aucune opération déclarée pour cette période (0,00 T).
               </p>
             </div>
-            {editable && (
-              <button
-                type="button"
-                className="vetra-dynamic-add"
-                disabled={entries.length >= 200}
-                onClick={addDynamicLine}
-              >
-                <Plus size={16} aria-hidden="true" />
-                <span>Ajouter une ligne</span>
-              </button>
-            )}
           </div>
         )}
 
-        {rubricEntries.map(({ entry, index }, displayIdx) => (
-          <fieldset key={index} className="vetra-dynamic-card">
+        {displayedEntries.map(({ entry, index, isVirtualBlank }, displayIdx) => (
+          <fieldset
+            key={isVirtualBlank ? 'virtual-blank' : index}
+            className="vetra-dynamic-card"
+          >
             <div className="vetra-dynamic-card-head">
               <legend className="vetra-dynamic-legend">
                 Rappel / Retrait #{displayIdx + 1}
               </legend>
-              {editable && (
+              {editable && !isVirtualBlank && (
                 <button
                   type="button"
                   className="vetra-dynamic-remove"
