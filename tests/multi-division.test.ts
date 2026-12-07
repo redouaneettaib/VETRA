@@ -15,6 +15,7 @@ import {
 import { buildDppaSynthesis } from '../src/lib/dppa-indicators';
 import {
   dppaEditableRubrics,
+  evaluateDppaBusinessRules,
   isValidDppaCompletedProgression,
   normalizeDppaCompletedList,
   sanitizeAndValidateDppaPayload,
@@ -512,5 +513,211 @@ describe('Architecture multi-divisionnelle DCA / DPA / DPPA', () => {
       Buffer.from(await multiYearsPdf.arrayBuffer()).subarray(0, 5).toString('ascii'),
     ).toBe('%PDF-');
   });
+
+  it('applique strictement les règles de gestion DPPA (IV.A PDP/PP, IV.B Mollusques, et corrélation V ↔ VI Mauve/Vert/Orange)', () => {
+    const upToIvA = ['DPPA.I', 'DPPA.II', 'DPPA.III', 'DPPA.IV.A'];
+    const upToIvB = [...upToIvA, 'DPPA.IV.B'];
+    const upToV = [...upToIvB, 'DPPA.V'];
+    const upToVI = [...upToV, 'DPPA.VI'];
+
+    // --- Photo 1 : Section IV (PDP & PP) ---
+    // PDP Inspectés > 0 sans certificat -> bloqué
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: { __completed: ['DPPA.I', 'DPPA.II', 'DPPA.III'] },
+        data: { __completed: upToIvA, IVA_pdp_insp: 15.5 },
+      }).ok,
+    ).toBe(false);
+
+    // PDP Certificats > 0 sans Inspectés -> bloqué (oblige à revenir remplir Inspectés)
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: { __completed: ['DPPA.I', 'DPPA.II', 'DPPA.III'] },
+        data: { __completed: upToIvA, IVA_pdp_cso: 3 },
+      }).ok,
+    ).toBe(false);
+
+    // PP Inspectés > 0 sans certificat -> bloqué
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: { __completed: ['DPPA.I', 'DPPA.II', 'DPPA.III'] },
+        data: { __completed: upToIvA, IVA_pp_insp: 42 },
+      }).ok,
+    ).toBe(false);
+
+    // PP Certificats > 0 sans Inspectés -> bloqué
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: { __completed: ['DPPA.I', 'DPPA.II', 'DPPA.III'] },
+        data: { __completed: upToIvA, IVA_pp_lp: 2 },
+      }).ok,
+    ).toBe(false);
+
+    // PDP et PP cohérents -> accepté
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: { __completed: ['DPPA.I', 'DPPA.II', 'DPPA.III'] },
+        data: {
+          __completed: upToIvA,
+          IVA_pdp_insp: 15.5,
+          IVA_pdp_cso: 3,
+          IVA_pp_insp: 42,
+          IVA_pp_cso: 5,
+        },
+      }).ok,
+    ).toBe(true);
+
+    // --- Photo 2 : Section IV bis (Lieux de provenance des mollusques) ---
+    // Inspectés > 0 (un des 3 lieux) sans certificat -> bloqué
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: { __completed: upToIvA },
+        data: { __completed: upToIvB, IVB_fermes_insp: 8.25 },
+      }).ok,
+    ).toBe(false);
+
+    // Certificats > 0 sans aucun des 3 lieux Inspectés -> bloqué
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: { __completed: upToIvA },
+        data: { __completed: upToIvB, IVB_cso: 4 },
+      }).ok,
+    ).toBe(false);
+
+    // Au moins 1 des 3 lieux Inspectés > 0 + Certificats > 0 -> accepté
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: { __completed: upToIvA },
+        data: { __completed: upToIvB, IVB_purif_insp: 4.5, IVB_cso: 2 },
+      }).ok,
+    ).toBe(true);
+
+    // --- Photo 3 : Corrélation Section V ↔ Section VI (Mauve, Vert, Orange) ---
+    const sectionVData = {
+      // Mauve (PP)
+      V_pp_conserves_exp_controle: 50.25,
+      V_pp_frais_exp_controle: 19.75, // Total = 70.00 T
+      V_pp_cert_exp_controle: 8,
+      // Vert (PDP / SPP)
+      V_pdp_huile_exp_controle: 12.5,
+      V_pdp_farine_exp_controle: 7.5, // Total = 20.00 T
+      V_pdp_cert_exp_controle: 3,
+      // Orange (Aquaculture + Naissains/Escargots)
+      V_aq_frais_exp_controle: 6.4,
+      V_na_alevins_exp_controle: 1.6, // Total = 8.00 T
+      V_aq_cert_exp_controle: 2,
+      V_na_cert_exp_controle: 1, // Total cert = 3
+    };
+
+    // Enregistrer la section V avant d'avoir rempli VI reste autorisé (pas de blocage)
+    const savedV = sanitizeAndValidateDppaPayload({
+      expected: DPPA_RUBRIC_IDS,
+      previous: { __completed: upToIvB },
+      data: { __completed: upToV, ...sectionVData },
+    });
+    expect(savedV.ok).toBe(true);
+    const prevAfterV = savedV.ok ? savedV.next : {};
+
+    const matchingVI = {
+      // Mauve
+      VI_pp_t_ue: 45,
+      VI_pp_t_afrique: 25,
+      VI_pp_cert_ue: 5,
+      VI_pp_cert_afrique: 3,
+      // Vert
+      VI_spp_t_ue: 20,
+      VI_spp_cert_ue: 3,
+      // Orange
+      VI_aq_t_ue: 5.5,
+      VI_aq_t_golfe: 2.5,
+      VI_aq_cert_ue: 2,
+      VI_aq_cert_golfe: 1,
+    };
+
+    // Corrélation complète conforme -> accepté
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: prevAfterV,
+        data: { __completed: upToVI, ...matchingVI },
+      }).ok,
+    ).toBe(true);
+
+    // Écart Mauve Tonnes -> bloqué
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: prevAfterV,
+        data: { __completed: upToVI, ...matchingVI, VI_pp_t_ue: 44 },
+      }).ok,
+    ).toBe(false);
+
+    // Écart Mauve Certificats -> bloqué
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: prevAfterV,
+        data: { __completed: upToVI, ...matchingVI, VI_pp_cert_ue: 4 },
+      }).ok,
+    ).toBe(false);
+
+    // Écart Vert Tonnes -> bloqué
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: prevAfterV,
+        data: { __completed: upToVI, ...matchingVI, VI_spp_t_ue: 19 },
+      }).ok,
+    ).toBe(false);
+
+    // Écart Vert Certificats -> bloqué
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: prevAfterV,
+        data: { __completed: upToVI, ...matchingVI, VI_spp_cert_ue: 2 },
+      }).ok,
+    ).toBe(false);
+
+    // Écart Orange Tonnes -> bloqué
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: prevAfterV,
+        data: { __completed: upToVI, ...matchingVI, VI_aq_t_golfe: 1.5 },
+      }).ok,
+    ).toBe(false);
+
+    // Écart Orange Certificats -> bloqué
+    expect(
+      sanitizeAndValidateDppaPayload({
+        expected: DPPA_RUBRIC_IDS,
+        previous: prevAfterV,
+        data: { __completed: upToVI, ...matchingVI, VI_aq_cert_golfe: 0 },
+      }).ok,
+    ).toBe(false);
+
+    // Tous les rapports DPPA validés générés en démo respectent 100 % des règles de gestion
+    const store = getPreviewStore();
+    const validatedDppa = store.reports.filter(
+      (r) => r.divisionCode === 'DPPA' && r.status === 'VALIDE',
+    );
+    expect(validatedDppa.length).toBeGreaterThan(0);
+    for (const rep of validatedDppa.slice(0, 60)) {
+      const violations = evaluateDppaBusinessRules(rep.data, {
+        checkCrossVtoVI: true,
+      });
+      expect(violations).toEqual([]);
+    }
+  });
 });
+
 

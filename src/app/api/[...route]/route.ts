@@ -70,6 +70,7 @@ import {
 import { buildDppaSynthesis } from '@/lib/dppa-indicators';
 import {
   dppaEditableRubrics,
+  evaluateDppaBusinessRules,
   normalizeDppaCompletedList,
   sanitizeAndValidateDppaPayload,
 } from '@/lib/dppa-validation';
@@ -1354,6 +1355,13 @@ async function handle(
                 .join(', '),
             409,
           );
+        const ruleViolations = evaluateDppaBusinessRules(obj(report.data), {
+          expected,
+          checkCrossVtoVI: true,
+        });
+        if (ruleViolations.length > 0) {
+          return fail(ruleViolations[0].message, 409);
+        }
         submissionData = {
           ...obj(report.data),
           __completed: normalizeDppaCompletedList(expected, expected),

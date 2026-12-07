@@ -108,6 +108,7 @@ import {
 } from '@/lib/dppa-forms';
 import {
   dppaEditableRubrics,
+  evaluateDppaBusinessRules,
   normalizeDppaCompletedList,
 } from '@/lib/dppa-validation';
 import {
@@ -562,6 +563,19 @@ export default function Home() {
     const nextCompleted = isDppa
       ? normalizeDppaCompletedList(permittedSections, rawCompleted)
       : rawCompleted;
+    if (isDppa) {
+      const violations = evaluateDppaBusinessRules(values, {
+        expected: permittedSections,
+        checkCrossVtoVI: nextCompleted.includes('DPPA.VI'),
+      });
+      if (violations.length > 0) {
+        tell(violations[0].message);
+        if (violations[0].rubric !== rubric) {
+          setRubric(violations[0].rubric);
+        }
+        return;
+      }
+    }
     const next = {
       ...values,
       __completed: nextCompleted,
@@ -593,6 +607,19 @@ export default function Home() {
     }
   }
   async function save() {
+    if (isDppa) {
+      const violations = evaluateDppaBusinessRules(values, {
+        expected: permittedSections,
+        checkCrossVtoVI: completedSteps.includes('DPPA.VI'),
+      });
+      if (violations.length > 0) {
+        tell(violations[0].message);
+        if (violations[0].rubric !== rubric) {
+          setRubric(violations[0].rubric);
+        }
+        return null;
+      }
+    }
     setBusy(true);
     try {
       const x = await api('report', {
@@ -620,6 +647,17 @@ export default function Home() {
     if (act === 'soumettre' && nextSection) {
       tell('Complétez d’abord la rubrique ' + nextSection);
       return;
+    }
+    if (act === 'soumettre' && isDppa) {
+      const violations = evaluateDppaBusinessRules(values, {
+        expected: permittedSections,
+        checkCrossVtoVI: true,
+      });
+      if (violations.length > 0) {
+        tell(violations[0].message);
+        setRubric(violations[0].rubric);
+        return;
+      }
     }
     const targetReport = reports.find((r) => r.id === id);
     const targetServiceId = targetReport?.serviceId || service;
@@ -1941,6 +1979,11 @@ export default function Home() {
                             values={values}
                             setValues={setValues}
                             editable={editable && rubric !== 'DPPA.IX'}
+                            onNavigateRubric={(target) => {
+                              if (unlockedRubrics.includes(target)) {
+                                setRubric(target);
+                              }
+                            }}
                           />
                         ) : (
                           <CanevasTable

@@ -1,7 +1,16 @@
 'use client';
 
 import { Fragment, type KeyboardEvent } from 'react';
-import { Inbox, Lock, Plus, Sigma, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  CheckCircle2,
+  Inbox,
+  Lock,
+  Plus,
+  Sigma,
+  Trash2,
+} from 'lucide-react';
 import {
   calculateDppa,
   dppaCalculated,
@@ -22,6 +31,11 @@ import {
   dppaRecallTotalTonnes,
   formatDppaValue,
 } from '@/lib/dppa-forms';
+import {
+  evaluateDppaBusinessRules,
+  getDppaVtoVICorrelationSummary,
+  type DppaBusinessRuleViolation,
+} from '@/lib/dppa-validation';
 
 type Values = Record<string, any>;
 type DynamicEntry = { rubric: string; values: (string | number)[] };
@@ -87,17 +101,126 @@ export function stripDppaCalculatedKeys(
   return out;
 }
 
+function RuleAlertBanner({
+  violations,
+  actionLabel,
+  onAction,
+}: {
+  violations: DppaBusinessRuleViolation[];
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  if (!violations.length) return null;
+  return (
+    <div
+      role="alert"
+      className="rounded-xl border border-rose-300 bg-rose-50/90 px-4 py-3 text-rose-950 shadow-xs"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+          <AlertTriangle
+            size={18}
+            className="text-rose-600 shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <div className="space-y-1.5 min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wide text-rose-800">
+              {violations.length === 1
+                ? 'Règle de gestion à respecter avant enregistrement'
+                : `${violations.length} règles de gestion à respecter avant enregistrement`}
+            </p>
+            <ul className="space-y-1 text-sm text-rose-950">
+              {violations.map((v) => (
+                <li key={v.id} className="leading-snug">
+                  <strong className="font-semibold">{v.title} :</strong>{' '}
+                  {v.message}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        {actionLabel && onAction && (
+          <button
+            type="button"
+            onClick={onAction}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition-colors shrink-0"
+          >
+            <ArrowLeftRight size={14} aria-hidden="true" />
+            <span>{actionLabel}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const V_VI_TONE_STYLES = {
+  purple: {
+    cellBg: 'bg-purple-100/85 text-purple-950',
+    swatch: 'bg-purple-600',
+    badge: 'bg-purple-100 text-purple-900 border-purple-300',
+  },
+  green: {
+    cellBg: 'bg-emerald-100/85 text-emerald-950',
+    swatch: 'bg-emerald-600',
+    badge: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+  },
+  orange: {
+    cellBg: 'bg-amber-200/85 text-amber-950',
+    swatch: 'bg-amber-500',
+    badge: 'bg-amber-100 text-amber-950 border-amber-300',
+  },
+} as const;
+
 export default function DppaCanevasTable({
   rubric,
   values,
   setValues,
   editable,
+  onNavigateRubric,
 }: {
   rubric: string;
   values: Values;
   setValues: (update: (old: Values) => Values) => void;
   editable: boolean;
+  onNavigateRubric?: (rubricId: string) => void;
 }) {
+  const ivaViolations =
+    rubric === 'DPPA.IV.A'
+      ? evaluateDppaBusinessRules(values, {
+          expected: ['DPPA.IV.A'],
+          checkCrossVtoVI: false,
+        })
+      : [];
+  const ivbViolations =
+    rubric === 'DPPA.IV.B'
+      ? evaluateDppaBusinessRules(values, {
+          expected: ['DPPA.IV.B'],
+          checkCrossVtoVI: false,
+        })
+      : [];
+  const vToViSummary =
+    rubric === 'DPPA.V' || rubric === 'DPPA.VI'
+      ? getDppaVtoVICorrelationSummary(values)
+      : [];
+  const vToViViolations =
+    rubric === 'DPPA.V' || rubric === 'DPPA.VI'
+      ? evaluateDppaBusinessRules(values, {
+          expected: ['DPPA.V', 'DPPA.VI'],
+          checkCrossVtoVI: true,
+        })
+      : [];
+  const activeViolations =
+    rubric === 'DPPA.IV.A'
+      ? ivaViolations
+      : rubric === 'DPPA.IV.B'
+        ? ivbViolations
+        : rubric === 'DPPA.VI'
+          ? vToViViolations
+          : [];
+  const errorFields = new Set(activeViolations.flatMap((v) => v.fieldKeys));
+  const errorTotals = new Set(activeViolations.flatMap((v) => v.totalKeys));
+
   const setField = (key: string, nextValue: string) => {
     setValues((old) => {
       const next = { ...old };
@@ -118,15 +241,21 @@ export default function DppaCanevasTable({
     const raw = values[key];
     const displayValue =
       raw === undefined || raw === null ? '' : String(raw);
+    const hasError = errorFields.has(key);
     return (
       <input
         type="text"
         inputMode={kind === 'decimal' ? 'decimal' : 'numeric'}
         aria-label={ariaLabel}
+        aria-invalid={hasError || undefined}
         disabled={!editable}
         placeholder={kind === 'decimal' ? '0.00' : '0'}
         value={displayValue}
-        className="text-right tabular-nums"
+        className={`text-right tabular-nums${
+          hasError
+            ? ' !border-rose-500 !bg-rose-50/80 !ring-2 !ring-rose-200'
+            : ''
+        }`}
         onKeyDown={
           kind === 'decimal' ? handleDecimalKeyDown : handleIntegerKeyDown
         }
@@ -164,9 +293,18 @@ export default function DppaCanevasTable({
     kind: 'decimal' | 'integer' = 'decimal',
   ) => {
     const computed = calculateDppa(key, values);
+    const hasError = errorTotals.has(key);
     return (
-      <output className="tabular-nums text-right">
-        {computed === undefined ? (kind === 'decimal' ? '0,00' : '0') : formatDppaValue(computed, kind)}
+      <output
+        className={`tabular-nums text-right${
+          hasError ? ' text-rose-700 font-extrabold' : ''
+        }`}
+      >
+        {computed === undefined
+          ? kind === 'decimal'
+            ? '0,00'
+            : '0'
+          : formatDppaValue(computed, kind)}
       </output>
     );
   };
@@ -493,154 +631,301 @@ export default function DppaCanevasTable({
 
   // === SECTION IV : Établissements PP et PDP ===
   if (rubric === 'DPPA.IV.A') {
+    const pdpHasErr = ivaViolations.some((v) => v.id === 'IVA_PDP_INSP_CERT');
+    const ppHasErr = ivaViolations.some((v) => v.id === 'IVA_PP_INSP_CERT');
     return (
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="vetra-table-card">
-          <div className="vetra-table-card-head">
-            <h3 className="vetra-table-card-title">
-              Établissements PDP (Farine et huile de poisson)
-            </h3>
-            <span className="vetra-table-auto-hint">
-              <Sigma size={13} aria-hidden="true" />
-              <span>Totaux auto</span>
-            </span>
+      <div className="space-y-4">
+        <RuleAlertBanner violations={ivaViolations} />
+        <div className="grid gap-5 lg:grid-cols-2">
+          <section
+            className={`vetra-table-card${
+              pdpHasErr ? ' !border-rose-300 ring-1 ring-rose-200' : ''
+            }`}
+          >
+            <div className="vetra-table-card-head">
+              <div>
+                <h3 className="vetra-table-card-title">
+                  Établissements PDP (Farine et huile de poisson)
+                </h3>
+                <p className="text-[11px] text-lime-900 mt-0.5 font-medium">
+                  Règle : Total « Inspectés » &gt; 0 ⇔ Total Certificats (CSO / Laissez-Passer) &gt; 0
+                </p>
+              </div>
+              <span className="vetra-table-auto-hint">
+                <Sigma size={13} aria-hidden="true" />
+                <span>Totaux auto</span>
+              </span>
+            </div>
+            <div className="scroll vetra-entry-scroll">
+              <table className="vetra-data-table vetra-entry-table">
+                <thead>
+                  <tr>
+                    <th className="is-text-col">Établissements PDP</th>
+                    <th className="is-num-col">Inspectés (T)</th>
+                    <th className="is-num-col">Saisies (T)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">
+                      Quantités de la farine et de l&apos;huile de poisson inspectées au
+                      niveau des établissements (marché local &amp; alim. animale)
+                    </th>
+                    <td
+                      data-label="Inspectés (T)"
+                      className="bg-lime-100/60"
+                    >
+                      {renderNumberInput(
+                        'IVA_pdp_insp',
+                        'decimal',
+                        'PDP Inspectés (T)',
+                      )}
+                    </td>
+                    <td data-label="Saisies (T)">
+                      {renderNumberInput(
+                        'IVA_pdp_sais',
+                        'decimal',
+                        'PDP Saisies (T)',
+                      )}
+                    </td>
+                  </tr>
+                  <tr className="bg-amber-50/80 font-semibold">
+                    <th scope="row">Total</th>
+                    <td
+                      data-label="Total Inspectés"
+                      className="bg-lime-200/70"
+                    >
+                      {renderOutput('IVA_pdp_total_insp', 'decimal')}
+                    </td>
+                    <td data-label="Total Saisies">
+                      {renderOutput('IVA_pdp_total_sais', 'decimal')}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row">
+                      Nombre de Certificat Sanitaire d&apos;Origine des produits dérivés
+                      de la pêche (PDP)
+                    </th>
+                    <td
+                      colSpan={2}
+                      data-label="CSO PDP"
+                      className="bg-lime-100/60"
+                    >
+                      {renderNumberInput('IVA_pdp_cso', 'integer', 'CSO PDP')}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Nombre de Laissez Passé</th>
+                    <td
+                      colSpan={2}
+                      data-label="Laissez-passer PDP"
+                      className="bg-lime-100/60"
+                    >
+                      {renderNumberInput(
+                        'IVA_pdp_lp',
+                        'integer',
+                        'Laissez-passer PDP',
+                      )}
+                    </td>
+                  </tr>
+                  <tr className="bg-amber-50/80 font-bold">
+                    <th scope="row">Total Certificats</th>
+                    <td colSpan={2} className="bg-lime-200/70">
+                      {renderOutput('IVA_pdp_total_cert', 'integer')}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section
+            className={`vetra-table-card${
+              ppHasErr ? ' !border-rose-300 ring-1 ring-rose-200' : ''
+            }`}
+          >
+            <div className="vetra-table-card-head">
+              <div>
+                <h3 className="vetra-table-card-title">Établissements PP</h3>
+                <p className="text-[11px] text-orange-900 mt-0.5 font-medium">
+                  Règle : Total « Inspectés » &gt; 0 ⇔ Total Certificats des PP (CSO / LP) &gt; 0
+                </p>
+              </div>
+              <span className="vetra-table-auto-hint">
+                <Sigma size={13} aria-hidden="true" />
+                <span>Totaux auto</span>
+              </span>
+            </div>
+            <div className="scroll vetra-entry-scroll">
+              <table className="vetra-data-table vetra-entry-table">
+                <thead>
+                  <tr>
+                    <th className="is-text-col">Établissements PP</th>
+                    <th className="is-num-col">Inspectés (T)</th>
+                    <th className="is-num-col">Saisies (T)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">
+                      Quantité des PP inspectés au niveau des établissements de
+                      traitement des PP
+                    </th>
+                    <td
+                      data-label="Inspectés (T)"
+                      className="bg-orange-100/60"
+                    >
+                      {renderNumberInput(
+                        'IVA_pp_insp',
+                        'decimal',
+                        'PP Inspectés (T)',
+                      )}
+                    </td>
+                    <td data-label="Saisies (T)">
+                      {renderNumberInput(
+                        'IVA_pp_sais',
+                        'decimal',
+                        'PP Saisies (T)',
+                      )}
+                    </td>
+                  </tr>
+                  <tr className="bg-amber-50/80 font-semibold">
+                    <th scope="row">Total</th>
+                    <td
+                      data-label="Total Inspectés"
+                      className="bg-orange-200/70"
+                    >
+                      {renderOutput('IVA_pp_total_insp', 'decimal')}
+                    </td>
+                    <td data-label="Total Saisies">
+                      {renderOutput('IVA_pp_total_sais', 'decimal')}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Nombre de CS d&apos;Origine des PP</th>
+                    <td
+                      colSpan={2}
+                      data-label="CSO PP"
+                      className="bg-orange-100/60"
+                    >
+                      {renderNumberInput('IVA_pp_cso', 'integer', 'CSO PP')}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Nombre de laissez passé des PP</th>
+                    <td
+                      colSpan={2}
+                      data-label="Laissez-passer PP"
+                      className="bg-orange-100/60"
+                    >
+                      {renderNumberInput(
+                        'IVA_pp_lp',
+                        'integer',
+                        'Laissez-passer PP',
+                      )}
+                    </td>
+                  </tr>
+                  <tr className="bg-amber-50/80 font-bold">
+                    <th scope="row">Total Certificats des PP</th>
+                    <td colSpan={2} className="bg-orange-200/70">
+                      {renderOutput('IVA_pp_total_cert', 'integer')}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  // === SECTION IV bis : Mollusques bivalves vivants et poissons vivants ===
+  if (rubric === 'DPPA.IV.B') {
+    const ivbHasErr = ivbViolations.length > 0;
+    return (
+      <div className="space-y-4">
+        <RuleAlertBanner violations={ivbViolations} />
+        <section
+          className={`vetra-table-card${
+            ivbHasErr ? ' !border-rose-300 ring-1 ring-rose-200' : ''
+          }`}
+        >
+          <div className="vetra-table-card-head is-compact">
+            <div>
+              <span className="vetra-table-meta-label">
+                Lieux de provenance des mollusques &amp; fermes aquacoles · Quantités (T) et certificats
+              </span>
+              <p className="text-[11px] text-slate-600 mt-0.5 font-medium">
+                Règle : Total « Inspectés » &gt; 0 (au moins 1 des 3 lieux) ⇔ Total Certificats (CSO / Laissez-Passer) &gt; 0
+              </p>
+            </div>
           </div>
           <div className="scroll vetra-entry-scroll">
             <table className="vetra-data-table vetra-entry-table">
               <thead>
                 <tr>
-                  <th className="is-text-col">Établissements PDP</th>
+                  <th className="is-text-col">Lieux de provenance</th>
                   <th className="is-num-col">Inspectés (T)</th>
                   <th className="is-num-col">Saisies (T)</th>
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <th scope="row">
-                    Quantités de la farine et de l&apos;huile de poisson inspectées au
-                    niveau des établissements (marché local &amp; alim. animale)
-                  </th>
-                  <td data-label="Inspectés (T)">
-                    {renderNumberInput(
-                      'IVA_pdp_insp',
-                      'decimal',
-                      'PDP Inspectés (T)',
-                    )}
-                  </td>
-                  <td data-label="Saisies (T)">
-                    {renderNumberInput(
-                      'IVA_pdp_sais',
-                      'decimal',
-                      'PDP Saisies (T)',
-                    )}
-                  </td>
-                </tr>
+                {DPPA_IVB_ROWS.map((row) => (
+                  <tr key={row.id}>
+                    <th scope="row">{row.label}</th>
+                    <td data-label="Inspectés (T)">
+                      {renderNumberInput(
+                        `IVB_${row.id}_insp`,
+                        'decimal',
+                        `${row.label} Inspectés (T)`,
+                      )}
+                    </td>
+                    <td data-label="Saisies (T)">
+                      {renderNumberInput(
+                        `IVB_${row.id}_sais`,
+                        'decimal',
+                        `${row.label} Saisies (T)`,
+                      )}
+                    </td>
+                  </tr>
+                ))}
                 <tr className="bg-amber-50/80 font-semibold">
                   <th scope="row">Total</th>
-                  <td data-label="Total Inspectés">
-                    {renderOutput('IVA_pdp_total_insp', 'decimal')}
+                  <td
+                    data-label="Total Inspectés"
+                    className="bg-slate-200/80"
+                  >
+                    {renderOutput('IVB_total_insp', 'decimal')}
                   </td>
                   <td data-label="Total Saisies">
-                    {renderOutput('IVA_pdp_total_sais', 'decimal')}
+                    {renderOutput('IVB_total_sais', 'decimal')}
                   </td>
                 </tr>
                 <tr>
-                  <th scope="row">
-                    Nombre de Certificat Sanitaire d&apos;Origine des produits dérivés
-                    de la pêche (PDP)
-                  </th>
-                  <td colSpan={2} data-label="CSO PDP">
-                    {renderNumberInput('IVA_pdp_cso', 'integer', 'CSO PDP')}
+                  <th scope="row">Nombre de Certificat Sanitaire d&apos;Origine</th>
+                  <td colSpan={2} data-label="CSO">
+                    {renderNumberInput(
+                      'IVB_cso',
+                      'integer',
+                      'CSO Mollusques & Aquaculture',
+                    )}
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">Nombre de Laissez Passé</th>
-                  <td colSpan={2} data-label="Laissez-passer PDP">
+                  <td colSpan={2} data-label="Laissez-passer">
                     {renderNumberInput(
-                      'IVA_pdp_lp',
+                      'IVB_lp',
                       'integer',
-                      'Laissez-passer PDP',
+                      'Laissez-passer Mollusques & Aquaculture',
                     )}
                   </td>
                 </tr>
                 <tr className="bg-amber-50/80 font-bold">
                   <th scope="row">Total Certificats</th>
-                  <td colSpan={2}>
-                    {renderOutput('IVA_pdp_total_cert', 'integer')}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section className="vetra-table-card">
-          <div className="vetra-table-card-head">
-            <h3 className="vetra-table-card-title">Établissements PP</h3>
-            <span className="vetra-table-auto-hint">
-              <Sigma size={13} aria-hidden="true" />
-              <span>Totaux auto</span>
-            </span>
-          </div>
-          <div className="scroll vetra-entry-scroll">
-            <table className="vetra-data-table vetra-entry-table">
-              <thead>
-                <tr>
-                  <th className="is-text-col">Établissements PP</th>
-                  <th className="is-num-col">Inspectés (T)</th>
-                  <th className="is-num-col">Saisies (T)</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row">
-                    Quantité des PP inspectés au niveau des établissements de
-                    traitement des PP
-                  </th>
-                  <td data-label="Inspectés (T)">
-                    {renderNumberInput(
-                      'IVA_pp_insp',
-                      'decimal',
-                      'PP Inspectés (T)',
-                    )}
-                  </td>
-                  <td data-label="Saisies (T)">
-                    {renderNumberInput(
-                      'IVA_pp_sais',
-                      'decimal',
-                      'PP Saisies (T)',
-                    )}
-                  </td>
-                </tr>
-                <tr className="bg-amber-50/80 font-semibold">
-                  <th scope="row">Total</th>
-                  <td data-label="Total Inspectés">
-                    {renderOutput('IVA_pp_total_insp', 'decimal')}
-                  </td>
-                  <td data-label="Total Saisies">
-                    {renderOutput('IVA_pp_total_sais', 'decimal')}
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">Nombre de CS d&apos;Origine des PP</th>
-                  <td colSpan={2} data-label="CSO PP">
-                    {renderNumberInput('IVA_pp_cso', 'integer', 'CSO PP')}
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">Nombre de laissez passé des PP</th>
-                  <td colSpan={2} data-label="Laissez-passer PP">
-                    {renderNumberInput(
-                      'IVA_pp_lp',
-                      'integer',
-                      'Laissez-passer PP',
-                    )}
-                  </td>
-                </tr>
-                <tr className="bg-amber-50/80 font-bold">
-                  <th scope="row">Total Certificats des PP</th>
-                  <td colSpan={2}>
-                    {renderOutput('IVA_pp_total_cert', 'integer')}
+                  <td colSpan={2} className="bg-slate-200/80">
+                    {renderOutput('IVB_total_cert', 'integer')}
                   </td>
                 </tr>
               </tbody>
@@ -651,86 +936,17 @@ export default function DppaCanevasTable({
     );
   }
 
-  // === SECTION IV bis : Mollusques bivalves vivants et poissons vivants ===
-  if (rubric === 'DPPA.IV.B') {
-    return (
-      <section className="vetra-table-card">
-        <div className="vetra-table-card-head is-compact">
-          <span className="vetra-table-meta-label">
-            Lieux de provenance des mollusques &amp; fermes aquacoles · Quantités (T) et certificats
-          </span>
-        </div>
-        <div className="scroll vetra-entry-scroll">
-          <table className="vetra-data-table vetra-entry-table">
-            <thead>
-              <tr>
-                <th className="is-text-col">Lieux de provenance</th>
-                <th className="is-num-col">Inspectés (T)</th>
-                <th className="is-num-col">Saisies (T)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {DPPA_IVB_ROWS.map((row) => (
-                <tr key={row.id}>
-                  <th scope="row">{row.label}</th>
-                  <td data-label="Inspectés (T)">
-                    {renderNumberInput(
-                      `IVB_${row.id}_insp`,
-                      'decimal',
-                      `${row.label} Inspectés (T)`,
-                    )}
-                  </td>
-                  <td data-label="Saisies (T)">
-                    {renderNumberInput(
-                      `IVB_${row.id}_sais`,
-                      'decimal',
-                      `${row.label} Saisies (T)`,
-                    )}
-                  </td>
-                </tr>
-              ))}
-              <tr className="bg-amber-50/80 font-semibold">
-                <th scope="row">Total</th>
-                <td data-label="Total Inspectés">
-                  {renderOutput('IVB_total_insp', 'decimal')}
-                </td>
-                <td data-label="Total Saisies">
-                  {renderOutput('IVB_total_sais', 'decimal')}
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Nombre de Certificat Sanitaire d&apos;Origine</th>
-                <td colSpan={2} data-label="CSO">
-                  {renderNumberInput(
-                    'IVB_cso',
-                    'integer',
-                    'CSO Mollusques & Aquaculture',
-                  )}
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Nombre de Laissez Passé</th>
-                <td colSpan={2} data-label="Laissez-passer">
-                  {renderNumberInput(
-                    'IVB_lp',
-                    'integer',
-                    'Laissez-passer Mollusques & Aquaculture',
-                  )}
-                </td>
-              </tr>
-              <tr className="bg-amber-50/80 font-bold">
-                <th scope="row">Total Certificats</th>
-                <td colSpan={2}>{renderOutput('IVB_total_cert', 'integer')}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-    );
-  }
-
   // === SECTION V : Contrôle à l'importation et exportation ===
   if (rubric === 'DPPA.V') {
+    const blockExpTone = (blockId: string) =>
+      blockId === 'pp'
+        ? V_VI_TONE_STYLES.purple.cellBg
+        : blockId === 'pdp'
+          ? V_VI_TONE_STYLES.green.cellBg
+          : V_VI_TONE_STYLES.orange.cellBg;
+    const hasViEntered = vToViSummary.some(
+      (item) => item.viTonnes > 0 || item.viCert > 0,
+    );
     return (
       <div className="space-y-4">
         <section className="vetra-table-card">
@@ -741,7 +957,7 @@ export default function DppaCanevasTable({
             <div className="vetra-table-meta">
               <span className="vetra-table-auto-hint">
                 <Sigma size={13} aria-hidden="true" />
-                <span>Totaux automatiques</span>
+                <span>Totaux automatiques · Corrélés avec Section VI</span>
               </span>
             </div>
           </div>
@@ -815,6 +1031,11 @@ export default function DppaCanevasTable({
                         <td
                           key={`${block.id}-tot-${col.id}`}
                           data-label={`Total ${col.group} ${col.label}`}
+                          className={
+                            col.id === 'exp_controle'
+                              ? blockExpTone(block.id)
+                              : ''
+                          }
                         >
                           {renderOutput(`V_${block.id}_total_${col.id}`, 'decimal')}
                         </td>
@@ -831,6 +1052,11 @@ export default function DppaCanevasTable({
                         <td
                           key={`${block.id}-cert-${col.id}`}
                           data-label={`Certificats ${col.group} ${col.label}`}
+                          className={
+                            col.id === 'exp_controle'
+                              ? blockExpTone(block.id)
+                              : ''
+                          }
                         >
                           {renderNumberInput(
                             `${block.certKeyPrefix}_${col.id}`,
@@ -850,6 +1076,11 @@ export default function DppaCanevasTable({
                     <td
                       key={`aq-all-${col.id}`}
                       data-label={`Total Certif. Aquaculture ${col.group} ${col.label}`}
+                      className={
+                        col.id === 'exp_controle'
+                          ? V_VI_TONE_STYLES.orange.cellBg
+                          : ''
+                      }
                     >
                       {renderOutput(`V_aq_all_cert_${col.id}`, 'integer')}
                     </td>
@@ -859,6 +1090,17 @@ export default function DppaCanevasTable({
             </table>
           </div>
         </section>
+        {hasViEntered && vToViViolations.length > 0 && (
+          <RuleAlertBanner
+            violations={vToViViolations}
+            actionLabel={
+              onNavigateRubric ? 'Vérifier la section VI' : undefined
+            }
+            onAction={
+              onNavigateRubric ? () => onNavigateRubric('DPPA.VI') : undefined
+            }
+          />
+        )}
         <p className="text-xs font-semibold text-rose-700 px-1">
           NB : Les produits de la pêche marocains retournés au Maroc suite à un refoulement du pays destinataire ne doivent pas être comptabilisés avec les produits contrôlés à l&apos;importation.
         </p>
@@ -868,71 +1110,198 @@ export default function DppaCanevasTable({
 
   // === SECTION VI : Exportations selon les destinations ===
   if (rubric === 'DPPA.VI') {
+    const viRowTone = (rowId: string) =>
+      rowId.startsWith('pp_')
+        ? V_VI_TONE_STYLES.purple.cellBg
+        : rowId.startsWith('spp_')
+          ? V_VI_TONE_STYLES.green.cellBg
+          : V_VI_TONE_STYLES.orange.cellBg;
     return (
-      <section className="vetra-table-card">
-        <div className="vetra-table-card-head is-compact">
-          <span className="vetra-table-meta-label">
-            Exportations selon les destinations · Quantités en Tonne (2 décimales) et CSE (entiers)
-          </span>
-          <div className="vetra-table-meta">
-            <span className="vetra-table-auto-hint">
-              <Sigma size={13} aria-hidden="true" />
-              <span>Totaux automatiques</span>
-            </span>
+      <div className="space-y-4">
+        <RuleAlertBanner
+          violations={vToViViolations}
+          actionLabel={
+            onNavigateRubric ? 'Revenir à la section V' : undefined
+          }
+          onAction={
+            onNavigateRubric ? () => onNavigateRubric('DPPA.V') : undefined
+          }
+        />
+
+        <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2">
+              <ArrowLeftRight
+                size={15}
+                className="text-navy shrink-0"
+                aria-hidden="true"
+              />
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                Contrôle de corrélation Section V (Exportations · Contrôlé) ↔ Section VI (TOTAL)
+              </h3>
+            </div>
+            {vToViViolations.length === 0 ? (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                <CheckCircle2 size={14} aria-hidden="true" />
+                <span>Toutes les corrélations sont conformes</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700">
+                <AlertTriangle size={14} aria-hidden="true" />
+                <span>{vToViViolations.length} écart(s) à corriger</span>
+              </span>
+            )}
           </div>
-        </div>
-        <div className="scroll vetra-entry-scroll">
-          <table className="vetra-data-table vetra-entry-table">
-            <thead>
-              <tr>
-                <th className="is-text-col">Quantités exportées en Tonne / CSE</th>
-                {DPPA_VI_DESTINATIONS.map((dest) => (
-                  <th key={dest.id} className="is-num-col">
-                    {dest.label}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-1.5 pr-3 text-left font-semibold">
+                    Couple de corrélation
                   </th>
-                ))}
-                <th className="is-num-col is-total-col-head">TOTAL</th>
-              </tr>
-            </thead>
-            <tbody>
-              {DPPA_VI_ROWS.map((row) => (
-                <tr
-                  key={row.id}
-                  className={row.kind === 'integer' ? 'bg-slate-50/70' : ''}
-                >
-                  <th scope="row">{row.label}</th>
+                  <th className="py-1.5 px-2 text-right font-semibold">
+                    Section V · Tonnes (T)
+                  </th>
+                  <th className="py-1.5 px-2 text-right font-semibold">
+                    Section VI · TOTAL (T)
+                  </th>
+                  <th className="py-1.5 px-2 text-right font-semibold">
+                    Section V · Certificats
+                  </th>
+                  <th className="py-1.5 px-2 text-right font-semibold">
+                    Section VI · TOTAL Cert.
+                  </th>
+                  <th className="py-1.5 pl-2 text-right font-semibold">
+                    Statut
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {vToViSummary.map((item) => {
+                  const style = V_VI_TONE_STYLES[item.tone];
+                  const allOk = item.tonnesMatch && item.certMatch;
+                  return (
+                    <tr key={item.id}>
+                      <td className="py-2 pr-3 font-semibold text-slate-800">
+                        <span className="inline-flex items-center gap-2">
+                          <span
+                            className={`inline-block h-2.5 w-2.5 rounded-sm ${style.swatch}`}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {item.colorLabel} · {item.label}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-right tabular-nums font-medium text-slate-700">
+                        {formatDppaValue(item.vTonnes, 'decimal')}
+                      </td>
+                      <td
+                        className={`py-2 px-2 text-right tabular-nums font-bold ${
+                          item.tonnesMatch ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {formatDppaValue(item.viTonnes, 'decimal')}
+                      </td>
+                      <td className="py-2 px-2 text-right tabular-nums font-medium text-slate-700">
+                        {formatDppaValue(item.vCert, 'integer')}
+                      </td>
+                      <td
+                        className={`py-2 px-2 text-right tabular-nums font-bold ${
+                          item.certMatch ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {formatDppaValue(item.viCert, 'integer')}
+                      </td>
+                      <td className="py-2 pl-2 text-right">
+                        {allOk ? (
+                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                            <CheckCircle2 size={13} aria-hidden="true" />
+                            <span>Conforme</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 font-semibold text-rose-700">
+                            <AlertTriangle size={13} aria-hidden="true" />
+                            <span>Écart</span>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="vetra-table-card">
+          <div className="vetra-table-card-head is-compact">
+            <span className="vetra-table-meta-label">
+              Exportations selon les destinations · Quantités en Tonne (2 décimales) et CSE (entiers)
+            </span>
+            <div className="vetra-table-meta">
+              <span className="vetra-table-auto-hint">
+                <Sigma size={13} aria-hidden="true" />
+                <span>Totaux automatiques</span>
+              </span>
+            </div>
+          </div>
+          <div className="scroll vetra-entry-scroll">
+            <table className="vetra-data-table vetra-entry-table">
+              <thead>
+                <tr>
+                  <th className="is-text-col">Quantités exportées en Tonne / CSE</th>
                   {DPPA_VI_DESTINATIONS.map((dest) => (
-                    <td key={`${row.id}-${dest.id}`} data-label={dest.label}>
-                      {renderNumberInput(
-                        `VI_${row.id}_${dest.id}`,
-                        row.kind,
-                        `${row.label} - ${dest.label}`,
-                      )}
-                    </td>
+                    <th key={dest.id} className="is-num-col">
+                      {dest.label}
+                    </th>
                   ))}
-                  <td data-label="TOTAL" className="font-bold">
-                    {renderOutput(`VI_${row.id}_total`, row.kind)}
+                  <th className="is-num-col is-total-col-head">TOTAL</th>
+                </tr>
+              </thead>
+              <tbody>
+                {DPPA_VI_ROWS.map((row) => (
+                  <tr
+                    key={row.id}
+                    className={row.kind === 'integer' ? 'bg-slate-50/70' : ''}
+                  >
+                    <th scope="row">{row.label}</th>
+                    {DPPA_VI_DESTINATIONS.map((dest) => (
+                      <td key={`${row.id}-${dest.id}`} data-label={dest.label}>
+                        {renderNumberInput(
+                          `VI_${row.id}_${dest.id}`,
+                          row.kind,
+                          `${row.label} - ${dest.label}`,
+                        )}
+                      </td>
+                    ))}
+                    <td
+                      data-label="TOTAL"
+                      className={`font-bold ${viRowTone(row.id)}`}
+                    >
+                      {renderOutput(`VI_${row.id}_total`, row.kind)}
+                    </td>
+                  </tr>
+                ))}
+                <tr className="bg-amber-50/80 font-bold">
+                  <th scope="row">Total (T) exporté</th>
+                  <td colSpan={DPPA_VI_DESTINATIONS.length} />
+                  <td data-label="Total (T) exporté">
+                    {renderOutput('VI_total_t_exporte', 'decimal')}
                   </td>
                 </tr>
-              ))}
-              <tr className="bg-amber-50/80 font-bold">
-                <th scope="row">Total (T) exporté</th>
-                <td colSpan={DPPA_VI_DESTINATIONS.length} />
-                <td data-label="Total (T) exporté">
-                  {renderOutput('VI_total_t_exporte', 'decimal')}
-                </td>
-              </tr>
-              <tr className="bg-amber-50/80 font-bold">
-                <th scope="row">Total CSE</th>
-                <td colSpan={DPPA_VI_DESTINATIONS.length} />
-                <td data-label="Total CSE">
-                  {renderOutput('VI_total_cse', 'integer')}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+                <tr className="bg-amber-50/80 font-bold">
+                  <th scope="row">Total CSE</th>
+                  <td colSpan={DPPA_VI_DESTINATIONS.length} />
+                  <td data-label="Total CSE">
+                    {renderOutput('VI_total_cse', 'integer')}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
     );
   }
 

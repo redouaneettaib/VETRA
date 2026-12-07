@@ -1,12 +1,288 @@
 import {
+  calculateDppa,
   dppaCalculated,
   dppaFields,
   DPPA_III_DYNAMIC_FIELDS,
+  formatDppaValue,
   readDppaNumber,
 } from './dppa-forms';
 
 function roundDecimal2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export type DppaBusinessRuleId =
+  | 'IVA_PDP_INSP_CERT'
+  | 'IVA_PP_INSP_CERT'
+  | 'IVB_INSP_CERT'
+  | 'V_VI_PP_TONNES'
+  | 'V_VI_PP_CERT'
+  | 'V_VI_PDP_TONNES'
+  | 'V_VI_PDP_CERT'
+  | 'V_VI_AQ_TONNES'
+  | 'V_VI_AQ_CERT';
+
+export type DppaRuleTone =
+  | 'olive'
+  | 'peach'
+  | 'slate'
+  | 'purple'
+  | 'green'
+  | 'orange';
+
+export type DppaBusinessRuleViolation = {
+  id: DppaBusinessRuleId;
+  rubric: 'DPPA.IV.A' | 'DPPA.IV.B' | 'DPPA.VI';
+  relatedRubric?: 'DPPA.V';
+  tone: DppaRuleTone;
+  title: string;
+  message: string;
+  fieldKeys: string[];
+  totalKeys: string[];
+};
+
+export type DppaVtoVICorrelationItem = {
+  id: 'pp' | 'pdp' | 'aq';
+  tone: 'purple' | 'green' | 'orange';
+  colorLabel: string;
+  label: string;
+  vTonnes: number;
+  viTonnes: number;
+  tonnesMatch: boolean;
+  vCert: number;
+  viCert: number;
+  certMatch: boolean;
+  vTotalKeys: string[];
+  vCertKeys: string[];
+  viTotalKey: string;
+  viCertKey: string;
+};
+
+export function getDppaVtoVICorrelationSummary(
+  data: Record<string, unknown>,
+): DppaVtoVICorrelationItem[] {
+  const vPpT = roundDecimal2(calculateDppa('V_pp_total_exp_controle', data) ?? 0);
+  const viPpT = roundDecimal2(calculateDppa('VI_pp_t_total', data) ?? 0);
+  const vPpCert = Math.round(calculateDppa('V_pp_cert_exp_controle', data) ?? 0);
+  const viPpCert = Math.round(calculateDppa('VI_pp_cert_total', data) ?? 0);
+
+  const vPdpT = roundDecimal2(calculateDppa('V_pdp_total_exp_controle', data) ?? 0);
+  const viSppT = roundDecimal2(calculateDppa('VI_spp_t_total', data) ?? 0);
+  const vPdpCert = Math.round(calculateDppa('V_pdp_cert_exp_controle', data) ?? 0);
+  const viSppCert = Math.round(calculateDppa('VI_spp_cert_total', data) ?? 0);
+
+  const vAqT = roundDecimal2(
+    (calculateDppa('V_aq_total_exp_controle', data) ?? 0) +
+      (calculateDppa('V_na_total_exp_controle', data) ?? 0),
+  );
+  const viAqT = roundDecimal2(calculateDppa('VI_aq_t_total', data) ?? 0);
+  const vAqCert = Math.round(calculateDppa('V_aq_all_cert_exp_controle', data) ?? 0);
+  const viAqCert = Math.round(calculateDppa('VI_aq_cert_total', data) ?? 0);
+
+  return [
+    {
+      id: 'pp',
+      tone: 'purple',
+      colorLabel: 'Mauve',
+      label: 'Produits de la pêche (PP)',
+      vTonnes: vPpT,
+      viTonnes: viPpT,
+      tonnesMatch: Math.abs(vPpT - viPpT) < 0.005,
+      vCert: vPpCert,
+      viCert: viPpCert,
+      certMatch: vPpCert === viPpCert,
+      vTotalKeys: ['V_pp_total_exp_controle'],
+      vCertKeys: ['V_pp_cert_exp_controle'],
+      viTotalKey: 'VI_pp_t_total',
+      viCertKey: 'VI_pp_cert_total',
+    },
+    {
+      id: 'pdp',
+      tone: 'green',
+      colorLabel: 'Vert',
+      label: 'Produits dérivés / Sous-produits de la pêche (PDP)',
+      vTonnes: vPdpT,
+      viTonnes: viSppT,
+      tonnesMatch: Math.abs(vPdpT - viSppT) < 0.005,
+      vCert: vPdpCert,
+      viCert: viSppCert,
+      certMatch: vPdpCert === viSppCert,
+      vTotalKeys: ['V_pdp_total_exp_controle'],
+      vCertKeys: ['V_pdp_cert_exp_controle'],
+      viTotalKey: 'VI_spp_t_total',
+      viCertKey: 'VI_spp_cert_total',
+    },
+    {
+      id: 'aq',
+      tone: 'orange',
+      colorLabel: 'Orange',
+      label: 'Produits de l’aquaculture (Aquaculture + Naissains/Escargots)',
+      vTonnes: vAqT,
+      viTonnes: viAqT,
+      tonnesMatch: Math.abs(vAqT - viAqT) < 0.005,
+      vCert: vAqCert,
+      viCert: viAqCert,
+      certMatch: vAqCert === viAqCert,
+      vTotalKeys: ['V_aq_total_exp_controle', 'V_na_total_exp_controle'],
+      vCertKeys: ['V_aq_cert_exp_controle', 'V_na_cert_exp_controle'],
+      viTotalKey: 'VI_aq_t_total',
+      viCertKey: 'VI_aq_cert_total',
+    },
+  ];
+}
+
+/**
+ * Évalue les règles de gestion métier DPPA :
+ * 1. Section IV (PDP — Farine et huile de poisson) : Total Inspectés > 0 ⇔ Total Certificats (CSO / Laissez-Passer) > 0
+ * 2. Section IV (Établissements PP) : Total Inspectés > 0 ⇔ Total Certificats (CSO / Laissez-Passer) > 0
+ * 3. Section IV bis (Mollusques bivalves & Aquaculture) : Total Inspectés > 0 (au moins un des 3 lieux) ⇔ Total Certificats > 0
+ * 4. Corrélation Section V (Exportations · Contrôlé) ↔ Section VI (TOTAL par destination) :
+ *    - Mauve (Produits de la pêche) : Tonnages et Certificats sanitaires
+ *    - Vert (Produits dérivés / Sous-produits de la pêche) : Tonnages et Certificats sanitaires
+ *    - Orange (Produits de l'aquaculture + Naissains/Escargots) : Tonnages et Certificats sanitaires
+ */
+export function evaluateDppaBusinessRules(
+  data: Record<string, unknown>,
+  options?: {
+    expected?: readonly string[];
+    checkCrossVtoVI?: boolean;
+  },
+): DppaBusinessRuleViolation[] {
+  const expected = options?.expected;
+  const checkCrossVtoVI = options?.checkCrossVtoVI ?? true;
+  const violations: DppaBusinessRuleViolation[] = [];
+
+  // Règle 1 : Section IV (Établissements PDP & Établissements PP)
+  if (!expected || expected.includes('DPPA.IV.A')) {
+    const pdpInsp = calculateDppa('IVA_pdp_total_insp', data) ?? 0;
+    const pdpCert = calculateDppa('IVA_pdp_total_cert', data) ?? 0;
+    if (pdpInsp > 0 && pdpCert <= 0) {
+      violations.push({
+        id: 'IVA_PDP_INSP_CERT',
+        rubric: 'DPPA.IV.A',
+        tone: 'olive',
+        title: 'Établissements PDP — Certificats obligatoires',
+        message:
+          'Section IV (Établissements PDP — Farine et huile de poisson) : la quantité « Inspectés » est supérieure à 0 — vous devez obligatoirement renseigner le nombre de certificats (Certificat Sanitaire d’Origine et/ou Laissez-Passer, Total Certificats > 0).',
+        fieldKeys: ['IVA_pdp_cso', 'IVA_pdp_lp'],
+        totalKeys: ['IVA_pdp_total_insp', 'IVA_pdp_total_cert'],
+      });
+    } else if (pdpCert > 0 && pdpInsp <= 0) {
+      violations.push({
+        id: 'IVA_PDP_INSP_CERT',
+        rubric: 'DPPA.IV.A',
+        tone: 'olive',
+        title: 'Établissements PDP — Quantité « Inspectés » obligatoire',
+        message:
+          'Section IV (Établissements PDP — Farine et huile de poisson) : le nombre de certificats est renseigné — vous devez revenir renseigner la colonne « Inspectés » (Total > 0).',
+        fieldKeys: ['IVA_pdp_insp'],
+        totalKeys: ['IVA_pdp_total_insp', 'IVA_pdp_total_cert'],
+      });
+    }
+
+    const ppInsp = calculateDppa('IVA_pp_total_insp', data) ?? 0;
+    const ppCert = calculateDppa('IVA_pp_total_cert', data) ?? 0;
+    if (ppInsp > 0 && ppCert <= 0) {
+      violations.push({
+        id: 'IVA_PP_INSP_CERT',
+        rubric: 'DPPA.IV.A',
+        tone: 'peach',
+        title: 'Établissements PP — Certificats obligatoires',
+        message:
+          'Section IV (Établissements PP) : la quantité « Inspectés » est supérieure à 0 — vous devez obligatoirement renseigner le nombre de certificats (CS d’Origine et/ou Laissez-Passer des PP, Total Certificats > 0).',
+        fieldKeys: ['IVA_pp_cso', 'IVA_pp_lp'],
+        totalKeys: ['IVA_pp_total_insp', 'IVA_pp_total_cert'],
+      });
+    } else if (ppCert > 0 && ppInsp <= 0) {
+      violations.push({
+        id: 'IVA_PP_INSP_CERT',
+        rubric: 'DPPA.IV.A',
+        tone: 'peach',
+        title: 'Établissements PP — Quantité « Inspectés » obligatoire',
+        message:
+          'Section IV (Établissements PP) : le nombre de certificats est renseigné — vous devez revenir renseigner la colonne « Inspectés » (Total > 0).',
+        fieldKeys: ['IVA_pp_insp'],
+        totalKeys: ['IVA_pp_total_insp', 'IVA_pp_total_cert'],
+      });
+    }
+  }
+
+  // Règle 2 : Section IV bis (Mollusques bivalves vivants et poissons vivants)
+  if (!expected || expected.includes('DPPA.IV.B')) {
+    const ivbInsp = calculateDppa('IVB_total_insp', data) ?? 0;
+    const ivbCert = calculateDppa('IVB_total_cert', data) ?? 0;
+    if (ivbInsp > 0 && ivbCert <= 0) {
+      violations.push({
+        id: 'IVB_INSP_CERT',
+        rubric: 'DPPA.IV.B',
+        tone: 'slate',
+        title: 'Mollusques & Aquaculture — Certificats obligatoires',
+        message:
+          'Section IV bis (Lieux de provenance des mollusques) : le Total « Inspectés » est supérieur à 0 — vous devez obligatoirement renseigner le nombre de certificats (Certificat Sanitaire d’Origine et/ou Laissez-Passer, Total Certificats > 0).',
+        fieldKeys: ['IVB_cso', 'IVB_lp'],
+        totalKeys: ['IVB_total_insp', 'IVB_total_cert'],
+      });
+    } else if (ivbCert > 0 && ivbInsp <= 0) {
+      violations.push({
+        id: 'IVB_INSP_CERT',
+        rubric: 'DPPA.IV.B',
+        tone: 'slate',
+        title: 'Mollusques & Aquaculture — Quantité « Inspectés » obligatoire',
+        message:
+          'Section IV bis (Lieux de provenance des mollusques) : le nombre de certificats est renseigné — vous devez revenir renseigner la colonne « Inspectés » sur au moins l’un des 3 lieux (Centres de conditionnement, Centres de purification ou Fermes aquacoles).',
+        fieldKeys: ['IVB_cond_insp', 'IVB_purif_insp', 'IVB_fermes_insp'],
+        totalKeys: ['IVB_total_insp', 'IVB_total_cert'],
+      });
+    }
+  }
+
+  // Règle 3 : Corrélation Section V (Exportations · Contrôlé) ↔ Section VI (TOTAL par destination)
+  if (
+    checkCrossVtoVI &&
+    (!expected || (expected.includes('DPPA.V') && expected.includes('DPPA.VI')))
+  ) {
+    const items = getDppaVtoVICorrelationSummary(data);
+    for (const item of items) {
+      if (!item.tonnesMatch) {
+        const ruleId: DppaBusinessRuleId =
+          item.id === 'pp'
+            ? 'V_VI_PP_TONNES'
+            : item.id === 'pdp'
+              ? 'V_VI_PDP_TONNES'
+              : 'V_VI_AQ_TONNES';
+        violations.push({
+          id: ruleId,
+          rubric: 'DPPA.VI',
+          relatedRubric: 'DPPA.V',
+          tone: item.tone,
+          title: `Corrélation ${item.colorLabel} — ${item.label} (Tonnes)`,
+          message: `Corrélation ${item.colorLabel} (${item.label} — Tonnes) : la valeur « Exportations · Contrôlé » de la section V (${formatDppaValue(item.vTonnes, 'decimal')} T) doit correspondre au « TOTAL » de la section VI (${formatDppaValue(item.viTonnes, 'decimal')} T).`,
+          fieldKeys: [],
+          totalKeys: [...item.vTotalKeys, item.viTotalKey],
+        });
+      }
+      if (!item.certMatch) {
+        const ruleId: DppaBusinessRuleId =
+          item.id === 'pp'
+            ? 'V_VI_PP_CERT'
+            : item.id === 'pdp'
+              ? 'V_VI_PDP_CERT'
+              : 'V_VI_AQ_CERT';
+        violations.push({
+          id: ruleId,
+          rubric: 'DPPA.VI',
+          relatedRubric: 'DPPA.V',
+          tone: item.tone,
+          title: `Corrélation ${item.colorLabel} — ${item.label} (Certificats)`,
+          message: `Corrélation ${item.colorLabel} (${item.label} — Certificats sanitaires) : la valeur « Exportations · Contrôlé » de la section V (${formatDppaValue(item.vCert, 'integer')}) doit correspondre au « TOTAL » de la section VI (${formatDppaValue(item.viCert, 'integer')}).`,
+          fieldKeys: [...item.vCertKeys],
+          totalKeys: [...item.vCertKeys, item.viCertKey],
+        });
+      }
+    }
+  }
+
+  return violations;
 }
 
 /**
@@ -217,5 +493,19 @@ export function sanitizeAndValidateDppaPayload(input: {
     }
   }
 
+  // Règles de gestion métier DPPA (IV.A, IV.B, et corrélation V ↔ VI dès que VI est complétée)
+  const violations = evaluateDppaBusinessRules(next, {
+    expected,
+    checkCrossVtoVI: completed.includes('DPPA.VI'),
+  });
+  if (violations.length > 0) {
+    return {
+      ok: false,
+      error: violations[0].message,
+      status: 400,
+    };
+  }
+
   return { ok: true, next };
 }
+

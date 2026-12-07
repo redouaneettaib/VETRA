@@ -111,13 +111,33 @@ export function buildDppaDcspDemoReportData(
   const congelesImp = round2(dec(76.3, 8.65) * mult);
   const aqCongImp = round2(dec(12.25, 2.15) * mult);
 
-  const ueT = round2((conservesExp + congelesExp) * 0.58);
-  const afriqueT = round2((conservesExp + congelesExp + fraisExp) * 0.24);
-  const usaT = round2(fraisExp * 0.45);
-  const chineT = round2(congelesExp * 0.14);
-  const autresT = round2(
-    Math.max(0, conservesExp + congelesExp + fraisExp - ueT - afriqueT - usaT - chineT),
-  );
+  const ppExpTotal = round2(conservesExp + congelesExp + fraisExp);
+  const ueT = round2(ppExpTotal * 0.48);
+  const afriqueT = round2(ppExpTotal * 0.24);
+  const usaT = round2(ppExpTotal * 0.11);
+  const chineT = round2(ppExpTotal * 0.09);
+  const autresT = round2(ppExpTotal - ueT - afriqueT - usaT - chineT);
+
+  const ppCertUe = cnt(24, 3);
+  const ppCertAfrique = cnt(10, 2);
+  const ppCertUsa = cnt(5, 1);
+  const ppCertChine = cnt(3, 1);
+  const ppCertAutres = cnt(4, 1);
+  const ppCertExpTotal =
+    ppCertUe + ppCertAfrique + ppCertUsa + ppCertChine + ppCertAutres;
+
+  const pdpExpTotal = round2(huileExp + farineExp);
+  const sppUeT = round2(pdpExpTotal * 0.56);
+  const sppAutresT = round2(pdpExpTotal - sppUeT);
+  const sppCertUe = cnt(6, 1);
+  const sppCertAutres = cnt(4, 1);
+  const pdpCertExpTotal = sppCertUe + sppCertAutres;
+
+  const aqUeT = round2(aqFraisExp * 0.8);
+  const aqGolfeT = round2(aqFraisExp - aqUeT);
+  const aqCertUe = cnt(4, 1);
+  const aqCertGolfe = 1;
+  const aqCertExpTotal = aqCertUe + aqCertGolfe;
 
   const data: Record<string, unknown> = {
     __demo: true,
@@ -134,38 +154,38 @@ export function buildDppaDcspDemoReportData(
     V_pp_frais_exp_controle: fraisExp,
     V_pp_cert_imp_admis: cnt(14, 2),
     V_pp_cert_imp_non_admis: (s + month) % 4 === 0 ? 1 : 0,
-    V_pp_cert_exp_controle: cnt(42, 6),
+    V_pp_cert_exp_controle: ppCertExpTotal,
     V_pp_cert_exp_refoule: (s + month) % 5 === 0 ? 1 : 0,
 
     V_pdp_huile_exp_controle: huileExp,
     V_pdp_farine_exp_controle: farineExp,
-    V_pdp_cert_exp_controle: cnt(11, 2),
+    V_pdp_cert_exp_controle: pdpCertExpTotal,
 
     V_aq_congeles_imp_admis: aqCongImp,
     V_aq_frais_exp_controle: aqFraisExp,
     V_aq_cert_imp_admis: cnt(4, 1),
-    V_aq_cert_exp_controle: cnt(6, 1),
+    V_aq_cert_exp_controle: aqCertExpTotal,
 
     VI_pp_t_ue: ueT,
-    VI_pp_cert_ue: cnt(24, 3),
+    VI_pp_cert_ue: ppCertUe,
     VI_pp_t_afrique: afriqueT,
-    VI_pp_cert_afrique: cnt(10, 2),
+    VI_pp_cert_afrique: ppCertAfrique,
     VI_pp_t_usa: usaT,
-    VI_pp_cert_usa: cnt(5, 1),
+    VI_pp_cert_usa: ppCertUsa,
     VI_pp_t_chine: chineT,
-    VI_pp_cert_chine: cnt(3, 1),
+    VI_pp_cert_chine: ppCertChine,
     VI_pp_t_autres: autresT,
-    VI_pp_cert_autres: cnt(4, 1),
+    VI_pp_cert_autres: ppCertAutres,
 
-    VI_spp_t_ue: round2(huileExp * 0.72),
-    VI_spp_cert_ue: cnt(6, 1),
-    VI_spp_t_autres: round2(farineExp * 0.65),
-    VI_spp_cert_autres: cnt(4, 1),
+    VI_spp_t_ue: sppUeT,
+    VI_spp_cert_ue: sppCertUe,
+    VI_spp_t_autres: sppAutresT,
+    VI_spp_cert_autres: sppCertAutres,
 
-    VI_aq_t_ue: round2(aqFraisExp * 0.8),
-    VI_aq_cert_ue: cnt(4, 1),
-    VI_aq_t_golfe: round2(aqFraisExp * 0.2),
-    VI_aq_cert_golfe: 1,
+    VI_aq_t_ue: aqUeT,
+    VI_aq_cert_ue: aqCertUe,
+    VI_aq_t_golfe: aqGolfeT,
+    VI_aq_cert_golfe: aqCertGolfe,
   };
 
   return data;
@@ -276,28 +296,37 @@ export function buildDppaProvincialDemoReportData(
     data.IVB_lp = cnt(2, 1);
   }
 
+  const provCertUe = cnt(9, 1);
+  const provCertAfrique = cnt(4, 1);
+  const provCertAutres = cnt(2, 1);
+  const provCertTotal = provCertUe + provCertAfrique + provCertAutres;
+
   if (done.has('DPPA.V') && coastal) {
     data.V_pp_conserves_exp_controle = dec(38.4, 4.5);
     data.V_pp_congeles_exp_controle = dec(54.2, 6.2);
     data.V_pp_frais_exp_controle = dec(21.6, 2.8);
-    data.V_pp_cert_exp_controle = cnt(14, 2);
+    data.V_pp_cert_exp_controle = provCertTotal;
     data.V_pp_conserves_imp_admis = dec(6.5, 1.1);
     data.V_pp_cert_imp_admis = cnt(3, 1);
   }
 
   if (done.has('DPPA.VI') && coastal) {
     const ppExp = round2(
-      (Number(data.V_pp_conserves_exp_controle ?? 0) +
+      Number(data.V_pp_conserves_exp_controle ?? 0) +
         Number(data.V_pp_congeles_exp_controle ?? 0) +
-        Number(data.V_pp_frais_exp_controle ?? 0)) ||
-        dec(48.5, 5.2),
+        Number(data.V_pp_frais_exp_controle ?? 0),
     );
-    data.VI_pp_t_ue = round2(ppExp * 0.62);
-    data.VI_pp_cert_ue = cnt(9, 1);
-    data.VI_pp_t_afrique = round2(ppExp * 0.25);
-    data.VI_pp_cert_afrique = cnt(4, 1);
-    data.VI_pp_t_autres = round2(ppExp * 0.13);
-    data.VI_pp_cert_autres = cnt(2, 1);
+    if (ppExp > 0) {
+      const viUe = round2(ppExp * 0.62);
+      const viAfrique = round2(ppExp * 0.25);
+      const viAutres = round2(ppExp - viUe - viAfrique);
+      data.VI_pp_t_ue = viUe;
+      data.VI_pp_cert_ue = provCertUe;
+      data.VI_pp_t_afrique = viAfrique;
+      data.VI_pp_cert_afrique = provCertAfrique;
+      data.VI_pp_t_autres = viAutres;
+      data.VI_pp_cert_autres = provCertAutres;
+    }
   }
 
   if (done.has('DPPA.VII')) {
