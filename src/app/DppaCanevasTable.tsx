@@ -154,24 +154,6 @@ function RuleAlertBanner({
   );
 }
 
-const V_VI_TONE_STYLES = {
-  purple: {
-    cellBg: 'bg-purple-100/85 text-purple-950',
-    swatch: 'bg-purple-600',
-    badge: 'bg-purple-100 text-purple-900 border-purple-300',
-  },
-  green: {
-    cellBg: 'bg-emerald-100/85 text-emerald-950',
-    swatch: 'bg-emerald-600',
-    badge: 'bg-emerald-100 text-emerald-900 border-emerald-300',
-  },
-  orange: {
-    cellBg: 'bg-amber-200/85 text-amber-950',
-    swatch: 'bg-amber-500',
-    badge: 'bg-amber-100 text-amber-950 border-amber-300',
-  },
-} as const;
-
 export default function DppaCanevasTable({
   rubric,
   values,
@@ -662,7 +644,7 @@ export default function DppaCanevasTable({
                 <h3 className="vetra-table-card-title">
                   Établissements PDP (Farine et huile de poisson)
                 </h3>
-                <p className="text-[11px] text-lime-900 mt-0.5 font-medium">
+                <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
                   Règle : Total « Inspectés » &gt; 0 ⇔ Total Certificats (CSO / Laissez-Passer) &gt; 0
                 </p>
               </div>
@@ -686,10 +668,7 @@ export default function DppaCanevasTable({
                       Quantités de la farine et de l&apos;huile de poisson inspectées au
                       niveau des établissements (marché local &amp; alim. animale)
                     </th>
-                    <td
-                      data-label="Inspectés (T)"
-                      className="bg-lime-100/60"
-                    >
+                    <td data-label="Inspectés (T)">
                       {renderNumberInput(
                         'IVA_pdp_insp',
                         'decimal',
@@ -706,10 +685,7 @@ export default function DppaCanevasTable({
                   </tr>
                   <tr className="bg-amber-50/80 font-semibold">
                     <th scope="row">Total</th>
-                    <td
-                      data-label="Total Inspectés"
-                      className="bg-lime-200/70"
-                    >
+                    <td data-label="Total Inspectés">
                       {renderOutput('IVA_pdp_total_insp', 'decimal')}
                     </td>
                     <td data-label="Total Saisies">
@@ -721,21 +697,13 @@ export default function DppaCanevasTable({
                       Nombre de Certificat Sanitaire d&apos;Origine des produits dérivés
                       de la pêche (PDP)
                     </th>
-                    <td
-                      colSpan={2}
-                      data-label="CSO PDP"
-                      className="bg-lime-100/60"
-                    >
+                    <td colSpan={2} data-label="CSO PDP">
                       {renderNumberInput('IVA_pdp_cso', 'integer', 'CSO PDP')}
                     </td>
                   </tr>
                   <tr>
                     <th scope="row">Nombre de Laissez Passé</th>
-                    <td
-                      colSpan={2}
-                      data-label="Laissez-passer PDP"
-                      className="bg-lime-100/60"
-                    >
+                    <td colSpan={2} data-label="Laissez-passer PDP">
                       {renderNumberInput(
                         'IVA_pdp_lp',
                         'integer',
@@ -745,7 +713,7 @@ export default function DppaCanevasTable({
                   </tr>
                   <tr className="bg-amber-50/80 font-bold">
                     <th scope="row">Total Certificats</th>
-                    <td colSpan={2} className="bg-lime-200/70">
+                    <td colSpan={2}>
                       {renderOutput('IVA_pdp_total_cert', 'integer')}
                     </td>
                   </tr>
@@ -762,7 +730,7 @@ export default function DppaCanevasTable({
             <div className="vetra-table-card-head">
               <div>
                 <h3 className="vetra-table-card-title">Établissements PP</h3>
-                <p className="text-[11px] text-orange-900 mt-0.5 font-medium">
+                <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
                   Règle : Total « Inspectés » &gt; 0 ⇔ Total Certificats des PP (CSO / LP) &gt; 0
                 </p>
               </div>
@@ -786,10 +754,7 @@ export default function DppaCanevasTable({
                       Quantité des PP inspectés au niveau des établissements de
                       traitement des PP
                     </th>
-                    <td
-                      data-label="Inspectés (T)"
-                      className="bg-orange-100/60"
-                    >
+                    <td data-label="Inspectés (T)">
                       {renderNumberInput(
                         'IVA_pp_insp',
                         'decimal',
@@ -806,10 +771,7 @@ export default function DppaCanevasTable({
                   </tr>
                   <tr className="bg-amber-50/80 font-semibold">
                     <th scope="row">Total</th>
-                    <td
-                      data-label="Total Inspectés"
-                      className="bg-orange-200/70"
-                    >
+                    <td data-label="Total Inspectés">
                       {renderOutput('IVA_pp_total_insp', 'decimal')}
                     </td>
                     <td data-label="Total Saisies">
@@ -818,21 +780,13 @@ export default function DppaCanevasTable({
                   </tr>
                   <tr>
                     <th scope="row">Nombre de CS d&apos;Origine des PP</th>
-                    <td
-                      colSpan={2}
-                      data-label="CSO PP"
-                      className="bg-orange-100/60"
-                    >
+                    <td colSpan={2} data-label="CSO PP">
                       {renderNumberInput('IVA_pp_cso', 'integer', 'CSO PP')}
                     </td>
                   </tr>
                   <tr>
                     <th scope="row">Nombre de laissez passé des PP</th>
-                    <td
-                      colSpan={2}
-                      data-label="Laissez-passer PP"
-                      className="bg-orange-100/60"
-                    >
+                    <td colSpan={2} data-label="Laissez-passer PP">
                       {renderNumberInput(
                         'IVA_pp_lp',
                         'integer',
@@ -842,7 +796,7 @@ export default function DppaCanevasTable({
                   </tr>
                   <tr className="bg-amber-50/80 font-bold">
                     <th scope="row">Total Certificats des PP</th>
-                    <td colSpan={2} className="bg-orange-200/70">
+                    <td colSpan={2}>
                       {renderOutput('IVA_pp_total_cert', 'integer')}
                     </td>
                   </tr>
@@ -871,7 +825,7 @@ export default function DppaCanevasTable({
               <span className="vetra-table-meta-label">
                 Lieux de provenance des mollusques &amp; fermes aquacoles · Quantités (T) et certificats
               </span>
-              <p className="text-[11px] text-slate-600 mt-0.5 font-medium">
+              <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
                 Règle : Total « Inspectés » &gt; 0 (au moins 1 des 3 lieux) ⇔ Total Certificats (CSO / Laissez-Passer) &gt; 0
               </p>
             </div>
@@ -907,10 +861,7 @@ export default function DppaCanevasTable({
                 ))}
                 <tr className="bg-amber-50/80 font-semibold">
                   <th scope="row">Total</th>
-                  <td
-                    data-label="Total Inspectés"
-                    className="bg-slate-200/80"
-                  >
+                  <td data-label="Total Inspectés">
                     {renderOutput('IVB_total_insp', 'decimal')}
                   </td>
                   <td data-label="Total Saisies">
@@ -939,7 +890,7 @@ export default function DppaCanevasTable({
                 </tr>
                 <tr className="bg-amber-50/80 font-bold">
                   <th scope="row">Total Certificats</th>
-                  <td colSpan={2} className="bg-slate-200/80">
+                  <td colSpan={2}>
                     {renderOutput('IVB_total_cert', 'integer')}
                   </td>
                 </tr>
@@ -953,12 +904,6 @@ export default function DppaCanevasTable({
 
   // === SECTION V : Contrôle à l'importation et exportation ===
   if (rubric === 'DPPA.V') {
-    const blockExpTone = (blockId: string) =>
-      blockId === 'pp'
-        ? V_VI_TONE_STYLES.purple.cellBg
-        : blockId === 'pdp'
-          ? V_VI_TONE_STYLES.green.cellBg
-          : V_VI_TONE_STYLES.orange.cellBg;
     const hasViEntered = vToViSummary.some(
       (item) => item.viTonnes > 0 || item.viCert > 0,
     );
@@ -1046,11 +991,6 @@ export default function DppaCanevasTable({
                         <td
                           key={`${block.id}-tot-${col.id}`}
                           data-label={`Total ${col.group} ${col.label}`}
-                          className={
-                            col.id === 'exp_controle'
-                              ? blockExpTone(block.id)
-                              : ''
-                          }
                         >
                           {renderOutput(`V_${block.id}_total_${col.id}`, 'decimal')}
                         </td>
@@ -1067,11 +1007,6 @@ export default function DppaCanevasTable({
                         <td
                           key={`${block.id}-cert-${col.id}`}
                           data-label={`Certificats ${col.group} ${col.label}`}
-                          className={
-                            col.id === 'exp_controle'
-                              ? blockExpTone(block.id)
-                              : ''
-                          }
                         >
                           {renderNumberInput(
                             `${block.certKeyPrefix}_${col.id}`,
@@ -1091,11 +1026,6 @@ export default function DppaCanevasTable({
                     <td
                       key={`aq-all-${col.id}`}
                       data-label={`Total Certif. Aquaculture ${col.group} ${col.label}`}
-                      className={
-                        col.id === 'exp_controle'
-                          ? V_VI_TONE_STYLES.orange.cellBg
-                          : ''
-                      }
                     >
                       {renderOutput(`V_aq_all_cert_${col.id}`, 'integer')}
                     </td>
@@ -1125,12 +1055,6 @@ export default function DppaCanevasTable({
 
   // === SECTION VI : Exportations selon les destinations ===
   if (rubric === 'DPPA.VI') {
-    const viRowTone = (rowId: string) =>
-      rowId.startsWith('pp_')
-        ? V_VI_TONE_STYLES.purple.cellBg
-        : rowId.startsWith('spp_')
-          ? V_VI_TONE_STYLES.green.cellBg
-          : V_VI_TONE_STYLES.orange.cellBg;
     return (
       <div className="space-y-4">
         <RuleAlertBanner
@@ -1172,7 +1096,7 @@ export default function DppaCanevasTable({
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
                   <th className="py-1.5 pr-3 text-left font-semibold">
-                    Couple de corrélation
+                    Catégorie
                   </th>
                   <th className="py-1.5 px-2 text-right font-semibold">
                     Section V · Tonnes (T)
@@ -1193,20 +1117,11 @@ export default function DppaCanevasTable({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {vToViSummary.map((item) => {
-                  const style = V_VI_TONE_STYLES[item.tone];
                   const allOk = item.tonnesMatch && item.certMatch;
                   return (
                     <tr key={item.id}>
                       <td className="py-2 pr-3 font-semibold text-slate-800">
-                        <span className="inline-flex items-center gap-2">
-                          <span
-                            className={`inline-block h-2.5 w-2.5 rounded-sm ${style.swatch}`}
-                            aria-hidden="true"
-                          />
-                          <span>
-                            {item.colorLabel} · {item.label}
-                          </span>
-                        </span>
+                        {item.label}
                       </td>
                       <td className="py-2 px-2 text-right tabular-nums font-medium text-slate-700">
                         {formatDppaValue(item.vTonnes, 'decimal')}
@@ -1290,10 +1205,7 @@ export default function DppaCanevasTable({
                         )}
                       </td>
                     ))}
-                    <td
-                      data-label="TOTAL"
-                      className={`font-bold ${viRowTone(row.id)}`}
-                    >
+                    <td data-label="TOTAL" className="font-bold">
                       {renderOutput(`VI_${row.id}_total`, row.kind)}
                     </td>
                   </tr>

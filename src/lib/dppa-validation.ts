@@ -255,8 +255,8 @@ export function evaluateDppaBusinessRules(
           rubric: 'DPPA.VI',
           relatedRubric: 'DPPA.V',
           tone: item.tone,
-          title: `Corrélation ${item.colorLabel} — ${item.label} (Tonnes)`,
-          message: `Corrélation ${item.colorLabel} (${item.label} — Tonnes) : la valeur « Exportations · Contrôlé » de la section V (${formatDppaValue(item.vTonnes, 'decimal')} T) doit correspondre au « TOTAL » de la section VI (${formatDppaValue(item.viTonnes, 'decimal')} T).`,
+          title: `Corrélation Section V ↔ VI — ${item.label} (Tonnes)`,
+          message: `Corrélation Section V ↔ VI (${item.label} — Tonnes) : la valeur « Exportations · Contrôlé » de la section V (${formatDppaValue(item.vTonnes, 'decimal')} T) doit correspondre au « TOTAL » de la section VI (${formatDppaValue(item.viTonnes, 'decimal')} T).`,
           fieldKeys: [],
           totalKeys: [...item.vTotalKeys, item.viTotalKey],
         });
@@ -273,8 +273,8 @@ export function evaluateDppaBusinessRules(
           rubric: 'DPPA.VI',
           relatedRubric: 'DPPA.V',
           tone: item.tone,
-          title: `Corrélation ${item.colorLabel} — ${item.label} (Certificats)`,
-          message: `Corrélation ${item.colorLabel} (${item.label} — Certificats sanitaires) : la valeur « Exportations · Contrôlé » de la section V (${formatDppaValue(item.vCert, 'integer')}) doit correspondre au « TOTAL » de la section VI (${formatDppaValue(item.viCert, 'integer')}).`,
+          title: `Corrélation Section V ↔ VI — ${item.label} (Certificats)`,
+          message: `Corrélation Section V ↔ VI (${item.label} — Certificats sanitaires) : la valeur « Exportations · Contrôlé » de la section V (${formatDppaValue(item.vCert, 'integer')}) doit correspondre au « TOTAL » de la section VI (${formatDppaValue(item.viCert, 'integer')}).`,
           fieldKeys: [...item.vCertKeys],
           totalKeys: [...item.vCertKeys, item.viCertKey],
         });
