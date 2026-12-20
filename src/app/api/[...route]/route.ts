@@ -6,19 +6,43 @@ import {
   allowedServices,
   setSession,
   clearSession,
+  revokeUserSessions,
   fail,
 } from '@/lib/auth';
 import { CANEVAS, RUBRICS } from '@/lib/canevas';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import {
-  buildAdminResetPasswordEmailHtml,
+  buildAdminResetNoticeHtml,
+  buildEmailChangeConfirmHtml,
+  buildEmailChangeOldAddressAlertHtml,
   buildOtpEmailHtml,
+  buildSecurityLockoutAlertHtml,
   email,
   mailConfigured,
   mailStatus,
 } from '@/lib/mail';
 import { z } from 'zod';
+import {
+  ACCOUNT_LOCKOUT_DURATION_MS,
+  ACCOUNT_LOCKOUT_THRESHOLD,
+  ADMIN_RESET_CODE_TTL_MS,
+  DUMMY_BCRYPT_HASH,
+  EMAIL_CHANGE_TOKEN_TTL_MS,
+  getClientIp,
+  isOtpMandatoryForRole,
+  LOGIN_IP_MAX_ATTEMPTS,
+  LOGIN_IP_WINDOW_MS,
+  OTP_DAILY_MAX_ATTEMPTS,
+  OTP_DAILY_WINDOW_MS,
+  OTP_LOCKOUT_DURATION_MS,
+  RESET_REQUEST_MAX_PER_HOUR,
+  RESET_REQUEST_WINDOW_MS,
+  sha256Hex,
+  SlidingWindowLimiter,
+  validatePasswordStrength,
+  verifyCsrfOrigin,
+} from '@/lib/security';
 import {
   calculate,
   calculatedCells,
@@ -37,7 +61,6 @@ import {
   evaluateConsolidatedGate,
   parseConsolidatedParams,
 } from '@/lib/consolidated-export';
-import { ensureDcspDemoReportsNormalized } from '@/lib/demo-dcsp';
 import { ensureOfficialCatalogSynced } from '@/lib/org-sync';
 import { buildUserManualPdf } from '@/lib/manual-pdf';
 import { buildUserManualPptx } from '@/lib/manual-pptx';
@@ -117,40 +140,87 @@ const findUserByEmail = (address: string) => {
   });
 };
 
-const LOGIN_RATE_WINDOW_MS = 15 * 60_000;
-const LOGIN_RATE_MAX_ATTEMPTS = 10;
-const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const loginIpLimiter = new SlidingWindowLimiter(
+  LOGIN_IP_WINDOW_MS,
+  LOGIN_IP_MAX_ATTEMPTS,
+);
+const resetReqIpLimiter = new SlidingWindowLimiter(
+  RESET_REQUEST_WINDOW_MS,
+  RESET_REQUEST_MAX_PER_HOUR,
+);
+const resetReqAcctLimiter = new SlidingWindowLimiter(
+  RESET_REQUEST_WINDOW_MS,
+  RESET_REQUEST_MAX_PER_HOUR,
+);
+const otpVerifyIpLimiter = new SlidingWindowLimiter(
+  OTP_DAILY_WINDOW_MS,
+  OTP_DAILY_MAX_ATTEMPTS,
+);
+const otpVerifyAcctLimiter = new SlidingWindowLimiter(
+  OTP_DAILY_WINDOW_MS,
+  OTP_DAILY_MAX_ATTEMPTS,
+);
 
-function loginRateKey(req: NextRequest, email: string) {
-  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  const ip = forwarded || req.headers.get('x-real-ip')?.trim() || 'local';
-  return `${ip}|${email.trim().toLowerCase()}`;
+async function logAuditEvent(params: {
+  userId: string;
+  action: string;
+  ipAddress?: string;
+  targetUserId?: string;
+  reason?: string;
+  metadata?: Record<string, unknown>;
+}) {
+  try {
+    await db.event.create({
+      data: {
+        userId: params.userId,
+        action: params.action,
+        ipAddress: params.ipAddress ?? null,
+        targetUserId: params.targetUserId ?? null,
+        reason: params.reason ?? null,
+        ...(params.metadata ? { metadata: params.metadata as any } : {}),
+      },
+    });
+  } catch (err) {
+    console.error(
+      'VETRA audit log write failed:',
+      err instanceof Error ? err.message : 'unknown error',
+    );
+  }
 }
 
-function isLoginRateLimited(key: string): boolean {
-  const now = Date.now();
-  const entry = loginAttempts.get(key);
-  if (!entry) return false;
-  if (entry.resetAt <= now) {
-    loginAttempts.delete(key);
-    return false;
-  }
-  return entry.count >= LOGIN_RATE_MAX_ATTEMPTS;
-}
-
-function recordLoginFailure(key: string) {
-  const now = Date.now();
-  const entry = loginAttempts.get(key);
-  if (!entry || entry.resetAt <= now) {
-    loginAttempts.set(key, { count: 1, resetAt: now + LOGIN_RATE_WINDOW_MS });
-  } else {
-    entry.count += 1;
-  }
-  if (loginAttempts.size > 5000) {
-    for (const [k, v] of loginAttempts) {
-      if (v.resetAt <= now) loginAttempts.delete(k);
+async function notifyAdminsSecurityAlert(
+  accountEmail: string,
+  reason: string,
+  ipAddress: string,
+) {
+  if (!mailConfigured()) return;
+  try {
+    const admins = await db.user.findMany({
+      where: { role: 'ADMIN_NATIONAL', active: true },
+      select: { email: true },
+      take: 5,
+    });
+    const html = buildSecurityLockoutAlertHtml(accountEmail, reason, ipAddress);
+    for (const adm of admins) {
+      await email(
+        adm.email,
+        'e-Reporting — Alerte sécurité : verrouillage automatique de compte',
+        `Alerte sécurité e-Reporting\nCompte : ${accountEmail}\nIP : ${ipAddress}\nMotif : ${reason}`,
+        undefined,
+        html,
+      ).catch(() => {});
     }
+  } catch {
+    // Non-blocking alert
   }
+}
+
+async function verifyAdminReauth(
+  adminPasswordHash: string,
+  providedPassword: unknown,
+): Promise<boolean> {
+  if (typeof providedPassword !== 'string' || !providedPassword) return false;
+  return bcrypt.compare(providedPassword, adminPasswordHash);
 }
 
 async function sendReportEmail(
@@ -262,19 +332,10 @@ async function handle(
   parts: string[],
 ) {
   const path = parts.join('/');
+  const clientIp = getClientIp(req);
   if (method === 'POST') {
-    const origin = req.headers.get('origin');
-    const host =
-      req.headers.get('x-forwarded-host') || req.headers.get('host') || '';
-    if (origin && host) {
-      try {
-        if (new URL(origin).host.toLowerCase() !== host.split(',')[0].trim().toLowerCase()) {
-          return fail('Origine de requête non autorisée', 403);
-        }
-      } catch {
-        return fail('Origine de requête invalide', 403);
-      }
-    }
+    const csrf = verifyCsrfOrigin(req, process.env, isPreviewMode());
+    if (!csrf.ok) return fail(csrf.error, 403);
   }
   const body: Input =
     method === 'POST' ? obj(await req.json().catch(() => ({}))) : {};
@@ -288,51 +349,113 @@ async function handle(
     );
   }
   if (path === 'logout' && method === 'POST') {
+    const active = await currentUser();
+    if (active) {
+      await revokeUserSessions(active.id);
+      await logAuditEvent({
+        userId: active.id,
+        action: 'LOGOUT',
+        ipAddress: clientIp,
+        reason: 'Déconnexion volontaire et révocation de session',
+      });
+    }
     await clearSession();
     return Response.json({ ok: true });
   }
   const u = await currentUser();
   if (path === 'login' && method === 'POST') {
-    const emailInput = String(body.email || '').trim();
+    const emailInput = String(body.email || '').trim().toLowerCase();
     const passwordInput = String(body.password || '');
-    const rateKey = loginRateKey(req, emailInput);
-    if (isLoginRateLimited(rateKey)) {
+    if (loginIpLimiter.isLimited(clientIp)) {
       return fail(
         'Trop de tentatives de connexion échouées. Veuillez patienter quelques minutes avant de réessayer.',
         429,
       );
     }
     const user = await findUserByEmail(emailInput);
-    if (!user) {
-      recordLoginFailure(rateKey);
-      return fail(
-        'Adresse e-mail inconnue. Vérifiez votre adresse professionnelle.',
-        401,
-      );
+    const now = new Date();
+    const isLocked = Boolean(user?.lockedUntil && user.lockedUntil > now);
+    const passwordMatches = await bcrypt.compare(
+      passwordInput,
+      user?.passwordHash || DUMMY_BCRYPT_HASH,
+    );
+
+    if (!user || !user.active || isLocked || !passwordMatches) {
+      loginIpLimiter.record(clientIp);
+      if (user) {
+        const nextFails = (user.failedLoginAttempts ?? 0) + 1;
+        const shouldLock = !isLocked && nextFails >= ACCOUNT_LOCKOUT_THRESHOLD;
+        const lockedUntil = shouldLock
+          ? new Date(Date.now() + ACCOUNT_LOCKOUT_DURATION_MS)
+          : user.lockedUntil;
+        await db.user
+          .update({
+            where: { id: user.id },
+            data: {
+              failedLoginAttempts: shouldLock ? 0 : nextFails,
+              ...(shouldLock ? { lockedUntil } : {}),
+            },
+          })
+          .catch(() => {});
+        await logAuditEvent({
+          userId: user.id,
+          action: shouldLock ? 'LOGIN_LOCKED' : 'LOGIN_FAILED',
+          ipAddress: clientIp,
+          reason: !user.active
+            ? 'Tentative de connexion sur compte désactivé'
+            : isLocked
+              ? 'Tentative de connexion sur compte temporairement verrouillé'
+              : shouldLock
+                ? `Verrouillage temporaire (15 min) après ${ACCOUNT_LOCKOUT_THRESHOLD} échecs`
+                : 'Mot de passe incorrect',
+        });
+        if (shouldLock) {
+          void notifyAdminsSecurityAlert(
+            user.email,
+            `Verrouillage temporaire suite à ${ACCOUNT_LOCKOUT_THRESHOLD} échecs de connexion.`,
+            clientIp,
+          );
+        }
+      }
+      // Message unique anti-énumération (Constat 5)
+      return fail('Identifiants incorrects.', 401);
     }
-    if (!user.active) {
-      recordLoginFailure(rateKey);
-      return fail(
-        'Ce compte est désactivé. Contactez l’administrateur national.',
-        403,
-      );
+
+    loginIpLimiter.clear(clientIp);
+    if (user.failedLoginAttempts > 0 || user.lockedUntil) {
+      await db.user.update({
+        where: { id: user.id },
+        data: { failedLoginAttempts: 0, lockedUntil: null },
+      });
     }
-    if (!(await bcrypt.compare(passwordInput, user.passwordHash))) {
-      recordLoginFailure(rateKey);
-      return fail(
-        'Mot de passe incorrect. Vérifiez votre saisie ou cliquez sur « Mot de passe oublié ? ».',
-        401,
-      );
-    }
-    loginAttempts.delete(rateKey);
-    if (process.env.REQUIRE_LOGIN_OTP !== 'false') {
+
+    if (isOtpMandatoryForRole(user.role)) {
       if (!mailConfigured())
         return fail(
           'L’envoi du code OTP est indisponible. Le serveur de messagerie doit être configuré.',
           503,
         );
+      if (
+        resetReqIpLimiter.isLimited(`otp-login:${clientIp}`) ||
+        resetReqAcctLimiter.isLimited(`otp-login:${user.id}`)
+      ) {
+        return fail(
+          'Trop de demandes de code de vérification. Veuillez patienter avant de réessayer.',
+          429,
+        );
+      }
       try {
-        await otp(user.id, 'LOGIN', user.email);
+        const res = await otp(user.id, 'LOGIN', user.email);
+        if (!res.cooldown) {
+          resetReqIpLimiter.record(`otp-login:${clientIp}`);
+          resetReqAcctLimiter.record(`otp-login:${user.id}`);
+          await logAuditEvent({
+            userId: user.id,
+            action: 'OTP_SENT',
+            ipAddress: clientIp,
+            reason: 'Code OTP de connexion envoyé par e-mail',
+          });
+        }
       } catch {
         return fail(
           'Le serveur de messagerie n’a pas confirmé l’envoi du code OTP. Contactez l’administrateur national.',
@@ -341,19 +464,87 @@ async function handle(
       }
       return Response.json({ otpRequired: true, email: user.email });
     }
-    await setSession(user.id);
-    return Response.json({ ok: true });
+    await setSession(user.id, { sessionVersion: user.sessionVersion });
+    await logAuditEvent({
+      userId: user.id,
+      action: 'LOGIN_SUCCESS',
+      ipAddress: clientIp,
+      reason: 'Connexion réussie',
+    });
+    return Response.json({
+      ok: true,
+      mustChangePassword: Boolean(user.mustChangePassword),
+    });
   }
   if (path === 'otp/verify' && method === 'POST') {
-    const user = await findUserByEmail(String(body.email || ''));
+    const emailInput = String(body.email || '').trim().toLowerCase();
+    const user = await findUserByEmail(emailInput);
+    const ipKey = `otp-verify:${clientIp}`;
+    const acctKey = user ? `otp-verify:${user.id}` : `otp-verify:${emailInput}`;
+    if (
+      otpVerifyIpLimiter.isLimited(ipKey) ||
+      otpVerifyAcctLimiter.isLimited(acctKey)
+    ) {
+      if (user) {
+        await db.user
+          .update({
+            where: { id: user.id },
+            data: {
+              lockedUntil: new Date(Date.now() + OTP_LOCKOUT_DURATION_MS),
+            },
+          })
+          .catch(() => {});
+        await logAuditEvent({
+          userId: user.id,
+          action: 'OTP_RATE_LIMIT_LOCKOUT',
+          ipAddress: clientIp,
+          reason: 'Plafond journalier de vérifications OTP atteint — compte verrouillé 30 min',
+        });
+        void notifyAdminsSecurityAlert(
+          user.email,
+          'Plafond journalier de tentatives OTP atteint — compte verrouillé automatiquement.',
+          clientIp,
+        );
+      }
+      return fail(
+        'Trop de tentatives de vérification. Veuillez patienter ou contacter l’administrateur.',
+        429,
+      );
+    }
+    const now = new Date();
+    const locked = Boolean(user?.lockedUntil && user.lockedUntil > now);
     if (
       !user ||
       !user.active ||
+      locked ||
       !(await verifyOtp(user.id, 'LOGIN', String(body.code || '').trim()))
-    )
+    ) {
+      otpVerifyIpLimiter.record(ipKey);
+      otpVerifyAcctLimiter.record(acctKey);
+      if (user) {
+        await logAuditEvent({
+          userId: user.id,
+          action: 'OTP_FAILED',
+          ipAddress: clientIp,
+          reason: locked
+            ? 'Vérification OTP refusée (compte verrouillé)'
+            : 'Code OTP incorrect ou expiré',
+        });
+      }
       return fail('Code incorrect ou expiré', 401);
-    await setSession(user.id);
-    return Response.json({ ok: true });
+    }
+    otpVerifyAcctLimiter.clear(acctKey);
+    await setSession(user.id, { sessionVersion: user.sessionVersion });
+    await logAuditEvent({
+      userId: user.id,
+      action: 'LOGIN_SUCCESS',
+      ipAddress: clientIp,
+      reason: 'Connexion réussie après vérification OTP',
+    });
+    return Response.json({
+      ok: true,
+      mustChangePassword: Boolean(user.mustChangePassword),
+    });
   }
   if (path === 'password/request' && method === 'POST') {
     const parsedEmail = recipientAddress.safeParse(
@@ -363,6 +554,20 @@ async function handle(
     );
     if (!parsedEmail.success)
       return fail('Saisissez une adresse e-mail professionnelle valide.', 400);
+    const ipKey = `reset-req:${clientIp}`;
+    const acctKey = `reset-req:${parsedEmail.data}`;
+    if (
+      resetReqIpLimiter.isLimited(ipKey) ||
+      resetReqAcctLimiter.isLimited(acctKey)
+    ) {
+      return fail(
+        'Trop de demandes de réinitialisation. Veuillez patienter une heure avant de réessayer.',
+        429,
+      );
+    }
+    resetReqIpLimiter.record(ipKey);
+    resetReqAcctLimiter.record(acctKey);
+
     const note =
       typeof body.note === 'string'
         ? body.note.replace(/[\x00-\x1f]/g, ' ').trim().slice(0, 200)
@@ -375,6 +580,12 @@ async function handle(
         try {
           await otp(user.id, 'RESET', user.email);
           sentByEmail = true;
+          await logAuditEvent({
+            userId: user.id,
+            action: 'PASSWORD_RESET_OTP_SENT',
+            ipAddress: clientIp,
+            reason: 'Code de réinitialisation envoyé par e-mail',
+          });
         } catch (error) {
           console.error(
             'VETRA reset email failed (recording admin fallback request):',
@@ -401,6 +612,7 @@ async function handle(
             data: {
               userId: user.id,
               action: 'PASSWORD_RESET_REQUEST',
+              ipAddress: clientIp,
               reason,
             },
           });
@@ -416,27 +628,84 @@ async function handle(
         .toLowerCase(),
     );
     if (!parsedEmail.success)
-      return fail('Code invalide ou mot de passe trop court');
-    const password = body.password;
-    const code = String(body.code || '').trim();
+      return fail('Code invalide ou mot de passe non conforme');
+    const ipKey = `reset-verify:${clientIp}`;
+    const acctKey = `reset-verify:${parsedEmail.data}`;
     if (
-      typeof password !== 'string' ||
-      password.length < 12 ||
-      Buffer.byteLength(password, 'utf8') > 72
-    )
-      return fail('Code invalide ou mot de passe trop court');
+      otpVerifyIpLimiter.isLimited(ipKey) ||
+      otpVerifyAcctLimiter.isLimited(acctKey)
+    ) {
+      const target = await findUserByEmail(parsedEmail.data);
+      if (target) {
+        await db.user
+          .update({
+            where: { id: target.id },
+            data: {
+              lockedUntil: new Date(Date.now() + OTP_LOCKOUT_DURATION_MS),
+            },
+          })
+          .catch(() => {});
+        await logAuditEvent({
+          userId: target.id,
+          action: 'PASSWORD_RESET_LOCKOUT',
+          ipAddress: clientIp,
+          reason: 'Plafond journalier de tentatives de réinitialisation atteint — compte verrouillé',
+        });
+        void notifyAdminsSecurityAlert(
+          target.email,
+          'Tentatives répétées sur le code de réinitialisation — compte verrouillé.',
+          clientIp,
+        );
+      }
+      return fail(
+        'Trop de tentatives de réinitialisation. Veuillez patienter ou contacter l’administrateur.',
+        429,
+      );
+    }
+    const password = String(body.password ?? '');
+    const code = String(body.code || '').trim();
     const user = await findUserByEmail(parsedEmail.data);
+    const pwCheck = validatePasswordStrength(password, {
+      email: parsedEmail.data,
+      name: user?.name,
+      firstName: user?.firstName,
+    });
+    if (!pwCheck.ok) return fail(pwCheck.error);
+    const now = new Date();
+    const locked = Boolean(user?.lockedUntil && user.lockedUntil > now);
     if (
       !user ||
       !user.active ||
+      locked ||
       !(await verifyOtp(user.id, 'RESET', code))
-    )
-      return fail('Code invalide ou mot de passe trop court');
+    ) {
+      otpVerifyIpLimiter.record(ipKey);
+      otpVerifyAcctLimiter.record(acctKey);
+      if (user) {
+        await logAuditEvent({
+          userId: user.id,
+          action: 'PASSWORD_RESET_FAILED',
+          ipAddress: clientIp,
+          reason: locked
+            ? 'Réinitialisation refusée (compte verrouillé)'
+            : 'Code de réinitialisation incorrect ou expiré',
+        });
+      }
+      return fail('Code invalide ou expiré');
+    }
+    otpVerifyAcctLimiter.clear(acctKey);
     const passwordHash = await bcrypt.hash(password, 12);
     await db.$transaction([
       db.user.update({
         where: { id: user.id },
-        data: { passwordHash },
+        data: {
+          passwordHash,
+          mustChangePassword: false,
+          verified: true,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          sessionVersion: { increment: 1 },
+        },
       }),
       db.otp.updateMany({
         where: { userId: user.id, purpose: 'RESET', consumed: false },
@@ -446,27 +715,43 @@ async function handle(
         data: {
           userId: user.id,
           action: 'PASSWORD_RESET_RESOLVED',
-          reason: 'Mot de passe réinitialisé par code à usage unique',
+          ipAddress: clientIp,
+          reason: 'Mot de passe réinitialisé par code à usage unique (sessions révoquées)',
         },
       }),
     ]);
     return Response.json({ ok: true });
   }
   if (!u || !u.active) return fail('Connexion requise', 401);
-  if (path !== 'password/change' && path !== 'canevas') {
+  if (
+    u.mustChangePassword &&
+    path !== 'me' &&
+    path !== 'password/change' &&
+    path !== 'email/confirm'
+  ) {
+    return fail(
+      'Changement de mot de passe obligatoire avant d’accéder à la plateforme.',
+      403,
+    );
+  }
+  if (
+    path !== 'password/change' &&
+    path !== 'canevas' &&
+    path !== 'email/confirm'
+  ) {
     await ensureOfficialCatalogSynced(db);
   }
   if (path === 'password/change' && method === 'POST') {
     const { currentPassword, password } = body;
-    if (
-      typeof currentPassword !== 'string' ||
-      typeof password !== 'string' ||
-      password.length < 12 ||
-      Buffer.byteLength(password, 'utf8') > 72
-    )
-      return fail(
-        'Le nouveau mot de passe doit contenir au moins 12 caractères et ne pas dépasser 72 octets.',
-      );
+    if (typeof currentPassword !== 'string' || typeof password !== 'string') {
+      return fail('Champs de mot de passe requis.');
+    }
+    const pwCheck = validatePasswordStrength(password, {
+      email: u.email,
+      name: u.name,
+      firstName: u.firstName,
+    });
+    if (!pwCheck.ok) return fail(pwCheck.error);
     if (!(await bcrypt.compare(currentPassword, u.passwordHash)))
       return fail('Mot de passe actuel incorrect.', 400);
     if (await bcrypt.compare(password, u.passwordHash))
@@ -474,13 +759,88 @@ async function handle(
         'Choisissez un mot de passe différent du mot de passe actuel.',
       );
     const passwordHash = await bcrypt.hash(password, 12);
+    const nextVersion = u.sessionVersion + 1;
     const changed = await db.user.updateMany({
       where: { id: u.id, active: true, passwordHash: u.passwordHash },
-      data: { passwordHash },
+      data: {
+        passwordHash,
+        mustChangePassword: false,
+        verified: true,
+        sessionVersion: nextVersion,
+      },
     });
-    return changed.count === 1
-      ? Response.json({ ok: true })
-      : fail('Le compte a changé entre-temps. Réessayez.', 409);
+    if (changed.count !== 1) {
+      return fail('Le compte a changé entre-temps. Réessayez.', 409);
+    }
+    // Révoque toutes les autres sessions et renouvelle la session courante
+    await setSession(u.id, { sessionVersion: nextVersion });
+    await logAuditEvent({
+      userId: u.id,
+      action: 'PASSWORD_CHANGED',
+      ipAddress: clientIp,
+      reason: 'Mot de passe modifié par l’utilisateur (autres sessions révoquées)',
+    });
+    return Response.json({ ok: true });
+  }
+  if (path === 'email/confirm' && method === 'POST') {
+    const targetId =
+      isAdmin(u.role) && typeof body.userId === 'string' && body.userId.trim()
+        ? body.userId.trim()
+        : u.id;
+    const code = String(body.code || '').trim();
+    if (!code) return fail('Code de confirmation requis.', 400);
+    const target = await db.user.findUnique({ where: { id: targetId } });
+    if (
+      !target ||
+      !target.pendingEmail ||
+      !target.pendingEmailTokenHash ||
+      !target.pendingEmailExpiresAt ||
+      target.pendingEmailExpiresAt <= new Date()
+    ) {
+      return fail('Aucune demande de changement d’e-mail active ou code expiré.', 400);
+    }
+    const expectedBuf = Buffer.from(target.pendingEmailTokenHash, 'hex');
+    const providedBuf = Buffer.from(sha256Hex(code), 'hex');
+    if (
+      expectedBuf.length !== providedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
+      return fail('Code de confirmation invalide.', 401);
+    }
+    const duplicate = await findUserByEmail(target.pendingEmail);
+    if (duplicate && duplicate.id !== target.id) {
+      return fail('Cette adresse e-mail est déjà utilisée.', 409);
+    }
+    const oldEmail = target.email;
+    const newEmail = target.pendingEmail;
+    await db.$transaction([
+      db.user.update({
+        where: { id: target.id },
+        data: {
+          email: newEmail,
+          pendingEmail: null,
+          pendingEmailTokenHash: null,
+          pendingEmailExpiresAt: null,
+          sessionVersion: { increment: 1 },
+          otps: {
+            updateMany: {
+              where: { consumed: false },
+              data: { consumed: true },
+            },
+          },
+        },
+      }),
+      db.event.create({
+        data: {
+          userId: u.id,
+          targetUserId: target.id,
+          action: 'EMAIL_CHANGE_CONFIRMED',
+          ipAddress: clientIp,
+          reason: `Adresse e-mail confirmée (${oldEmail} → ${newEmail})`,
+        },
+      }),
+    ]);
+    return Response.json({ ok: true, email: newEmail });
   }
   if (path === 'me') {
     const allowedDivisions = resolveUserAllowedDivisions(u);
@@ -489,6 +849,9 @@ async function handle(
         id: u.id,
         name: u.name,
         firstName: u.firstName,
+        email: u.email,
+        pendingEmail: u.pendingEmail ?? null,
+        mustChangePassword: Boolean(u.mustChangePassword),
         role: u.role,
         serviceId: u.serviceId,
         divisionId: u.divisionId,
@@ -634,6 +997,21 @@ async function handle(
       headers: { 'Cache-Control': 'private, no-store' },
     });
   }
+  if (path === 'admin/audit-logs' && method === 'GET') {
+    if (!isAdmin(u.role)) return fail('Accès administrateur requis', 403);
+    const logs = await db.event.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 200,
+      include: {
+        user: {
+          select: { id: true, name: true, firstName: true, email: true, role: true },
+        },
+      },
+    });
+    return Response.json(logs, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
+  }
   if (path === 'admin' && method === 'POST') {
     if (!isAdmin(u.role)) return fail('Accès administrateur requis', 403);
     let result: any;
@@ -671,6 +1049,12 @@ async function handle(
             },
           },
         });
+        await logAuditEvent({
+          userId: u.id,
+          action: 'ADMIN_SERVICE_CREATED',
+          ipAddress: clientIp,
+          reason: `Service créé : ${name} (${kind})`,
+        });
       } else {
         const existing = await db.service.findUnique({
           where: { id: String(body.id) },
@@ -699,74 +1083,229 @@ async function handle(
             where: { id: existing.id },
             data: { name, kind },
           });
+        await logAuditEvent({
+          userId: u.id,
+          action: 'ADMIN_SERVICE_UPDATED',
+          ipAddress: clientIp,
+          reason: `Service mis à jour : ${name} (${kind})`,
+        });
       }
     } else if (body.action === 'region') {
       const name = String(body.name ?? '').trim();
       if (!name) return fail('Nom de région obligatoire');
       result = await db.region.create({ data: { name } });
+      await logAuditEvent({
+        userId: u.id,
+        action: 'ADMIN_REGION_CREATED',
+        ipAddress: clientIp,
+        reason: `Région créée : ${name}`,
+      });
     } else if (body.action === 'userUpdate' || body.action === 'disableUser') {
       const id = String(body.id ?? body.userId);
       const active = body.action === 'disableUser' ? false : body.active;
       if (typeof active !== 'boolean') return fail('État de compte invalide');
       if (id === u.id && !active) return fail('Votre compte doit rester actif');
+      const existingTarget = await db.user.findUnique({
+        where: { id },
+        select: { id: true, email: true, active: true },
+      });
+      if (!existingTarget) return fail('Compte introuvable', 404);
+      if (existingTarget.active !== active) {
+        if (!(await verifyAdminReauth(u.passwordHash, body.adminPassword))) {
+          return fail(
+            'Ré-authentification requise : saisissez votre mot de passe administrateur pour modifier l’état du compte.',
+            403,
+          );
+        }
+      }
       result = await db.user.update({
         where: { id },
         data: {
           active,
+          ...(existingTarget.active !== active
+            ? {
+                sessionVersion: { increment: 1 },
+                ...(active ? { failedLoginAttempts: 0, lockedUntil: null } : {}),
+              }
+            : {}),
           ...(typeof body.phone === 'string'
             ? { phone: body.phone.trim() }
             : {}),
         },
       });
+      await logAuditEvent({
+        userId: u.id,
+        targetUserId: id,
+        action: 'ADMIN_USER_STATUS_CHANGED',
+        ipAddress: clientIp,
+        reason: `${active ? 'Réactivation' : 'Désactivation'} du compte ${existingTarget.email}`,
+      });
     } else if (body.action === 'user' || body.action === 'userEdit') {
-      const email = String(body.email ?? '')
+      const emailAddr = String(body.email ?? '')
           .trim()
           .toLowerCase(),
         name = String(body.name ?? '').trim().toLocaleUpperCase('fr-FR'),
         firstName = String(body.firstName ?? '')
           .trim()
           .toLocaleUpperCase('fr-FR');
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !name || !firstName)
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailAddr) || !name || !firstName)
         return fail('Nom, prénom et adresse e-mail valide obligatoires');
       const phone = String(body.phone ?? '').trim();
       if (body.action === 'userEdit') {
         const id = String(body.id ?? '');
-        const account = await db.user.findUnique({ where: { id }, select: { email: true } });
-        if (!account) return fail('Compte introuvable', 404);
-        const owner = await findUserByEmail(email);
-        if (owner && owner.id !== id) return fail('Cette adresse e-mail est déjà utilisée', 409);
-        const allowedDivs = normalizeAllowedDivisionsInput(body.allowedDivisions);
-        const updated = await db.user.update({
+        const account = await db.user.findUnique({
           where: { id },
-          data: {
-            email,
-            name,
-            firstName,
-            phone,
-            ...(body.allowedDivisions !== undefined
-              ? { allowedDivisions: allowedDivs ?? [] }
-              : {}),
-            ...(typeof body.dcaCanValidate === 'boolean'
-              ? { dcaCanValidate: body.dcaCanValidate }
-              : {}),
-            ...(typeof body.dcaCanRevoke === 'boolean'
-              ? { dcaCanRevoke: body.dcaCanRevoke }
-              : {}),
-            ...(email !== account.email
-              ? { otps: { updateMany: { where: { consumed: false }, data: { consumed: true } } } }
-              : {}),
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+            name: true,
+            allowedDivisions: true,
+            dcaCanValidate: true,
+            dcaCanRevoke: true,
           },
         });
-        return Response.json({ ok: true, id: updated.id });
+        if (!account) return fail('Compte introuvable', 404);
+        const owner = await findUserByEmail(emailAddr);
+        if (owner && owner.id !== id)
+          return fail('Cette adresse e-mail est déjà utilisée', 409);
+        const allowedDivs = normalizeAllowedDivisionsInput(body.allowedDivisions);
+        const emailChanged = emailAddr !== account.email.toLowerCase();
+        const privilegesChanged =
+          (typeof body.dcaCanValidate === 'boolean' &&
+            body.dcaCanValidate !== account.dcaCanValidate) ||
+          (typeof body.dcaCanRevoke === 'boolean' &&
+            body.dcaCanRevoke !== account.dcaCanRevoke) ||
+          (body.allowedDivisions !== undefined &&
+            JSON.stringify(allowedDivs ?? []) !==
+              JSON.stringify(account.allowedDivisions ?? []));
+
+        if (emailChanged || privilegesChanged) {
+          if (!(await verifyAdminReauth(u.passwordHash, body.adminPassword))) {
+            return fail(
+              'Ré-authentification requise : saisissez votre mot de passe administrateur pour modifier l’adresse e-mail ou les habilitations.',
+              403,
+            );
+          }
+        }
+
+        const hasMail = mailConfigured();
+        let emailChangePending = false;
+        let pendingConfirmCode: string | undefined;
+
+        if (emailChanged && hasMail) {
+          // Constat 14 : confirmation obligatoire sur la nouvelle adresse + alerte sur l'ancienne
+          pendingConfirmCode = String(crypto.randomInt(100000, 1000000));
+          const tokenHash = sha256Hex(pendingConfirmCode);
+          const expiresAt = new Date(Date.now() + EMAIL_CHANGE_TOKEN_TTL_MS);
+          const fullName = `${firstName} ${name}`.trim();
+          await db.user.update({
+            where: { id },
+            data: {
+              name,
+              firstName,
+              phone,
+              pendingEmail: emailAddr,
+              pendingEmailTokenHash: tokenHash,
+              pendingEmailExpiresAt: expiresAt,
+              ...(body.allowedDivisions !== undefined
+                ? { allowedDivisions: allowedDivs ?? [] }
+                : {}),
+              ...(typeof body.dcaCanValidate === 'boolean'
+                ? { dcaCanValidate: body.dcaCanValidate }
+                : {}),
+              ...(typeof body.dcaCanRevoke === 'boolean'
+                ? { dcaCanRevoke: body.dcaCanRevoke }
+                : {}),
+              ...(privilegesChanged ? { sessionVersion: { increment: 1 } } : {}),
+            },
+          });
+          await Promise.allSettled([
+            email(
+              emailAddr,
+              'e-Reporting — Confirmez votre nouvelle adresse e-mail',
+              `Bonjour ${fullName},\n\nCode de confirmation de votre nouvelle adresse e-mail (valable 2 heures) : ${pendingConfirmCode}`,
+              undefined,
+              buildEmailChangeConfirmHtml(pendingConfirmCode, fullName),
+            ),
+            email(
+              account.email,
+              'e-Reporting — Alerte : demande de changement d’adresse e-mail',
+              `Bonjour ${fullName},\n\nUne demande de remplacement de votre adresse e-mail par ${emailAddr} a été enregistrée. Si vous n’êtes pas concerné, contactez immédiatement l’administrateur national.`,
+              undefined,
+              buildEmailChangeOldAddressAlertHtml(emailAddr, fullName),
+            ),
+          ]);
+          emailChangePending = true;
+          await logAuditEvent({
+            userId: u.id,
+            targetUserId: id,
+            action: 'ADMIN_USER_EMAIL_CHANGE_REQUESTED',
+            ipAddress: clientIp,
+            reason: `Demande de changement d’e-mail (${account.email} → ${emailAddr}, en attente de confirmation)`,
+          });
+        } else {
+          await db.user.update({
+            where: { id },
+            data: {
+              email: emailAddr,
+              name,
+              firstName,
+              phone,
+              ...(body.allowedDivisions !== undefined
+                ? { allowedDivisions: allowedDivs ?? [] }
+                : {}),
+              ...(typeof body.dcaCanValidate === 'boolean'
+                ? { dcaCanValidate: body.dcaCanValidate }
+                : {}),
+              ...(typeof body.dcaCanRevoke === 'boolean'
+                ? { dcaCanRevoke: body.dcaCanRevoke }
+                : {}),
+              ...(emailChanged || privilegesChanged
+                ? { sessionVersion: { increment: 1 } }
+                : {}),
+              ...(emailChanged
+                ? {
+                    pendingEmail: null,
+                    pendingEmailTokenHash: null,
+                    pendingEmailExpiresAt: null,
+                    otps: {
+                      updateMany: {
+                        where: { consumed: false },
+                        data: { consumed: true },
+                      },
+                    },
+                  }
+                : {}),
+            },
+          });
+          await logAuditEvent({
+            userId: u.id,
+            targetUserId: id,
+            action: 'ADMIN_USER_UPDATED',
+            ipAddress: clientIp,
+            reason: emailChanged
+              ? `Mise à jour compte + changement e-mail (${account.email} → ${emailAddr})`
+              : `Mise à jour compte ${account.email}`,
+          });
+        }
+        return Response.json({
+          ok: true,
+          id,
+          emailChangePending,
+          ...(emailChangePending ? { pendingEmail: emailAddr } : {}),
+        });
       }
       const password = body.password,
         role = body.role as Role;
-      if (
-        typeof password !== 'string' ||
-        password.length < 12 ||
-        !Object.values(Role).includes(role)
-      )
+      if (typeof password !== 'string' || !Object.values(Role).includes(role))
         return fail('Compte incomplet');
+      const pwCheck = validatePasswordStrength(password, {
+        email: emailAddr,
+        name,
+        firstName,
+      });
+      if (!pwCheck.ok) return fail(pwCheck.error);
       const service =
         role === 'CHEF_SERVICE' || role === 'DIRECTEUR_DCSP'
           ? await db.service.findUnique({
@@ -803,11 +1342,12 @@ async function handle(
             : normalizeAllowedDivisionsInput(body.allowedDivisions);
       result = await db.user.create({
         data: {
-          email,
+          email: emailAddr,
           name,
           firstName,
           phone,
           role,
+          mustChangePassword: true,
           serviceId: service?.id,
           divisionId: division?.id,
           regionId: division?.regionId ?? region?.id,
@@ -817,6 +1357,13 @@ async function handle(
           dcaCanRevoke: role === 'DIRECTION_DCA' && Boolean(body.dcaCanRevoke),
           passwordHash: await bcrypt.hash(password, 12),
         },
+      });
+      await logAuditEvent({
+        userId: u.id,
+        targetUserId: result.id,
+        action: 'ADMIN_USER_CREATED',
+        ipAddress: clientIp,
+        reason: `Création compte ${emailAddr} (${role})`,
       });
     } else if (body.action === 'rights') {
       let divCode: 'DPA' | 'DPPA' = 'DPA';
@@ -835,8 +1382,11 @@ async function handle(
       )
         return fail('Liste invalide');
       const serviceId = String(body.serviceId);
-      if (!(await db.service.findUnique({ where: { id: serviceId } })))
-        return fail('Service introuvable', 404);
+      const srv = await db.service.findUnique({
+        where: { id: serviceId },
+        select: { id: true, name: true },
+      });
+      if (!srv) return fail('Service introuvable', 404);
       await db.$transaction(
         validIds.map((id) =>
           db.rubricRight.upsert({
@@ -857,21 +1407,26 @@ async function handle(
           }),
         ),
       );
+      await logAuditEvent({
+        userId: u.id,
+        action: 'ADMIN_RIGHTS_UPDATED',
+        ipAddress: clientIp,
+        reason: `Droits ${divCode} mis à jour pour ${srv.name} (${body.enabled.length} rubriques actives)`,
+      });
       result = { ok: true };
     } else if (body.action === 'userResetPassword') {
+      if (!(await verifyAdminReauth(u.passwordHash, body.adminPassword))) {
+        return fail(
+          'Ré-authentification requise : saisissez votre mot de passe administrateur pour réinitialiser un compte.',
+          403,
+        );
+      }
       const id = String(body.id ?? '').trim();
       const rawPassword =
         typeof body.password === 'string' ? body.password : '';
       const autoGenerate = body.generate === true || rawPassword.length === 0;
       const password = autoGenerate ? generateStrongPassword(16) : rawPassword;
-      if (
-        !id ||
-        password.length < 12 ||
-        Buffer.byteLength(password, 'utf8') > 72
-      )
-        return fail(
-          'Le mot de passe doit contenir au moins 12 caractères (72 octets maximum).',
-        );
+      if (!id) return fail('Compte introuvable', 404);
       const target = await db.user.findUnique({
         where: { id },
         select: {
@@ -883,11 +1438,23 @@ async function handle(
         },
       });
       if (!target) return fail('Compte introuvable', 404);
+      const pwCheck = validatePasswordStrength(password, {
+        email: target.email,
+        name: target.name,
+        firstName: target.firstName,
+      });
+      if (!pwCheck.ok) return fail(pwCheck.error);
       const passwordHash = await bcrypt.hash(password, 12);
       await db.$transaction([
         db.user.update({
           where: { id: target.id },
-          data: { passwordHash },
+          data: {
+            passwordHash,
+            mustChangePassword: true,
+            failedLoginAttempts: 0,
+            lockedUntil: null,
+            sessionVersion: { increment: 1 },
+          },
         }),
         db.otp.updateMany({
           where: { userId: target.id, consumed: false },
@@ -896,44 +1463,48 @@ async function handle(
         db.event.create({
           data: {
             userId: u.id,
+            targetUserId: target.id,
             action: 'ADMIN_RESET_PASSWORD',
-            reason: `Réinitialisation administrateur pour ${target.email}`,
+            ipAddress: clientIp,
+            reason: `Réinitialisation administrateur pour ${target.email} (changement obligatoire imposé, sessions révoquées)`,
           },
         }),
         db.event.create({
           data: {
             userId: target.id,
             action: 'PASSWORD_RESET_RESOLVED',
-            reason: `Mot de passe réinitialisé par ${u.firstName} ${u.name}`,
+            ipAddress: clientIp,
+            reason: `Mot de passe temporaire réinitialisé par ${u.firstName} ${u.name}`,
           },
         }),
       ]);
+      // Constat 6 : ne JAMAIS transmettre de mot de passe en clair par e-mail ; envoyer uniquement un avis sécurisé.
       const isMailConfigured = mailConfigured();
       let emailed = false;
       let emailError = '';
       if (body.sendEmail !== false && isMailConfigured) {
-        const fullName = `${target.firstName} ${target.name}`.trim();
         try {
           await email(
             target.email,
-            'e-Reporting — Votre nouveau mot de passe temporaire',
-            `Bonjour ${fullName},\n\nL’administrateur national a réinitialisé l’accès à votre compte e-Reporting.\nVotre mot de passe temporaire est : ${password}\n\nModifiez-le dès votre connexion depuis le menu « Modifier mon mot de passe ».\n\nONSSA / Reporting DPA — e-Reporting`,
+            'e-Reporting — Réinitialisation de votre mot de passe par l’administrateur',
+            `Bonjour,\n\nL’administrateur national a réinitialisé l’accès à votre compte e-Reporting.\nPar mesure de sécurité, le mot de passe temporaire n’est pas transmis par e-mail : rapprochez-vous de votre administrateur par canal sécurisé.\nUn changement immédiat de mot de passe sera exigé dès votre prochaine connexion.\n\nONSSA / Reporting DPA — e-Reporting`,
             undefined,
-            buildAdminResetPasswordEmailHtml(password, fullName),
+            buildAdminResetNoticeHtml(),
           );
           emailed = true;
         } catch (cause) {
           emailError =
             cause instanceof Error
               ? cause.message
-              : 'Envoi par e-mail non confirmé.';
+              : 'Notification par e-mail non confirmée.';
         }
       }
       return Response.json(
         {
           ok: true,
           id: target.id,
-          password,
+          mustChangePassword: true,
+          ...(autoGenerate ? { password } : {}),
           emailed,
           notified: emailed,
           mailConfigured: isMailConfigured,
@@ -942,6 +1513,12 @@ async function handle(
         { headers: { 'Cache-Control': 'private, no-store' } },
       );
     } else if (body.action === 'userGenerateResetCode') {
+      if (!(await verifyAdminReauth(u.passwordHash, body.adminPassword))) {
+        return fail(
+          'Ré-authentification requise : saisissez votre mot de passe administrateur pour générer un code de réinitialisation.',
+          403,
+        );
+      }
       const id = String(body.id ?? '').trim();
       if (!id) return fail('Compte introuvable', 404);
       const target = await db.user.findUnique({
@@ -953,7 +1530,8 @@ async function handle(
         return fail('Réactivez d’abord ce compte avant de générer un code.', 409);
       const code = String(crypto.randomInt(100000, 1000000));
       const hash = await bcrypt.hash(code, 10);
-      const expiresAt = new Date(Date.now() + 24 * 60 * 60_000);
+      // Constat 6 : validité réduite à 2 heures (au lieu de 24 heures)
+      const expiresAt = new Date(Date.now() + ADMIN_RESET_CODE_TTL_MS);
       await db.$transaction([
         db.otp.updateMany({
           where: { userId: target.id, purpose: 'RESET', consumed: false },
@@ -970,15 +1548,18 @@ async function handle(
         db.event.create({
           data: {
             userId: u.id,
+            targetUserId: target.id,
             action: 'ADMIN_GENERATED_RESET_CODE',
-            reason: `Code de réinitialisation généré pour ${target.email}`,
+            ipAddress: clientIp,
+            reason: `Code de réinitialisation 2h généré pour ${target.email}`,
           },
         }),
         db.event.create({
           data: {
             userId: target.id,
             action: 'PASSWORD_RESET_RESOLVED',
-            reason: `Code temporaire 24h généré par ${u.firstName} ${u.name}`,
+            ipAddress: clientIp,
+            reason: `Code temporaire 2h généré par ${u.firstName} ${u.name}`,
           },
         }),
       ]);
@@ -990,9 +1571,9 @@ async function handle(
           await email(
             target.email,
             'e-Reporting — Code de réinitialisation de votre mot de passe',
-            `Votre code de réinitialisation e-Reporting est : ${code}\nValable 24 heures (usage unique, 5 tentatives maximum).\n\nSur l’écran de connexion, cliquez sur « Mot de passe oublié ? » puis « J’ai reçu un code à 6 chiffres » pour choisir votre nouveau mot de passe.\n\nONSSA / Reporting DPA — e-Reporting`,
+            `Votre code de réinitialisation e-Reporting est : ${code}\nValable 2 heures (usage unique, 5 tentatives maximum).\n\nSur l’écran de connexion, cliquez sur « Mot de passe oublié ? » puis « J’ai reçu un code à 6 chiffres » pour choisir votre nouveau mot de passe.\n\nONSSA / Reporting DPA — e-Reporting`,
             undefined,
-            buildOtpEmailHtml('RESET', code, '24 heures'),
+            buildOtpEmailHtml('RESET', code, '2 heures'),
           );
           emailed = true;
         } catch (cause) {
@@ -1026,6 +1607,7 @@ async function handle(
         data: {
           userId: target.id,
           action: 'PASSWORD_RESET_RESOLVED',
+          ipAddress: clientIp,
           reason: `Demande clôturée par ${u.firstName} ${u.name}`,
         },
       });
@@ -1078,7 +1660,6 @@ async function handle(
     if (!canAccessDivision(u, division)) {
       return fail('Accès non autorisé à cette division', 403);
     }
-    if (division === 'DPA') await ensureDcspDemoReportsNormalized(db);
     const scope = await allowedServices(u),
       year = Number(req.nextUrl.searchParams.get('year')),
       month = Number(req.nextUrl.searchParams.get('month'));
@@ -1499,7 +2080,6 @@ async function handle(
         503,
       );
     }
-    await ensureDcspDemoReportsNormalized(db);
     const params = req.nextUrl.searchParams;
     const rawDiv = (params.get('division') ?? 'ALL').trim().toUpperCase();
     const divFilter: DcaDivisionFilter =
@@ -1615,7 +2195,6 @@ async function handle(
     if (!canAccessDivision(u, division)) {
       return fail('Accès non autorisé à cette division', 403);
     }
-    if (division === 'DPA') await ensureDcspDemoReportsNormalized(db);
     let filters;
     try {
       filters = division === 'DPPA' ? parseDppaFilters(params) : parseFilters(params);
@@ -1749,7 +2328,6 @@ async function handle(
     if (!canAccessDivision(u, division)) {
       return fail('Accès non autorisé à cette division', 403);
     }
-    if (division === 'DPA') await ensureDcspDemoReportsNormalized(db);
     const scope = await allowedServices(u),
       year = Number(req.nextUrl.searchParams.get('year')),
       month = Number(req.nextUrl.searchParams.get('month'));
@@ -1817,7 +2395,6 @@ async function handle(
       if (!canAccessDivision(u, division)) {
         return fail('Accès non autorisé à cette division', 403);
       }
-      if (division === 'DPA') await ensureDcspDemoReportsNormalized(db);
       if (u.role === 'CHEF_SERVICE' || u.role === 'DIRECTEUR_DCSP') {
         return fail(
           'La consolidation multi-services est réservée aux directions régionales, divisions et direction centrale.',
@@ -1990,9 +2567,6 @@ async function handle(
       !canAccessDivision(u, reportRow.divisionCode)
     )
       return fail('Accès refusé', 403);
-    if (reportRow.divisionCode === 'DPA') {
-      await ensureDcspDemoReportsNormalized(db);
-    }
     if (
       (u.role === 'CHEF_SERVICE' || u.role === 'DIRECTEUR_DCSP') &&
       reportRow.status !== 'VALIDE'

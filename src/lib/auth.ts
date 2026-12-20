@@ -12,6 +12,10 @@ import {
   previewSetActiveUser,
 } from './preview-store';
 import { isNationalScopeRole } from './divisions';
+import {
+  getSessionIdleSeconds,
+  SESSION_ABSOLUTE_SECONDS,
+} from './security';
 
 const globalForPreviewSecret = globalThis as unknown as {
   __vetraPreviewSessionSecret?: string;
@@ -35,21 +39,27 @@ const key = () => {
   return new TextEncoder().encode(s);
 };
 
+/**
+ * Politique Secure des cookies de session :
+ * - En production (NODE_ENV=production), HTTPS est obligatoire (Secure=true).
+ * - En développement local, COOKIE_SECURE peut être surchargé.
+ */
 export function shouldUseSecureCookie(
   env: NodeJS.ProcessEnv = process.env,
   preview = isPreviewMode(),
 ): boolean {
   if (preview) return true;
+  if (env.NODE_ENV === 'production') return true;
   const override = env.COOKIE_SECURE?.trim().toLowerCase();
   if (override === 'false') return false;
   if (override === 'true') return true;
-  return env.NODE_ENV === 'production';
+  return false;
 }
 
-function sessionCookieOptions(preview: boolean, maxAge: number) {
+export function sessionCookieOptions(preview: boolean, maxAge: number) {
   return {
     httpOnly: true,
-    sameSite: preview ? ('none' as const) : ('lax' as const),
+    sameSite: preview ? ('none' as const) : ('strict' as const),
     secure: shouldUseSecureCookie(process.env, preview),
     path: '/',
     maxAge,
@@ -57,15 +67,61 @@ function sessionCookieOptions(preview: boolean, maxAge: number) {
   };
 }
 
-export async function setSession(id: string) {
+export async function setSession(
+  id: string,
+  options?: { sessionVersion?: number; absExp?: number },
+) {
   const preview = isPreviewMode();
-  const ver = preview ? previewSetActiveUser(id) : undefined;
-  const claims = preview ? { sub: id, ver } : { sub: id };
-  const token = await new SignJWT(claims)
+  const nowSec = Math.floor(Date.now() / 1000);
+  const idleSec = getSessionIdleSeconds();
+  const absExp = options?.absExp ?? nowSec + SESSION_ABSOLUTE_SECONDS;
+  const effectiveExp = Math.min(nowSec + idleSec, absExp);
+  const maxAge = Math.max(0, effectiveExp - nowSec);
+
+  if (preview) {
+    const ver = previewSetActiveUser(id);
+    const token = await new SignJWT({
+      sub: id,
+      ver,
+      sv: options?.sessionVersion ?? 1,
+      absExp,
+    })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuedAt(nowSec)
+      .setExpirationTime(absExp)
+      .sign(key());
+    (await cookies()).set(
+      'vetra_session',
+      token,
+      sessionCookieOptions(true, SESSION_ABSOLUTE_SECONDS),
+    );
+    return;
+  }
+
+  let sv = options?.sessionVersion;
+  if (typeof sv !== 'number') {
+    const row = await db.user.findUnique({
+      where: { id },
+      select: { sessionVersion: true },
+    });
+    sv = row?.sessionVersion ?? 1;
+  }
+
+  const token = await new SignJWT({
+    sub: id,
+    sv,
+    absExp,
+  })
     .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('12h')
+    .setIssuedAt(nowSec)
+    .setExpirationTime(effectiveExp)
     .sign(key());
-  (await cookies()).set('vetra_session', token, sessionCookieOptions(preview, 43200));
+
+  (await cookies()).set(
+    'vetra_session',
+    token,
+    sessionCookieOptions(false, maxAge),
+  );
 }
 
 export async function clearSession() {
@@ -75,6 +131,19 @@ export async function clearSession() {
     ...sessionCookieOptions(preview, 0),
     expires: new Date(0),
   });
+}
+
+export async function revokeUserSessions(userId: string) {
+  if (isPreviewMode()) {
+    previewSetActiveUser(null);
+    return;
+  }
+  await db.user
+    .update({
+      where: { id: userId },
+      data: { sessionVersion: { increment: 1 } },
+    })
+    .catch(() => {});
 }
 
 export async function currentUser(): Promise<User | null> {
@@ -98,10 +167,36 @@ export async function currentUser(): Promise<User | null> {
     return previewGetActiveUser();
   }
   try {
-    const token = (await cookies()).get('vetra_session')?.value;
+    const cookieStore = await cookies();
+    const token = cookieStore.get('vetra_session')?.value;
     if (!token) return null;
     const { payload } = await jwtVerify(token, key());
-    return await db.user.findUnique({ where: { id: String(payload.sub) } });
+    const userId = typeof payload.sub === 'string' ? payload.sub : '';
+    const tokenSv = typeof payload.sv === 'number' ? payload.sv : null;
+    const absExp = typeof payload.absExp === 'number' ? payload.absExp : null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!userId || tokenSv === null) return null;
+    if (absExp !== null && nowSec >= absExp) return null;
+
+    const user = await db.user.findUnique({ where: { id: userId } });
+    if (!user || !user.active || user.sessionVersion !== tokenSv) {
+      return null;
+    }
+
+    // Sliding inactivity renewal: refresh JWT when more than 2 minutes have elapsed since iat
+    const iat = typeof payload.iat === 'number' ? payload.iat : 0;
+    if (nowSec - iat >= 120) {
+      try {
+        await setSession(user.id, {
+          sessionVersion: user.sessionVersion,
+          absExp: absExp ?? nowSec + SESSION_ABSOLUTE_SECONDS,
+        });
+      } catch {
+        // Ignore cookie write failures in read-only Server Component contexts
+      }
+    }
+
+    return user;
   } catch {
     return null;
   }

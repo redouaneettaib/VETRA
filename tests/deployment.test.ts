@@ -3,15 +3,16 @@ import { shouldUseSecureCookie } from '../src/lib/auth';
 import { GET as healthGet } from '../src/app/api/health/route';
 
 describe('Linux server deployment readiness', () => {
-  it('defaults to Secure cookies in production and allows explicit LAN override', () => {
+  it('enforces Secure cookies unconditionally in production and allows dev localhost HTTP', () => {
     expect(shouldUseSecureCookie({ NODE_ENV: 'production' }, false)).toBe(true);
-    expect(shouldUseSecureCookie({ NODE_ENV: 'development' }, false)).toBe(false);
+    // HTTP-only production mode is prohibited even if COOKIE_SECURE=false is set
     expect(
       shouldUseSecureCookie(
         { NODE_ENV: 'production', COOKIE_SECURE: 'false' },
         false,
       ),
-    ).toBe(false);
+    ).toBe(true);
+    expect(shouldUseSecureCookie({ NODE_ENV: 'development' }, false)).toBe(false);
     expect(
       shouldUseSecureCookie(
         { NODE_ENV: 'development', COOKIE_SECURE: 'true' },
@@ -58,7 +59,7 @@ describe('Linux server deployment readiness', () => {
     previewSetActiveUser(null);
   });
 
-  it('distinguishes wrong password, unknown email, and disabled account on login', async () => {
+  it('returns an identical error message for wrong password, unknown email, and disabled account (anti-enumeration)', async () => {
     const { NextRequest } = await import('next/server');
     const { handlePreviewRoute } = await import('../src/lib/preview-api');
     const { getPreviewStore } = await import('../src/lib/preview-store');
@@ -73,7 +74,7 @@ describe('Linux server deployment readiness', () => {
     });
     expect(wrongPw.status).toBe(401);
     const wrongPwBody = await wrongPw.json();
-    expect(wrongPwBody.error).toContain('Mot de passe incorrect');
+    expect(wrongPwBody.error).toBe('Identifiants incorrects.');
 
     const unknownEmail = await handlePreviewRoute(req, 'POST', 'login', {
       email: 'inconnu@onssa.gov.ma',
@@ -81,7 +82,7 @@ describe('Linux server deployment readiness', () => {
     });
     expect(unknownEmail.status).toBe(401);
     const unknownEmailBody = await unknownEmail.json();
-    expect(unknownEmailBody.error).toContain('Adresse e-mail inconnue');
+    expect(unknownEmailBody.error).toBe(wrongPwBody.error);
 
     const store = getPreviewStore();
     const target = store.users.find((u) => u.email === 'dr.casa@vetra.local')!;
@@ -91,9 +92,9 @@ describe('Linux server deployment readiness', () => {
         email: target.email,
         password: 'abc',
       });
-      expect(disabled.status).toBe(403);
+      expect(disabled.status).toBe(401);
       const disabledBody = await disabled.json();
-      expect(disabledBody.error).toContain('désactivé');
+      expect(disabledBody.error).toBe(wrongPwBody.error);
     } finally {
       target.active = true;
     }

@@ -17,7 +17,7 @@ import {
   generateGroundedText,
   generateStructuredJson,
 } from '@/lib/gemini';
-import { ensureDcspDemoReportsNormalized } from '@/lib/demo-dcsp';
+import { verifyCsrfOrigin } from '@/lib/security';
 import {
   getPreviewStore,
   isPreviewMode,
@@ -100,7 +100,6 @@ async function loadNationalData(minYear: number, maxYear: number) {
       }));
     return { services, reports };
   }
-  await ensureDcspDemoReportsNormalized(db);
   const [rawServices, rawReports] = await Promise.all([
     db.service.findMany({
       select: {
@@ -152,8 +151,16 @@ async function loadNationalData(minYear: number, maxYear: number) {
 const NO_CACHE = { 'Cache-Control': 'private, no-store' };
 
 export async function POST(req: NextRequest) {
+  const csrf = verifyCsrfOrigin(req, process.env, isPreviewMode());
+  if (!csrf.ok) return fail(csrf.error, 403);
   const user = await currentUser();
   if (!user || !user.active) return fail('Connexion requise', 401);
+  if (user.mustChangePassword) {
+    return fail(
+      'Vous devez modifier votre mot de passe temporaire avant d’accéder à la plateforme.',
+      403,
+    );
+  }
   if (user.role !== 'DIRECTION_CENTRALE' && user.role !== 'DIRECTION_DCA') {
     return fail('Accès réservé au profil Direction centrale.', 403);
   }

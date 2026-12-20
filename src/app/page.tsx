@@ -186,6 +186,10 @@ export default function Home() {
   };
   async function reload(spaceOverride?: WorkspaceSpace) {
     const u = await api('me');
+    if (u?.user?.mustChangePassword) {
+      setMe(u);
+      return;
+    }
     const allowedDivs: CentralDivisionCode[] =
       u.allowedDivisions || resolveUserAllowedDivisions(u.user);
     const dcaAllowed = Boolean(u.canAccessDca ?? canViewDcaWorkspace(u.user));
@@ -370,6 +374,8 @@ export default function Home() {
   const editingUser = org.users.find((user: Any) => user.id === editingUserId);
   const [resettingUserId, setResettingUserId] = useState('');
   const resettingUser = org.users.find((user: Any) => user.id === resettingUserId);
+  const [statusConfirmUserId, setStatusConfirmUserId] = useState('');
+  const statusConfirmUser = org.users.find((user: Any) => user.id === statusConfirmUserId);
   const [resetRequests, setResetRequests] = useState<PendingResetRequest[]>([]);
   const [unvalidatedOnly, setUnvalidatedOnly] = useState(false);
   const unvalidatedReports = periodReady
@@ -932,7 +938,11 @@ export default function Home() {
         </div>
         <PasswordChange
           submit={api}
-          onSaved={() => tell('Votre mot de passe a été modifié.')}
+          mandatory={Boolean(me.user?.mustChangePassword)}
+          onSaved={async () => {
+            tell('Votre mot de passe a été modifié.');
+            await reload();
+          }}
         />
         <button
           className="mt-3 w-full flex items-center justify-center gap-2 rounded-xl border border-white/40 bg-white/10 hover:bg-white/25 px-3 py-2.5 text-sm font-semibold"
@@ -968,6 +978,48 @@ export default function Home() {
         </button>
       </aside>
       <main className="p-4 md:p-7 flex-1 min-w-0 space-y-5">
+        {me.user?.pendingEmail && (
+          <form
+            className="panel border-amber-300 bg-amber-50 flex flex-wrap items-center justify-between gap-3"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (busy) return;
+              const code = String(
+                new FormData(event.currentTarget).get('code') ?? '',
+              ).trim();
+              if (!code) return;
+              setBusy(true);
+              try {
+                await api('email/confirm', { code });
+                await reload();
+                tell('Nouvelle adresse e-mail confirmée.');
+              } catch (e: any) {
+                tell(e.message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <div className="text-sm text-amber-950">
+              <strong>Confirmation d’e-mail en attente :</strong> saisissez le
+              code reçu sur <strong>{me.user.pendingEmail}</strong>.
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                name="code"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                placeholder="Code à 6 chiffres"
+                className="w-40"
+              />
+              <button type="submit" className="btn" disabled={busy}>
+                Confirmer
+              </button>
+            </div>
+          </form>
+        )}
         <header className="flex flex-wrap gap-4 justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold">{names[tab]}</h1>
@@ -2852,6 +2904,7 @@ export default function Home() {
                           firstName: d.firstName,
                           email: d.email,
                           phone: d.phone,
+                          adminPassword: d.adminPassword,
                           allowedDivisions: finalAllowed,
                           ...(targetRole === 'DIRECTION_DCA'
                             ? {
@@ -2880,12 +2933,18 @@ export default function Home() {
                         };
                     setBusy(true);
                     try {
-                      await api('admin', payload);
+                      const res = await api('admin', payload);
                       form.reset();
                       setEditingUserId('');
                       setAdminServiceId('');
                       await reload();
-                      tell(editingUser ? 'Compte mis à jour' : 'Utilisateur créé');
+                      tell(
+                        res?.pendingEmail
+                          ? `Modification enregistrée. Un code de confirmation a été envoyé à ${res.pendingEmail}.`
+                          : editingUser
+                            ? 'Compte mis à jour'
+                            : 'Utilisateur créé',
+                      );
                     } catch (e: any) {
                       tell(e.message);
                     } finally {
@@ -3113,6 +3172,16 @@ export default function Home() {
                       </div>
                     );
                   })()}
+                  {editingUser && (
+                    <input
+                      name="adminPassword"
+                      type="password"
+                      autoComplete="current-password"
+                      className="md:col-span-3"
+                      aria-label="Votre mot de passe administrateur (requis pour changer l’e-mail ou les privilèges)"
+                      placeholder="Votre mot de passe administrateur (requis si modification d’e-mail ou de privilèges)"
+                    />
+                  )}
                   <button className="btn" disabled={busy}>
                     {editingUser ? 'Enregistrer les modifications' : 'Créer le compte'}
                   </button>
@@ -3127,6 +3196,63 @@ export default function Home() {
             {adminSection === 'comptes' && (
               <div className="panel">
                 <h2 className="font-bold mb-3">Comptes utilisateurs</h2>
+                {statusConfirmUser && (
+                  <form
+                    className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-3"
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      if (busy) return;
+                      const adminPassword = String(
+                        new FormData(event.currentTarget).get('adminPassword') ?? '',
+                      );
+                      setBusy(true);
+                      try {
+                        await api('admin', {
+                          action: 'userUpdate',
+                          id: statusConfirmUser.id,
+                          active: !statusConfirmUser.active,
+                          adminPassword,
+                        });
+                        setStatusConfirmUserId('');
+                        await reload();
+                        tell('Compte mis à jour');
+                      } catch (e: any) {
+                        tell(e.message);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <div className="text-sm text-amber-950">
+                      Confirmer pour{' '}
+                      <strong>
+                        {statusConfirmUser.active ? 'désactiver' : 'réactiver'}
+                      </strong>{' '}
+                      le compte de {statusConfirmUser.firstName}{' '}
+                      {statusConfirmUser.name} :
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        name="adminPassword"
+                        type="password"
+                        autoComplete="current-password"
+                        placeholder="Mot de passe administrateur"
+                        className="w-56"
+                      />
+                      <button type="submit" className="btn" disabled={busy}>
+                        Confirmer
+                      </button>
+                      <button
+                        type="button"
+                        className="btn alt"
+                        disabled={busy}
+                        onClick={() => setStatusConfirmUserId('')}
+                      >
+                        Annuler
+                      </button>
+                    </div>
+                  </form>
+                )}
                 <div className="scroll">
                   <table>
                     <thead>
@@ -3244,24 +3370,10 @@ export default function Home() {
                                 Réinitialiser MDP
                               </button>
                               <button
+                                type="button"
                                 className="btn alt whitespace-nowrap shrink-0"
                                 disabled={user.id === me.user.id || busy}
-                                onClick={async () => {
-                                  setBusy(true);
-                                  try {
-                                    await api('admin', {
-                                      action: 'userUpdate',
-                                      id: user.id,
-                                      active: !user.active,
-                                    });
-                                    await reload();
-                                    tell('Compte mis à jour');
-                                  } catch (e: any) {
-                                    tell(e.message);
-                                  } finally {
-                                    setBusy(false);
-                                  }
-                                }}
+                                onClick={() => setStatusConfirmUserId(user.id)}
                               >
                                 {user.active ? 'Désactiver' : 'Réactiver'}
                               </button>

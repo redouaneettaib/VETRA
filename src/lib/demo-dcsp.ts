@@ -193,27 +193,25 @@ export function needsDcspDemoNormalization(data: unknown): boolean {
     );
   }
 
-  // Rattrape également d'anciens rapports de test injectés avec l'ancienne
-  // signature B9..C11 (rubrique I.A.1) sans drapeau __demo et sans données IV.
-  return (
-    !hasIvCells &&
-    hasNonIvCells &&
-    cellKeys.length > 0 &&
-    cellKeys.every((key) => LEGACY_SEED_CELLS.has(key))
-  );
+  // Ne jamais modifier un rapport réel sans drapeau explicite __demo: true
+  return false;
 }
 
 let normalizedOnce = false;
 let normalizationInFlight: Promise<number> | null = null;
 
 /**
- * Normalise de façon idempotente les rapports de test déjà présents en base
- * pour les services DCSP / frontaliers afin qu'ils ne contiennent que des
- * données de la rubrique IV (contrôle à l'importation).
+ * Normalise de façon idempotente les rapports de démonstration (__demo: true)
+ * UNIQUEMENT lorsque DEMO_MODE=true est explicitement activé sur un environnement
+ * de recette. En production (DEMO_MODE absent ou différent de 'true'), cette fonction
+ * est strictement sans effet.
  */
 export async function ensureDcspDemoReportsNormalized(
   prisma: PrismaClient,
 ): Promise<number> {
+  if (process.env.DEMO_MODE?.trim().toLowerCase() !== 'true') {
+    return 0;
+  }
   if (normalizedOnce) return 0;
   if (normalizationInFlight) return normalizationInFlight;
 

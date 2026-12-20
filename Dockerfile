@@ -1,35 +1,55 @@
 # syntax=docker/dockerfile:1
 
-FROM node:22-bookworm-slim AS base
+# Pin exact Node LTS release; override with @sha256:<digest> from your registry in CI/production:
+#   docker build --build-arg NODE_IMAGE=node:22.14.0-bookworm-slim@sha256:<digest> .
+ARG NODE_IMAGE=node:22.14.0-bookworm-slim
+
+FROM ${NODE_IMAGE} AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates fontconfig fonts-dejavu-core \
   && rm -rf /var/lib/apt/lists/*
 
+# Stage 1: Full locked dependency tree for building & Prisma generation
 FROM base AS deps
-COPY package.json ./
-RUN npm install --no-audit --no-fund
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 
+# Stage 2: Production-only dependency tree (no vitest, typescript, tsx, etc.)
+FROM base AS prod-deps
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+
+# Stage 3: Build Next.js bundle & generate Prisma client
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
-COPY . .
+COPY package.json package-lock.json next.config.mjs tsconfig.json tailwind.config.js postcss.config.js ./
+COPY prisma ./prisma
+COPY public ./public
+COPY src ./src
+COPY deploy/docker-entrypoint.sh ./deploy/docker-entrypoint.sh
 RUN npx prisma generate && npm run build
 
+# Stage 4: Minimal hardened production runtime (no src/, no scripts/, no tests/, no devDependencies)
 FROM base AS runner
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
 COPY --from=builder --chown=node:node /app/package.json ./package.json
+COPY --from=builder --chown=node:node /app/package-lock.json ./package-lock.json
 COPY --from=builder --chown=node:node /app/next.config.mjs ./next.config.mjs
-COPY --from=builder --chown=node:node /app/tsconfig.json ./tsconfig.json
-COPY --from=builder --chown=node:node /app/canevas_CASA_original.xlsx ./canevas_CASA_original.xlsx
-COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
+# Include generated Prisma client & prisma CLI for `prisma migrate deploy`
+COPY --from=builder --chown=node:node /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=builder --chown=node:node /app/node_modules/prisma ./node_modules/prisma
+COPY --from=builder --chown=node:node /app/node_modules/@prisma ./node_modules/@prisma
+COPY --from=builder --chown=node:node /app/node_modules/.bin/prisma ./node_modules/.bin/prisma
 COPY --from=builder --chown=node:node /app/.next ./.next
 COPY --from=builder --chown=node:node /app/public ./public
-COPY --from=builder --chown=node:node /app/prisma ./prisma
-COPY --from=builder --chown=node:node /app/scripts ./scripts
+COPY --from=builder --chown=node:node /app/prisma/schema.prisma ./prisma/schema.prisma
+COPY --from=builder --chown=node:node /app/prisma/migrations ./prisma/migrations
 COPY --from=builder --chown=node:node /app/deploy/docker-entrypoint.sh ./deploy/docker-entrypoint.sh
 
 RUN chmod +x /app/deploy/docker-entrypoint.sh

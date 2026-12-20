@@ -133,7 +133,8 @@ describe('Données de test DCSP (Rubrique IV uniquement)', () => {
       B11: 1,
       C11: 2,
     };
-    expect(needsDcspDemoNormalization(legacyWithoutFlag)).toBe(true);
+    // Sécurité (Constat 10) : aucun rapport réel sans drapeau __demo: true ne doit être écrasé
+    expect(needsDcspDemoNormalization(legacyWithoutFlag)).toBe(false);
 
     const compliantDemo = buildDcspDemoReportData(0, 2026, 5);
     expect(needsDcspDemoNormalization(compliantDemo)).toBe(false);

@@ -1,4 +1,6 @@
 import { GoogleGenAI, ThinkingLevel, type Schema } from '@google/genai';
+import { isPreviewMode } from './preview-store';
+import { isExternalAiAllowed } from './security';
 
 export const VETRA_AI_MODEL =
   process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
@@ -25,14 +27,15 @@ const unavailableTargets = new Set<string>();
 const responseCache = new Map<string, { expiresAt: number; value: unknown }>();
 
 function getApiKey(): string {
-  const apiKey = process.env.GEMINI_API_KEY?.trim() || '';
-  if (!apiKey) {
+  const gate = isExternalAiAllowed(process.env, isPreviewMode());
+  if (!gate.allowed) {
     throw new AiServiceError(
-      'Le service d’analyse IA n’est pas encore activé sur ce serveur (variable GEMINI_API_KEY non renseignée).',
+      gate.reason ||
+        'Le service d’analyse IA n’est pas activé sur ce serveur.',
       503,
     );
   }
-  return apiKey;
+  return process.env.GEMINI_API_KEY!.trim();
 }
 
 function getClients(): {

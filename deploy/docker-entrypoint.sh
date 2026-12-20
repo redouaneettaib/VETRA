@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ -n "${DATABASE_URL:-}" ] && [ "${AUTO_DB_PUSH:-true}" = "true" ]; then
-  echo "[vetra] Synchronizing Prisma schema with PostgreSQL..."
-  node /app/scripts/sync-schema-safe.mjs
-  /app/node_modules/.bin/prisma db push --skip-generate
+# Never use `prisma db push` in production; apply versioned SQL migrations only.
+if [ -n "${DATABASE_URL:-}" ] && [ "${AUTO_DB_MIGRATE:-true}" = "true" ]; then
+  echo "[vetra] Applying versioned Prisma migrations (prisma migrate deploy)..."
+  /app/node_modules/.bin/prisma migrate deploy
 fi
 
 if [ -n "${DATABASE_URL:-}" ] && [ "${AUTO_SEED_ADMIN:-false}" = "true" ]; then

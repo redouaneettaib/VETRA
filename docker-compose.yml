@@ -1,7 +1,10 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    # Override POSTGRES_IMAGE in .env with @sha256:<digest> pinned for your environment
+    image: ${POSTGRES_IMAGE:-postgres:16.8-alpine}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-vetra}
       POSTGRES_USER: ${POSTGRES_USER:-vetra}
@@ -21,22 +24,34 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: runner
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22.14.0-bookworm-slim}
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     ports:
       - "${APP_BIND_IP:-127.0.0.1}:${APP_PORT:-3000}:3000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+      - /app/.next/cache:size=64m,uid=1000,gid=1000
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-vetra}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-vetra}?schema=public
+      APP_URL: ${APP_URL:?Set APP_URL (e.g. https://vetra.onssa.gov.ma) in .env}
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET (min 32 chars) in .env}
-      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-30}
       REQUIRE_LOGIN_OTP: ${REQUIRE_LOGIN_OTP:-true}
-      AUTO_DB_PUSH: ${AUTO_DB_PUSH:-true}
-      AUTO_SEED_ADMIN: ${AUTO_SEED_ADMIN:-false}
-      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
-      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      AUTO_DB_MIGRATE: ${AUTO_DB_MIGRATE:-true}
+      DEMO_MODE: "false"
+      ENABLE_EXTERNAL_AI: ${ENABLE_EXTERNAL_AI:-false}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       BREVO_API_KEY: ${BREVO_API_KEY:-}
       BREVO_FROM: ${BREVO_FROM:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
@@ -46,13 +61,35 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 30s
+    networks:
+      - vetra_internal
+
+  # One-off initial seed runner (keeps tsx/src out of production app image)
+  # Usage:
+  #   SEED_ADMIN_EMAIL=admin@onssa.gov.ma SEED_ADMIN_PASSWORD='<strong-12+-chars>' docker compose --profile setup run --rm seed
+  seed:
+    profiles: ["setup"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22.14.0-bookworm-slim}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-vetra}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-vetra}?schema=public
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:?Set SEED_ADMIN_EMAIL}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD}
+    command: ["npm", "run", "db:seed"]
     networks:
       - vetra_internal
 

@@ -66,27 +66,34 @@ model Service {
 }
 
 model User {
-  id               String    @id @default(cuid())
-  name             String
-  firstName        String
-  email            String    @unique
-  phone            String?
-  role             Role
-  passwordHash     String
-  verified         Boolean   @default(false)
-  regionId         String?
-  region           Region?   @relation(fields: [regionId], references: [id])
-  divisionId       String?
-  division         Division? @relation(fields: [divisionId], references: [id])
-  serviceId        String?
-  service          Service?  @relation(fields: [serviceId], references: [id])
-  allowedDivisions Json?
-  dcaCanValidate   Boolean   @default(false)
-  dcaCanRevoke     Boolean   @default(false)
-  active           Boolean   @default(true)
-  otps             Otp[]
-  events           Event[]
-  createdAt        DateTime  @default(now())
+  id                    String    @id @default(cuid())
+  name                  String
+  firstName             String
+  email                 String    @unique
+  phone                 String?
+  role                  Role
+  passwordHash          String
+  verified              Boolean   @default(false)
+  mustChangePassword    Boolean   @default(false)
+  sessionVersion        Int       @default(1)
+  failedLoginAttempts   Int       @default(0)
+  lockedUntil           DateTime?
+  pendingEmail          String?
+  pendingEmailTokenHash String?
+  pendingEmailExpiresAt DateTime?
+  regionId              String?
+  region                Region?   @relation(fields: [regionId], references: [id])
+  divisionId            String?
+  division              Division? @relation(fields: [divisionId], references: [id])
+  serviceId             String?
+  service               Service?  @relation(fields: [serviceId], references: [id])
+  allowedDivisions      Json?
+  dcaCanValidate        Boolean   @default(false)
+  dcaCanRevoke          Boolean   @default(false)
+  active                Boolean   @default(true)
+  otps                  Otp[]
+  events                Event[]
+  createdAt             DateTime  @default(now())
 }
 
 model RubricRight {
@@ -118,16 +125,22 @@ model Report {
 }
 
 model Event {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id])
-  reportId  String?
-  report    Report?  @relation(fields: [reportId], references: [id])
-  action    String
-  oldStatus Status?
-  newStatus Status?
-  reason    String?
-  createdAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  reportId     String?
+  report       Report?  @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  action       String
+  oldStatus    Status?
+  newStatus    Status?
+  reason       String?
+  ipAddress    String?
+  targetUserId String?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([action, createdAt])
+  @@index([userId, createdAt])
 }
 
 model Otp {

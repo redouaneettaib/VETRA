@@ -155,29 +155,20 @@ export async function handlePreviewRoute(
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
     const user = previewFindUserByEmail(email);
-    if (!user) {
-      return fail(
-        'Adresse e-mail inconnue. Vérifiez votre adresse professionnelle.',
-        401,
-      );
-    }
-    if (!user.active) {
-      return fail(
-        'Ce compte est désactivé. Contactez l’administrateur national.',
-        403,
-      );
-    }
-    const matchesPassword = user.passwordHash
-      ? password === user.passwordHash || password === PREVIEW_PASSWORD
-      : password === PREVIEW_PASSWORD;
-    if (!matchesPassword) {
-      return fail(
-        'Mot de passe incorrect. Vérifiez votre saisie ou cliquez sur « Mot de passe oublié ? ».',
-        401,
-      );
+    const matchesPassword =
+      user && user.active
+        ? user.passwordHash
+          ? password === user.passwordHash || password === PREVIEW_PASSWORD
+          : password === PREVIEW_PASSWORD
+        : false;
+    if (!user || !user.active || !matchesPassword) {
+      return fail('Identifiants incorrects.', 401);
     }
     await setSession(user.id);
-    return Response.json({ ok: true });
+    return Response.json({
+      ok: true,
+      mustChangePassword: Boolean(user.mustChangePassword),
+    });
   }
 
   if (path === 'logout' && method === 'POST') {
@@ -292,7 +283,20 @@ export async function handlePreviewRoute(
       );
     }
     u.passwordHash = password;
+    u.mustChangePassword = false;
     return Response.json({ ok: true });
+  }
+
+  if (path === 'email/confirm' && method === 'POST') {
+    const code = String(body.code ?? '').trim();
+    if (!u.pendingEmail || !code || u.pendingEmailTokenHash !== code) {
+      return fail('Code de confirmation invalide ou expiré.', 400);
+    }
+    u.email = u.pendingEmail;
+    u.pendingEmail = null;
+    u.pendingEmailTokenHash = null;
+    u.pendingEmailExpiresAt = null;
+    return Response.json({ ok: true, email: u.email });
   }
 
   if (path === 'me') {
@@ -302,6 +306,9 @@ export async function handlePreviewRoute(
         id: u.id,
         name: u.name,
         firstName: u.firstName,
+        email: u.email,
+        pendingEmail: u.pendingEmail ?? null,
+        mustChangePassword: Boolean(u.mustChangePassword),
         role: u.role,
         serviceId: u.serviceId,
         divisionId: u.divisionId,
@@ -383,6 +390,13 @@ export async function handlePreviewRoute(
             active: usr.active,
           }))
         : [],
+    });
+  }
+
+  if (path === 'admin/audit-logs' && method === 'GET') {
+    if (!isAdmin) return fail('Accès administrateur requis', 403);
+    return Response.json({
+      events: store.events.slice(-200).reverse(),
     });
   }
 
@@ -577,7 +591,7 @@ export async function handlePreviewRoute(
           409,
         );
       const code = String(crypto.randomInt(100000, 1000000));
-      const expiresAt = Date.now() + 24 * 3600_000;
+      const expiresAt = Date.now() + 2 * 3600_000;
       resetCodes.set(target.id, { code, expiresAt });
       store.events.push({
         id: previewNextId('evt'),
@@ -586,7 +600,7 @@ export async function handlePreviewRoute(
         action: 'PASSWORD_RESET_RESOLVED',
         oldStatus: null,
         newStatus: null,
-        reason: `Code temporaire 24h généré par ${u.firstName} ${u.name}`,
+        reason: `Code temporaire 2h généré par ${u.firstName} ${u.name}`,
         createdAt: new Date(),
       });
       const isMailConfigured = mailConfigured();
@@ -597,9 +611,9 @@ export async function handlePreviewRoute(
           await email(
             target.email,
             'e-Reporting — Code de réinitialisation de votre mot de passe',
-            `Votre code de réinitialisation e-Reporting est : ${code}\nValable 24 heures (usage unique, 5 tentatives maximum).\n\nSur l’écran de connexion, cliquez sur « Mot de passe oublié ? » puis « J’ai reçu un code à 6 chiffres » pour choisir votre nouveau mot de passe.\n\nONSSA / Reporting DPA — e-Reporting`,
+            `Votre code de réinitialisation e-Reporting est : ${code}\nValable 2 heures (usage unique, 5 tentatives maximum).\n\nSur l’écran de connexion, cliquez sur « Mot de passe oublié ? » puis « J’ai reçu un code à 6 chiffres » pour choisir votre nouveau mot de passe.\n\nONSSA / Reporting DPA — e-Reporting`,
             undefined,
-            buildOtpEmailHtml('RESET', code, '24 heures'),
+            buildOtpEmailHtml('RESET', code, '2 heures'),
           );
           emailed = true;
         } catch (cause) {
@@ -649,6 +663,7 @@ export async function handlePreviewRoute(
       const target = store.users.find((x) => x.id === id);
       if (!target) return fail('Compte introuvable', 404);
       target.passwordHash = password;
+      target.mustChangePassword = true;
       resetCodes.delete(target.id);
       store.events.push({
         id: previewNextId('evt'),
@@ -668,10 +683,10 @@ export async function handlePreviewRoute(
         try {
           await email(
             target.email,
-            'e-Reporting — Votre nouveau mot de passe temporaire',
-            `Bonjour ${fullName},\n\nL’administrateur national a réinitialisé l’accès à votre compte e-Reporting.\nVotre mot de passe temporaire est : ${password}\n\nModifiez-le dès votre connexion depuis le menu « Modifier mon mot de passe ».\n\nONSSA / Reporting DPA — e-Reporting`,
+            'e-Reporting — Votre accès a été réinitialisé',
+            `Bonjour ${fullName},\n\nL’administrateur national a réinitialisé l’accès à votre compte e-Reporting.\nPar mesure de sécurité, le mot de passe temporaire n’est pas transmis par e-mail : rapprochez-vous de l’administrateur pour le récupérer. Son changement sera exigé dès la prochaine connexion.\n\nONSSA / Reporting DPA — e-Reporting`,
             undefined,
-            buildAdminResetPasswordEmailHtml(password, fullName),
+            buildAdminResetPasswordEmailHtml('', fullName),
           );
           emailed = true;
         } catch (cause) {
@@ -686,6 +701,7 @@ export async function handlePreviewRoute(
           ok: true,
           id: target.id,
           password,
+          mustChangePassword: true,
           emailed,
           notified: emailed,
           mailConfigured: isMailConfigured,
@@ -851,6 +867,13 @@ export async function handlePreviewRoute(
           role === 'DIRECTION_DCA' && Boolean(body.dcaCanValidate),
         dcaCanRevoke: role === 'DIRECTION_DCA' && Boolean(body.dcaCanRevoke),
         active: true,
+        mustChangePassword: false,
+        sessionVersion: 0,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        pendingEmail: null,
+        pendingEmailTokenHash: null,
+        pendingEmailExpiresAt: null,
         createdAt: new Date(),
       });
       return Response.json({ ok: true, id });

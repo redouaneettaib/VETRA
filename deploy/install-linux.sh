@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# VETRA — ONSSA / DPA — Linux Server Deployment Helper (Ubuntu / Debian)
+# VETRA — ONSSA / DPA / DPPA / DCA — Linux Server Deployment Helper (Ubuntu / Debian)
 # Usage:
 #   sudo bash deploy/install-linux.sh --docker
 #   sudo bash deploy/install-linux.sh --native
@@ -35,7 +35,8 @@ ensure_env_file() {
     sed -i "s|^DATABASE_URL=.*|DATABASE_URL=postgresql://vetra:${pg_pass}@127.0.0.1:5432/vetra?schema=public|" "$env_file"
   fi
   chmod 600 "$env_file"
-  echo "[vetra] Generated .env (permissions 600). Review SMTP/Brevo/Resend and GEMINI_API_KEY in $env_file."
+  echo "[vetra] Generated .env (permissions 600)."
+  echo "[vetra] IMPORTANT: Set APP_URL=https://<your-domain>, configure SMTP/Brevo/Resend, and configure BACKUP_AGE_RECIPIENT or BACKUP_GPG_RECIPIENT in $env_file."
 }
 
 verify_health() {
@@ -104,17 +105,16 @@ fi
 chown -R vetra:vetra /opt/vetra
 chmod 600 /opt/vetra/.env
 
-echo "[vetra] Installing dependencies, synchronizing Prisma schema, and building..."
+echo "[vetra] Installing locked dependencies (npm ci), running Prisma migrations, and building..."
 su -s /bin/bash vetra -c "
   set -euo pipefail
   cd /opt/vetra
   set -a
   source /opt/vetra/.env
   set +a
-  npm install --no-audit --no-fund
+  npm ci --no-audit --no-fund
   npx prisma generate
-  node scripts/sync-schema-safe.mjs
-  npx prisma db push
+  npx prisma migrate deploy
   npm run build
 "
 
@@ -126,4 +126,4 @@ systemctl restart vetra.service
 
 verify_health
 echo "[vetra] Native Linux deployment complete."
-echo "[vetra] Next steps: configure Nginx using /opt/vetra/deploy/nginx-vetra.conf and run initial seed."
+echo "[vetra] Next steps: configure HTTPS Nginx using /opt/vetra/deploy/nginx-vetra.conf (HTTPS mandatory), run deploy/harden-server.sh, and configure encrypted daily backups."

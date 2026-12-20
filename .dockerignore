@@ -2,6 +2,7 @@ node_modules
 .next
 .next-dev
 .git
+.github
 .gitignore
 .aistudio
 .env
@@ -9,8 +10,15 @@ node_modules
 !.env.example
 *.log
 npm-debug.log*
+*.tsbuildinfo
+*.bak
+*.ancien
+bun.lock
+canevas_CASA_original.xlsx
 tests
+scripts
 coverage
 tmp
+backups
 .DS_Store
 Thumbs.db

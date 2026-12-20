@@ -6,6 +6,7 @@ import {
   PRESENTATION_SERVICES,
 } from '../src/lib/demo-presentation';
 import { ensureOfficialCatalogSynced } from '../src/lib/org-sync';
+import { validatePasswordStrength } from '../src/lib/security';
 
 const db = new PrismaClient();
 
@@ -13,10 +14,11 @@ async function main() {
   await ensureOfficialCatalogSynced(db);
 
   const email = process.env.SEED_ADMIN_EMAIL || 'admin@vetra.local';
-  const pw = process.env.SEED_ADMIN_PASSWORD;
-  if (!pw || pw.length < 12) {
+  const pw = process.env.SEED_ADMIN_PASSWORD || '';
+  const pwCheck = validatePasswordStrength(pw, { email });
+  if (!pwCheck.ok) {
     throw Error(
-      'Définir SEED_ADMIN_PASSWORD (12 caractères min.) pour créer le compte administrateur',
+      `SEED_ADMIN_PASSWORD non conforme : ${pwCheck.error}`,
     );
   }
   await db.user.upsert({

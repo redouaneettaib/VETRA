@@ -1,6 +1,39 @@
-
+# Dependencies
 node_modules/
+
+# Next.js build & dev caches
 .next/
+.next-dev/
+out/
+
+# TypeScript build info
+*.tsbuildinfo
+
+# Environment & secrets
 .env
-.env.local
+.env.*
+!.env.example
+
+# OS & editor artifacts
 .DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Obsolete schema backups & raw reference workbooks
+*.bak
+*.ancien
+canevas_CASA_original.xlsx
+
+# Alternate lockfiles (npm + package-lock.json is the single package manager)
+bun.lock
+bun.lockb
+yarn.lock
+pnpm-lock.yaml
+
+# Logs, test coverage, temporary & backup directories
+*.log
+npm-debug.log*
+coverage/
+tmp/
+backups/

@@ -1,20 +1,28 @@
 'use client';
 
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { KeyRound } from 'lucide-react';
 
 export default function PasswordChange({
   submit,
   onSaved,
+  mandatory = false,
 }: {
   submit: (path: string, data: Record<string, string>) => Promise<unknown>;
   onSaved: () => void;
+  mandatory?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (mandatory && dialog.current && !dialog.current.open) {
+      dialog.current.showModal();
+    }
+  }, [mandatory]);
 
   async function change(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,14 +71,22 @@ export default function PasswordChange({
         aria-labelledby={heading}
         className="vetra-mail-dialog"
         onCancel={(event) => {
-          if (pending.current) event.preventDefault();
+          if (pending.current || mandatory) event.preventDefault();
         }}
         onClose={() => dialog.current?.querySelector('form')?.reset()}
       >
         <form className="space-y-4" onSubmit={change}>
           <h2 id={heading} className="font-bold text-xl">
-            Modifier mon mot de passe
+            {mandatory
+              ? 'Changement de mot de passe obligatoire'
+              : 'Modifier mon mot de passe'}
           </h2>
+          {mandatory && (
+            <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              Pour sécuriser votre compte, vous devez définir un nouveau mot de
+              passe personnel avant d’accéder à la plateforme.
+            </p>
+          )}
           <label className="field">
             Mot de passe actuel
             <input
@@ -82,7 +98,7 @@ export default function PasswordChange({
             />
           </label>
           <label className="field">
-            Nouveau mot de passe (12 caractères minimum)
+            Nouveau mot de passe (12 car. min., majuscules, minuscules, chiffres/symboles)
             <input
               name="password"
               type="password"
@@ -109,14 +125,16 @@ export default function PasswordChange({
             </p>
           )}
           <div className="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              className="btn alt"
-              disabled={busy}
-              onClick={() => dialog.current?.close()}
-            >
-              Annuler
-            </button>
+            {!mandatory && (
+              <button
+                type="button"
+                className="btn alt"
+                disabled={busy}
+                onClick={() => dialog.current?.close()}
+              >
+                Annuler
+              </button>
+            )}
             <button type="submit" className="btn" disabled={busy}>
               {busy ? 'Enregistrement…' : 'Enregistrer'}
             </button>
@@ -126,3 +144,4 @@ export default function PasswordChange({
     </>
   );
 }
+

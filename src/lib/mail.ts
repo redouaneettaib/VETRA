@@ -203,7 +203,99 @@ export function buildAdminResetNoticeHtml() {
         <td style="padding:24px;">
           <h1 style="margin:0 0 12px;font-size:18px;color:#123451;">Mot de passe réinitialisé par l’administrateur</h1>
           <p style="margin:0 0 14px;font-size:14px;line-height:1.55;color:#334155;">L’administrateur national a réinitialisé le mot de passe de votre compte e-Reporting. Par mesure de sécurité, le nouveau mot de passe temporaire n’est pas transmis par e-mail.</p>
-          <p style="margin:0;font-size:13px;line-height:1.55;color:#475569;">Rapprochez-vous de votre administrateur national pour le récupérer, puis modifiez-le dès votre connexion depuis le menu <strong>Modifier mon mot de passe</strong>.</p>
+          <p style="margin:0;font-size:13px;line-height:1.55;color:#475569;">Rapprochez-vous de votre administrateur national par un canal sécurisé pour le récupérer. Un changement immédiat de mot de passe vous sera demandé dès votre prochaine connexion.</p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
+export function buildEmailChangeConfirmHtml(
+  code: string,
+  recipientName: string,
+) {
+  const safeCode = escapeHtml(code);
+  const safeName = escapeHtml(recipientName || 'utilisateur');
+  return `<!DOCTYPE html>
+<html lang="fr">
+  <body style="margin:0;padding:24px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#123451;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #dce5ed;border-radius:14px;overflow:hidden;">
+      <tr>
+        <td style="background:#123451;padding:20px 24px;color:#ffffff;">
+          <div style="font-size:18px;font-weight:700;letter-spacing:0.04em;">e-Reporting</div>
+          <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">Confirmation de nouvelle adresse e-mail · ONSSA</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:24px;">
+          <h1 style="margin:0 0 12px;font-size:18px;color:#123451;">Confirmez votre nouvelle adresse e-mail</h1>
+          <p style="margin:0 0 14px;font-size:14px;line-height:1.55;color:#334155;">Bonjour ${safeName}, l’administrateur national a initié la modification de l’adresse e-mail associée à votre compte e-Reporting.</p>
+          <p style="margin:0 0 16px;font-size:14px;line-height:1.55;color:#334155;">Pour valider ce changement, transmettez ou saisissez le code de confirmation ci-dessous (valable <strong>2 heures</strong>) :</p>
+          <div style="text-align:center;margin:20px 0;padding:16px;background:#f0f9f7;border:1px solid #b7e1d8;border-radius:10px;">
+            <span style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:26px;font-weight:700;letter-spacing:0.22em;color:#11816d;">${safeCode}</span>
+          </div>
+          <p style="margin:0;font-size:12px;color:#64748b;">Si vous n’êtes pas concerné, ignorez ce message et prévenez le RSSI / l’administrateur national.</p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
+export function buildEmailChangeOldAddressAlertHtml(
+  newEmail: string,
+  recipientName: string,
+) {
+  const safeNew = escapeHtml(newEmail);
+  const safeName = escapeHtml(recipientName || 'utilisateur');
+  return `<!DOCTYPE html>
+<html lang="fr">
+  <body style="margin:0;padding:24px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#123451;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #dce5ed;border-radius:14px;overflow:hidden;">
+      <tr>
+        <td style="background:#991b1b;padding:20px 24px;color:#ffffff;">
+          <div style="font-size:18px;font-weight:700;letter-spacing:0.04em;">e-Reporting · Alerte sécurité</div>
+          <div style="font-size:12px;color:#fecaca;margin-top:4px;">Reporting DPA · ONSSA</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:24px;">
+          <h1 style="margin:0 0 12px;font-size:18px;color:#991b1b;">Demande de changement d’adresse e-mail</h1>
+          <p style="margin:0 0 14px;font-size:14px;line-height:1.55;color:#334155;">Bonjour ${safeName}, une demande de remplacement de votre adresse e-mail par <strong>${safeNew}</strong> a été enregistrée sur votre compte e-Reporting.</p>
+          <p style="margin:0;font-size:13px;line-height:1.55;color:#475569;">Si vous n’avez pas sollicité cette modification, contactez immédiatement l’administrateur national et le RSSI ONSSA.</p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
+export function buildSecurityLockoutAlertHtml(
+  accountEmail: string,
+  reason: string,
+  ipAddress: string,
+) {
+  const safeEmail = escapeHtml(accountEmail);
+  const safeReason = escapeHtml(reason);
+  const safeIp = escapeHtml(ipAddress);
+  return `<!DOCTYPE html>
+<html lang="fr">
+  <body style="margin:0;padding:24px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#123451;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #dce5ed;border-radius:14px;overflow:hidden;">
+      <tr>
+        <td style="background:#991b1b;padding:20px 24px;color:#ffffff;">
+          <div style="font-size:18px;font-weight:700;letter-spacing:0.04em;">e-Reporting · Alerte sécurité</div>
+          <div style="font-size:12px;color:#fecaca;margin-top:4px;">Verrouillage automatique de compte</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:24px;">
+          <h1 style="margin:0 0 12px;font-size:18px;color:#991b1b;">Tentatives suspectes détectées</h1>
+          <p style="margin:0 0 10px;font-size:14px;color:#334155;"><strong>Compte concerné :</strong> ${safeEmail}</p>
+          <p style="margin:0 0 10px;font-size:14px;color:#334155;"><strong>Adresse IP :</strong> ${safeIp}</p>
+          <p style="margin:0 0 14px;font-size:14px;color:#334155;"><strong>Motif :</strong> ${safeReason}</p>
+          <p style="margin:0;font-size:12px;color:#64748b;">Le compte a été temporairement verrouillé. Consultez le journal d’audit e-Reporting.</p>
         </td>
       </tr>
     </table>
