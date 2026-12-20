@@ -870,7 +870,10 @@ export function buildProvincialDemoReportData(
     data.B9 = bovins;
     data.C9 = ovins;
     data.D9 = caprins;
-    if (camelins > 0) data.E9 = camelins;
+    if (camelins > 0) {
+      data.E9 = camelins;
+      data.E10 = Math.round(camelins * 210);
+    }
     data.B10 = Math.round(bovins * 245);
     data.C10 = Math.round(ovins * 18.5);
     data.D10 = Math.round(caprins * 13);

@@ -111,6 +111,7 @@ import {
   evaluateDppaBusinessRules,
   normalizeDppaCompletedList,
 } from '@/lib/dppa-validation';
+import { evaluateDpaBusinessRules } from '@/lib/dpa-validation';
 import {
   DCA_SPACE_META,
   DIVISIONS,
@@ -581,6 +582,17 @@ export default function Home() {
         }
         return;
       }
+    } else {
+      const dpaViolations = evaluateDpaBusinessRules(values, {
+        expected: permittedSections,
+      });
+      if (dpaViolations.length > 0) {
+        tell(dpaViolations[0].message);
+        if (dpaViolations[0].rubric !== rubric) {
+          setRubric(dpaViolations[0].rubric);
+        }
+        return;
+      }
     }
     const next = {
       ...values,
@@ -625,6 +637,17 @@ export default function Home() {
         }
         return null;
       }
+    } else {
+      const dpaViolations = evaluateDpaBusinessRules(values, {
+        expected: permittedSections,
+      });
+      if (dpaViolations.length > 0) {
+        tell(dpaViolations[0].message);
+        if (dpaViolations[0].rubric !== rubric) {
+          setRubric(dpaViolations[0].rubric);
+        }
+        return null;
+      }
     }
     setBusy(true);
     try {
@@ -662,6 +685,16 @@ export default function Home() {
       if (violations.length > 0) {
         tell(violations[0].message);
         setRubric(violations[0].rubric);
+        return;
+      }
+    }
+    if (act === 'soumettre' && !isDppa) {
+      const dpaViolations = evaluateDpaBusinessRules(values, {
+        expected: permittedSections,
+      });
+      if (dpaViolations.length > 0) {
+        tell(dpaViolations[0].message);
+        setRubric(dpaViolations[0].rubric);
         return;
       }
     }
@@ -2043,6 +2076,11 @@ export default function Home() {
                             values={values}
                             setValues={setValues}
                             editable={editable}
+                            onNavigateRubric={(target) => {
+                              if (unlockedRubrics.includes(target)) {
+                                setRubric(target);
+                              }
+                            }}
                           />
                         )}
                       </fieldset>

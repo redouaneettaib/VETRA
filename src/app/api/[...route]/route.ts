@@ -97,6 +97,7 @@ import {
   normalizeDppaCompletedList,
   sanitizeAndValidateDppaPayload,
 } from '@/lib/dppa-validation';
+import { evaluateDpaBusinessRules } from '@/lib/dpa-validation';
 import { analyzeDppa, parseDppaFilters } from '@/lib/dppa-analytics';
 import {
   aggregateDppaReportsData,
@@ -1861,6 +1862,10 @@ async function handle(
         }
         next.__tables = [...preserved, ...active];
       }
+      const dpaViolations = evaluateDpaBusinessRules(next, { expected });
+      if (dpaViolations.length > 0) {
+        return fail(dpaViolations[0].message, 400);
+      }
     }
     const status =
       old?.status === 'REVOQUE' || old?.status === 'CORRIGE'
@@ -1964,6 +1969,12 @@ async function handle(
                 .join(', '),
             409,
           );
+        const dpaRuleViolations = evaluateDpaBusinessRules(obj(report.data), {
+          expected,
+        });
+        if (dpaRuleViolations.length > 0) {
+          return fail(dpaRuleViolations[0].message, 409);
+        }
       }
       status = 'SOUMIS';
     } else if (action === 'valider' || action === 'revoquer') {

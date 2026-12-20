@@ -1,5 +1,13 @@
 import type { KeyboardEvent } from 'react';
-import { Inbox, Plus, Sigma, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Inbox,
+  Lock,
+  Plus,
+  Sigma,
+  Trash2,
+} from 'lucide-react';
 import {
   calculate,
   columnLabel,
@@ -15,6 +23,14 @@ import {
   subItemRow,
   tables,
 } from '@/lib/forms';
+import {
+  evaluateDpaBusinessRules,
+  getRcC2Availability,
+  IC2_COLS,
+  IC2_COMMERCIAL_ROW,
+  IC2_SOCIAL_ROW,
+  type DpaBusinessRuleViolation,
+} from '@/lib/dpa-validation';
 
 type Values = Record<string, any>;
 type Entry = { rubric: string; values: (string | number)[] };
@@ -66,21 +82,81 @@ function handleIntegerKeyDown(event: KeyboardEvent<HTMLInputElement>) {
   focusNextInput(event);
 }
 
+function DpaRuleAlertBanner({
+  violations,
+  actionLabel,
+  onAction,
+}: {
+  violations: DpaBusinessRuleViolation[];
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  if (!violations.length) return null;
+  return (
+    <div
+      role="alert"
+      className="rounded-xl border border-rose-300 bg-rose-50/90 px-4 py-3 text-rose-950 shadow-xs"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+          <AlertTriangle
+            size={18}
+            className="text-rose-600 shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <div className="space-y-1.5 min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wide text-rose-800">
+              {violations.length === 1
+                ? 'Règle de gestion à respecter avant enregistrement'
+                : `${violations.length} règles de gestion à respecter avant enregistrement`}
+            </p>
+            <ul className="space-y-1 text-sm text-rose-950">
+              {violations.map((v, idx) => (
+                <li key={`${v.id}-${idx}`} className="leading-snug">
+                  {v.message}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        {actionLabel && onAction && (
+          <button
+            type="button"
+            onClick={onAction}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition-colors shrink-0"
+          >
+            <ArrowLeftRight size={14} aria-hidden="true" />
+            <span>{actionLabel}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function CanevasTable({
   rubric,
   values,
   setValues,
   editable,
+  onNavigateRubric,
 }: {
   rubric: string;
   values: Values;
   setValues: (update: (old: Values) => Values) => void;
   editable: boolean;
+  onNavigateRubric?: (target: string) => void;
 }) {
   const fields = dynamicFields[rubric];
   const entries: Entry[] = Array.isArray(values.__tables)
     ? values.__tables
     : [];
+  const rubricViolations = evaluateDpaBusinessRules(values, {
+    rubrics: [rubric],
+  });
+  const invalidCells = new Set(
+    rubricViolations.flatMap((v) => v.fieldKeys),
+  );
 
   if (fields) {
     const rubricEntries = entries
@@ -141,6 +217,7 @@ export default function CanevasTable({
 
     return (
       <section className="vetra-dynamic-wrap">
+        <DpaRuleAlertBanner violations={rubricViolations} />
         <div className="vetra-dynamic-toolbar">
           <div className="vetra-table-meta">
             <span>
@@ -219,40 +296,53 @@ export default function CanevasTable({
               )}
             </div>
             <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3 p-4">
-              {fields.map((field, j) => (
-                <label className="vetra-dyn-field" key={field.label}>
-                  <span>{field.label}</span>
-                  <input
-                    disabled={!editable}
-                    type={field.kind}
-                    inputMode={field.kind === 'number' ? 'numeric' : undefined}
-                    min={field.kind === 'number' ? 0 : undefined}
-                    step={field.kind === 'number' ? 1 : undefined}
-                    value={entry.values[j] ?? ''}
-                    onWheel={
-                      field.kind === 'number'
-                        ? (e) => e.currentTarget.blur()
-                        : undefined
-                    }
-                    onKeyDown={
-                      field.kind === 'number'
-                        ? handleIntegerKeyDown
-                        : focusNextInput
-                    }
-                    onChange={(event) => {
-                      const raw = event.target.value;
-                      const sanitized =
+              {fields.map((field, j) => {
+                const isDynamicInvalid = rubricViolations.some(
+                  (v) =>
+                    v.dynamicRowIndex === displayIdx &&
+                    v.dynamicFieldIndices?.includes(j),
+                );
+                return (
+                  <label className="vetra-dyn-field" key={field.label}>
+                    <span>{field.label}</span>
+                    <input
+                      disabled={!editable}
+                      aria-invalid={isDynamicInvalid || undefined}
+                      className={
+                        isDynamicInvalid
+                          ? 'border-rose-400 ring-1 ring-rose-300'
+                          : undefined
+                      }
+                      type={field.kind}
+                      inputMode={field.kind === 'number' ? 'numeric' : undefined}
+                      min={field.kind === 'number' ? 0 : undefined}
+                      step={field.kind === 'number' ? 1 : undefined}
+                      value={entry.values[j] ?? ''}
+                      onWheel={
                         field.kind === 'number'
-                          ? sanitizeIntegerInput(raw)
-                          : raw;
-                      const next = fields.map((_, i) =>
-                        i === j ? sanitized : (entry.values[i] ?? ''),
-                      );
-                      edit(index, { ...entry, values: next });
-                    }}
-                  />
-                </label>
-              ))}
+                          ? (e) => e.currentTarget.blur()
+                          : undefined
+                      }
+                      onKeyDown={
+                        field.kind === 'number'
+                          ? handleIntegerKeyDown
+                          : focusNextInput
+                      }
+                      onChange={(event) => {
+                        const raw = event.target.value;
+                        const sanitized =
+                          field.kind === 'number'
+                            ? sanitizeIntegerInput(raw)
+                            : raw;
+                        const next = fields.map((_, i) =>
+                          i === j ? sanitized : (entry.values[i] ?? ''),
+                        );
+                        edit(index, { ...entry, values: next });
+                      }}
+                    />
+                  </label>
+                );
+              })}
             </div>
           </fieldset>
         ))}
@@ -274,9 +364,84 @@ export default function CanevasTable({
 
   const rubricGroups = tables[rubric] || [];
   const showGroupHeading = rubricGroups.length > 1;
+  const rcAvailability =
+    rubric === 'I.C.2' ? getRcC2Availability(values) : null;
+  const hasLockedRcRow =
+    rcAvailability !== null &&
+    (!rcAvailability.commercialAllowed || !rcAvailability.socialAllowed);
+  const lockedRcHasStaleValues =
+    rcAvailability !== null &&
+    ((!rcAvailability.commercialAllowed &&
+      IC2_COLS.some((c) => (readNumber(values[`${c}${IC2_COMMERCIAL_ROW}`]) ?? 0) > 0)) ||
+      (!rcAvailability.socialAllowed &&
+        IC2_COLS.some((c) => (readNumber(values[`${c}${IC2_SOCIAL_ROW}`]) ?? 0) > 0)));
+
+  function clearLockedRcRows() {
+    if (!rcAvailability) return;
+    setValues((old) => {
+      const next = { ...old };
+      if (!rcAvailability.commercialAllowed) {
+        for (const c of IC2_COLS) next[`${c}${IC2_COMMERCIAL_ROW}`] = '';
+      }
+      if (!rcAvailability.socialAllowed) {
+        for (const c of IC2_COLS) next[`${c}${IC2_SOCIAL_ROW}`] = '';
+      }
+      return next;
+    });
+  }
 
   return (
     <div className="space-y-5">
+      <DpaRuleAlertBanner
+        violations={rubricViolations}
+        actionLabel={
+          rubric === 'I.C.2' && onNavigateRubric ? 'Revenir à I.C.1' : undefined
+        }
+        onAction={
+          rubric === 'I.C.2' && onNavigateRubric
+            ? () => onNavigateRubric('I.C.1')
+            : undefined
+        }
+      />
+      {rubric === 'I.C.2' && hasLockedRcRow && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <Lock
+              size={16}
+              className="text-slate-500 shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <p className="leading-snug">
+              {!rcAvailability.commercialAllowed && !rcAvailability.socialAllowed
+                ? 'Aucune activité de restauration collective (commerciale ou sociale) n’a été renseignée dans I.C.1 : la saisie de cette rubrique est verrouillée à 0. Renseignez I.C.1 ou cliquez sur « Enregistrer et continuer ».'
+                : !rcAvailability.commercialAllowed
+                  ? 'La ligne « Commercial » est verrouillée car aucune valeur n’a été renseignée pour la restauration commerciale dans I.C.1.'
+                  : 'La ligne « Social » est verrouillée car aucune rubrique de restauration sociale n’a été renseignée dans I.C.1.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {editable && lockedRcHasStaleValues && (
+              <button
+                type="button"
+                onClick={clearLockedRcRows}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                Réinitialiser les lignes verrouillées
+              </button>
+            )}
+            {onNavigateRubric && (
+              <button
+                type="button"
+                onClick={() => onNavigateRubric('I.C.1')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <ArrowLeftRight size={14} aria-hidden="true" />
+                <span>Ouvrir I.C.1</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {rubricGroups.map((group) => {
         const columns = Array.from(group.columns);
         const editableSet = new Set(Array.from(group.editableColumns));
@@ -577,6 +742,16 @@ export default function CanevasTable({
                               ? '%'
                               : '';
 
+                          const isRcRowLocked =
+                            rubric === 'I.C.2' &&
+                            rcAvailability !== null &&
+                            ((row === IC2_COMMERCIAL_ROW &&
+                              !rcAvailability.commercialAllowed) ||
+                              (row === IC2_SOCIAL_ROW &&
+                                !rcAvailability.socialAllowed));
+                          const isCellInvalid = invalidCells.has(address);
+                          const inputDisabled = !editable || isRcRowLocked;
+
                           return (
                             <td
                               key={address}
@@ -586,17 +761,21 @@ export default function CanevasTable({
                               <div className="vetra-input-wrap">
                                 <input
                                   aria-label={field.label}
-                                  disabled={!editable}
+                                  aria-invalid={isCellInvalid || undefined}
+                                  disabled={inputDisabled}
                                   type="number"
                                   inputMode="numeric"
                                   min={0}
                                   max={field.percent ? 100 : undefined}
                                   step={1}
-                                  placeholder={editable ? '0' : '—'}
+                                  placeholder={inputDisabled ? '—' : '0'}
                                   className={[
                                     'vetra-num-input',
                                     isFilled ? 'is-filled' : '',
                                     unitBadge ? 'has-unit' : '',
+                                    isCellInvalid
+                                      ? 'border-rose-400 ring-1 ring-rose-300'
+                                      : '',
                                   ]
                                     .filter(Boolean)
                                     .join(' ')}

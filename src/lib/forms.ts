@@ -98,7 +98,7 @@ export const tables: Record<string, Table[]> = {
   ],
   'I.C.2': [
     table(
-      'Contrôle des produits dans les lieux de restauration collective',
+      'Saisie des produits dans les lieux de restauration collective',
       'ABCDEFGHIJ',
       113,
       range(114, 116),

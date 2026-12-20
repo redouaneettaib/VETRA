@@ -99,7 +99,7 @@
   {"row":108,"cells":{"A108":"Total (restauration sociale)"}},
   {"row":109,"cells":{"A109":"Établissements de RC à caractère commercial"}},
   {"row":110,"cells":{"A110":"Total (restauration commerciale + sociale)"}},
-  {"row":112,"cells":{"A112":"2- Contrôle des produits dans les lieux de restauration collective"}},
+  {"row":112,"cells":{"A112":"2- Saisie des produits dans les lieux de restauration collective"}},
   {"row":113,"cells":{"A113":"Lieu de restauration","B113":"Viandes rouges","C113":"Viandes blanches","D113":"Produits de la pêche","E113":"Lait et dérivés","F113":"Œufs et ovoproduits","G113":"Miel","H113":"Plats cuisinés","I113":"Repas","J113":"Autres"}},
   {"row":114,"cells":{"A114":"Commercial"}},
   {"row":115,"cells":{"A115":"Social"}},

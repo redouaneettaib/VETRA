@@ -67,6 +67,7 @@ import {
   normalizeDppaCompletedList,
   sanitizeAndValidateDppaPayload,
 } from './dppa-validation';
+import { evaluateDpaBusinessRules } from './dpa-validation';
 import {
   analyzeDppa,
   parseDppaFilters,
@@ -1018,6 +1019,10 @@ export async function handlePreviewRoute(
         }
         next.__tables = data.__tables;
       }
+      const dpaViolations = evaluateDpaBusinessRules(next, { expected });
+      if (dpaViolations.length > 0) {
+        return fail(dpaViolations[0].message, 400);
+      }
     }
 
     const status: Status =
@@ -1118,6 +1123,12 @@ export async function handlePreviewRoute(
                 .join(', '),
             409,
           );
+        }
+        const dpaRuleViolations = evaluateDpaBusinessRules(obj(report.data), {
+          expected,
+        });
+        if (dpaRuleViolations.length > 0) {
+          return fail(dpaRuleViolations[0].message, 409);
         }
       }
       nextStatus = 'SOUMIS';
