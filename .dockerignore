@@ -16,7 +16,8 @@ npm-debug.log*
 bun.lock
 canevas_CASA_original.xlsx
 tests
-scripts
+scripts/*
+!scripts/sync-schema-safe.mjs
 coverage
 tmp
 backups

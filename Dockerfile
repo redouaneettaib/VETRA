@@ -28,10 +28,11 @@ COPY package.json package-lock.json next.config.mjs tsconfig.json tailwind.confi
 COPY prisma ./prisma
 COPY public ./public
 COPY src ./src
+COPY scripts/sync-schema-safe.mjs ./scripts/sync-schema-safe.mjs
 COPY deploy/docker-entrypoint.sh ./deploy/docker-entrypoint.sh
 RUN npx prisma generate && npm run build
 
-# Stage 4: Minimal hardened production runtime (no src/, no scripts/, no tests/, no devDependencies)
+# Stage 4: Minimal hardened production runtime (no src/, no tests/, no dev/seed scripts, no devDependencies)
 FROM base AS runner
 ENV NODE_ENV=production
 ENV PORT=3000
@@ -41,15 +42,13 @@ COPY --from=builder --chown=node:node /app/package.json ./package.json
 COPY --from=builder --chown=node:node /app/package-lock.json ./package-lock.json
 COPY --from=builder --chown=node:node /app/next.config.mjs ./next.config.mjs
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
-# Include generated Prisma client & prisma CLI for `prisma migrate deploy`
+# Include generated Prisma client from builder (prisma CLI & its deps come from prod-deps)
 COPY --from=builder --chown=node:node /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder --chown=node:node /app/node_modules/prisma ./node_modules/prisma
-COPY --from=builder --chown=node:node /app/node_modules/@prisma ./node_modules/@prisma
-COPY --from=builder --chown=node:node /app/node_modules/.bin/prisma ./node_modules/.bin/prisma
 COPY --from=builder --chown=node:node /app/.next ./.next
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/prisma/schema.prisma ./prisma/schema.prisma
 COPY --from=builder --chown=node:node /app/prisma/migrations ./prisma/migrations
+COPY --from=builder --chown=node:node /app/scripts/sync-schema-safe.mjs ./scripts/sync-schema-safe.mjs
 COPY --from=builder --chown=node:node /app/deploy/docker-entrypoint.sh ./deploy/docker-entrypoint.sh
 
 RUN chmod +x /app/deploy/docker-entrypoint.sh

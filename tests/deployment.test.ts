@@ -99,4 +99,30 @@ describe('Linux server deployment readiness', () => {
       target.active = true;
     }
   });
+
+  it('includes scripts/sync-schema-safe.mjs and prisma CLI dependencies in the hardened Docker runtime for db:predeploy', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = process.cwd();
+
+    const dockerfile = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
+    const dockerignore = fs.readFileSync(path.join(root, '.dockerignore'), 'utf8');
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
+    );
+
+    expect(dockerignore).toContain('scripts/*');
+    expect(dockerignore).toContain('!scripts/sync-schema-safe.mjs');
+    expect(dockerfile).toContain(
+      'COPY scripts/sync-schema-safe.mjs ./scripts/sync-schema-safe.mjs',
+    );
+    expect(dockerfile).toContain(
+      'COPY --from=builder --chown=node:node /app/scripts/sync-schema-safe.mjs ./scripts/sync-schema-safe.mjs',
+    );
+    expect(pkg.dependencies?.prisma).toBeTruthy();
+    expect(pkg.devDependencies?.prisma).toBeUndefined();
+    expect(fs.existsSync(path.join(root, 'scripts/sync-schema-safe.mjs'))).toBe(
+      true,
+    );
+  });
 });

@@ -3,6 +3,9 @@ set -euo pipefail
 
 # Never use `prisma db push` in production; apply versioned SQL migrations only.
 if [ -n "${DATABASE_URL:-}" ] && [ "${AUTO_DB_MIGRATE:-true}" = "true" ]; then
+  if [ -f /app/scripts/sync-schema-safe.mjs ]; then
+    node /app/scripts/sync-schema-safe.mjs
+  fi
   echo "[vetra] Applying versioned Prisma migrations (prisma migrate deploy)..."
   /app/node_modules/.bin/prisma migrate deploy
 fi

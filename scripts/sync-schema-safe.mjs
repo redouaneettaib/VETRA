@@ -1,26 +1,65 @@
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
+
+const BASELINE_MIGRATIONS = [
+  '20260101000000_init_schema',
+  '20261203235000_multi_division_dca',
+];
+
+function baselineHistoricalMigrations() {
+  const prismaCli = path.resolve(
+    process.cwd(),
+    'node_modules',
+    'prisma',
+    'build',
+    'index.js',
+  );
+  for (const migration of BASELINE_MIGRATIONS) {
+    console.log(`[vetra] Baselining historical migration: ${migration}`);
+    execFileSync(
+      process.execPath,
+      [prismaCli, 'migrate', 'resolve', '--applied', migration],
+      { stdio: 'inherit' },
+    );
+  }
+}
 
 async function run() {
   if (!process.env.DATABASE_URL) {
-    console.log('[vetra] DATABASE_URL not set; skipping pre-push schema migration.');
+    console.log('[vetra] DATABASE_URL not set; skipping pre-deploy schema check.');
     return;
   }
 
   const prisma = new PrismaClient();
+  let needsBaseline = false;
+
   try {
     const tables = await prisma.$queryRawUnsafe(`
       SELECT
         to_regclass(format('%I.%I', current_schema(), 'Report'))::text AS report_tbl,
         to_regclass(format('%I.%I', current_schema(), 'RubricRight'))::text AS right_tbl,
-        to_regclass(format('%I.%I', current_schema(), 'User'))::text AS user_tbl
+        to_regclass(format('%I.%I', current_schema(), 'User'))::text AS user_tbl,
+        to_regclass(format('%I.%I', current_schema(), '_prisma_migrations'))::text AS migrations_tbl
     `);
     const row = Array.isArray(tables) ? tables[0] : null;
     if (!row || !row.report_tbl || !row.right_tbl || !row.user_tbl) {
-      console.log('[vetra] Fresh database detected; Prisma db push will initialize tables.');
+      console.log(
+        '[vetra] Fresh database detected; prisma migrate deploy will initialize tables.',
+      );
       return;
     }
 
-    console.log('[vetra] Existing PostgreSQL schema detected; applying non-destructive multi-division updates...');
+    if (row.migrations_tbl) {
+      console.log(
+        '[vetra] Prisma migration history already present; deferring to prisma migrate deploy.',
+      );
+      return;
+    }
+
+    console.log(
+      '[vetra] Pre-migration PostgreSQL schema detected; applying non-destructive multi-division updates and preparing migration baseline...',
+    );
 
     // 1. Enum values (must run outside explicit transaction blocks)
     await prisma.$executeRawUnsafe(
@@ -115,9 +154,14 @@ async function run() {
       );
     }
 
+    needsBaseline = true;
     console.log('[vetra] Non-destructive multi-division schema sync completed.');
   } finally {
     await prisma.$disconnect();
+  }
+
+  if (needsBaseline) {
+    baselineHistoricalMigrations();
   }
 }
 
