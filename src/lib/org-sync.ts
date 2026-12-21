@@ -499,9 +499,10 @@ async function runOfficialCatalogSync(prisma: PrismaClient): Promise<void> {
     }
   }
 
-  // 8. Backfill realistic 5-year monthly reports (2022–2026) independently for DPA and DPPA
-  //    per (service, division, year) so historical years are populated without overwriting real data.
-  if (typeof prisma.report?.createMany === 'function') {
+  // 8. Backfill realistic 5-year monthly reports (2022–2026) ONLY when DEMO_MODE=true
+  //    (strictly disabled in production so a clean production database stays at 0 reports).
+  const isDemoMode = process.env.DEMO_MODE?.trim().toLowerCase() === 'true';
+  if (isDemoMode && typeof prisma.report?.createMany === 'function') {
     const allServices = await prisma.service.findMany({
       include: {
         division: { include: { region: true } },

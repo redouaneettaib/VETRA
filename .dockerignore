@@ -18,6 +18,7 @@ canevas_CASA_original.xlsx
 tests
 scripts/*
 !scripts/sync-schema-safe.mjs
+!scripts/reset-production-db.mjs
 coverage
 tmp
 backups

@@ -29,6 +29,7 @@ COPY prisma ./prisma
 COPY public ./public
 COPY src ./src
 COPY scripts/sync-schema-safe.mjs ./scripts/sync-schema-safe.mjs
+COPY scripts/reset-production-db.mjs ./scripts/reset-production-db.mjs
 COPY deploy/docker-entrypoint.sh ./deploy/docker-entrypoint.sh
 RUN npx prisma generate && npm run build
 
@@ -49,6 +50,7 @@ COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/prisma/schema.prisma ./prisma/schema.prisma
 COPY --from=builder --chown=node:node /app/prisma/migrations ./prisma/migrations
 COPY --from=builder --chown=node:node /app/scripts/sync-schema-safe.mjs ./scripts/sync-schema-safe.mjs
+COPY --from=builder --chown=node:node /app/scripts/reset-production-db.mjs ./scripts/reset-production-db.mjs
 COPY --from=builder --chown=node:node /app/deploy/docker-entrypoint.sh ./deploy/docker-entrypoint.sh
 
 RUN chmod +x /app/deploy/docker-entrypoint.sh

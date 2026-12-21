@@ -113,16 +113,39 @@ describe('Linux server deployment readiness', () => {
 
     expect(dockerignore).toContain('scripts/*');
     expect(dockerignore).toContain('!scripts/sync-schema-safe.mjs');
+    expect(dockerignore).toContain('!scripts/reset-production-db.mjs');
     expect(dockerfile).toContain(
       'COPY scripts/sync-schema-safe.mjs ./scripts/sync-schema-safe.mjs',
     );
     expect(dockerfile).toContain(
       'COPY --from=builder --chown=node:node /app/scripts/sync-schema-safe.mjs ./scripts/sync-schema-safe.mjs',
     );
+    expect(dockerfile).toContain(
+      'COPY --from=builder --chown=node:node /app/scripts/reset-production-db.mjs ./scripts/reset-production-db.mjs',
+    );
     expect(pkg.dependencies?.prisma).toBeTruthy();
     expect(pkg.devDependencies?.prisma).toBeUndefined();
+    expect(pkg.scripts?.['db:reset:prod']).toBe(
+      'node scripts/reset-production-db.mjs',
+    );
     expect(fs.existsSync(path.join(root, 'scripts/sync-schema-safe.mjs'))).toBe(
       true,
     );
+    expect(
+      fs.existsSync(path.join(root, 'scripts/reset-production-db.mjs')),
+    ).toBe(true);
+
+    const resetMigration = fs.readFileSync(
+      path.join(
+        root,
+        'prisma/migrations/20261221000000_production_data_reset/migration.sql',
+      ),
+      'utf8',
+    );
+    expect(resetMigration).toContain('DELETE FROM "Otp";');
+    expect(resetMigration).toContain('DELETE FROM "Event";');
+    expect(resetMigration).toContain('DELETE FROM "Report";');
+    expect(resetMigration).toContain("WHERE \"role\" <> 'ADMIN_NATIONAL'");
+    expect(resetMigration).toContain('CREATE TRIGGER event_append_only_guard');
   });
 });

@@ -12,6 +12,7 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:push": "prisma db push",
     "db:predeploy": "node scripts/sync-schema-safe.mjs && ./node_modules/.bin/prisma migrate deploy",
+    "db:reset:prod": "node scripts/reset-production-db.mjs",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:demo": "tsx scripts/seed-demo-reporting.ts",
     "test": "vitest run"
