@@ -63,14 +63,19 @@ describe('Règles de gestion métier DPA & renommage I.C.2', () => {
     );
     expect(vAbats.map((v) => v.id)).toContain('IA1_VIANDES_GT_ABATS');
 
-    // Saisies viandes <= Saisies abats
-    const vSaisiesOrder = evaluateDpaBusinessRules(
-      { B9: 10, B10: 5000, B11: 1000, B12: 200, B13: 200 },
-      { rubrics: ['I.A.1'] },
-    );
-    expect(vSaisiesOrder.map((v) => v.id)).toContain(
-      'IA1_SAISIES_VIANDES_GT_ABATS',
-    );
+    // Saisie d'abats sans saisie de viande (ex. 1 bovin, viande salubre, abats saisis pour strongylose) ou abats saisis >= viandes saisies : autorisé
+    expect(
+      evaluateDpaBusinessRules(
+        { B9: 1, B10: 250, B11: 35, B12: 0, B13: 15 },
+        { rubrics: ['I.A.1'] },
+      ),
+    ).toEqual([]);
+    expect(
+      evaluateDpaBusinessRules(
+        { B9: 10, B10: 5000, B11: 1000, B12: 100, B13: 200 },
+        { rubrics: ['I.A.1'] },
+      ),
+    ).toEqual([]);
 
     // Viandes < Saisies viandes et Abats < Saisies abats
     const vBounds = evaluateDpaBusinessRules(

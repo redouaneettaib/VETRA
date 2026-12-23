@@ -3,7 +3,6 @@ import { labelAt, readNumber } from './forms';
 export type DpaBusinessRuleId =
   | 'IA1_TONNAGE_GT_EFFECTIF'
   | 'IA1_VIANDES_GT_ABATS'
-  | 'IA1_SAISIES_VIANDES_GT_ABATS'
   | 'IA1_VIANDES_GTE_SAISIES'
   | 'IA1_ABATS_GTE_SAISIES'
   | 'IA3_VIF_GTE_INSPECTEE'
@@ -130,15 +129,6 @@ export function evaluateDpaBusinessRules(
           rubric: 'I.A.1',
           message: `I.A.1 (${species}) : le tonnage des viandes contrôlées (${fmt(viandes)} kg) doit être strictement supérieur au tonnage des abats contrôlés (${fmt(abats)} kg).`,
           fieldKeys: [`${col}10`, `${col}11`],
-        });
-      }
-
-      if (saisiesAbats > 0 && saisiesViandes <= saisiesAbats) {
-        violations.push({
-          id: 'IA1_SAISIES_VIANDES_GT_ABATS',
-          rubric: 'I.A.1',
-          message: `I.A.1 (${species}) : le poids des saisies viandes (${fmt(saisiesViandes)} kg) doit être strictement supérieur au poids des saisies abats (${fmt(saisiesAbats)} kg).`,
-          fieldKeys: [`${col}12`, `${col}13`],
         });
       }
 
