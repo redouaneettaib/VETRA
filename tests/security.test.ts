@@ -93,18 +93,19 @@ describe('Security hardening controls', () => {
     ).toBe(true);
   });
 
-  it('mandates OTP in production for privileged roles even if REQUIRE_LOGIN_OTP=false', () => {
+  it('disables OTP for ADMIN_NATIONAL and mandates OTP in production for central direction roles', () => {
     const prodDisabledOtp = {
       NODE_ENV: 'production' as const,
       REQUIRE_LOGIN_OTP: 'false',
     };
-    expect(isOtpMandatoryForRole('ADMIN_NATIONAL', prodDisabledOtp)).toBe(true);
+    expect(isOtpMandatoryForRole('ADMIN_NATIONAL', prodDisabledOtp)).toBe(false);
     expect(isOtpMandatoryForRole('DIRECTION_CENTRALE', prodDisabledOtp)).toBe(true);
     expect(isOtpMandatoryForRole('DIRECTION_DPPA', prodDisabledOtp)).toBe(true);
     expect(isOtpMandatoryForRole('DIRECTION_DCA', prodDisabledOtp)).toBe(true);
     expect(isOtpMandatoryForRole('CHEF_SERVICE', prodDisabledOtp)).toBe(false);
 
     const prodDefaultOtp = { NODE_ENV: 'production' as const };
+    expect(isOtpMandatoryForRole('ADMIN_NATIONAL', prodDefaultOtp)).toBe(false);
     expect(isOtpMandatoryForRole('CHEF_SERVICE', prodDefaultOtp)).toBe(true);
   });
 

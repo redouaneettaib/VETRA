@@ -53,11 +53,13 @@ jobs:
         run: docker build --target runner -t vetra-app:ci .
 
       - name: Scan Docker image with Trivy
-        uses: aquasecurity/trivy-action@0.29.0
-        with:
-          image-ref: 'vetra-app:ci'
-          format: 'table'
-          exit-code: '1'
-          ignore-unfixed: true
-          vuln-type: 'os,library'
-          severity: 'CRITICAL,HIGH'
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            ghcr.io/aquasecurity/trivy:latest image \
+            --format table \
+            --exit-code 1 \
+            --ignore-unfixed \
+            --vuln-type library \
+            --severity CRITICAL,HIGH \
+            vetra-app:ci

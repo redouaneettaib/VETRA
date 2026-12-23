@@ -16,7 +16,6 @@ export const OTP_DAILY_WINDOW_MS = 24 * 60 * 60_000; // 24 heures
 export const OTP_DAILY_MAX_ATTEMPTS = 20;
 
 const PRIVILEGED_OTP_ROLES = new Set([
-  'ADMIN_NATIONAL',
   'DIRECTION_CENTRALE',
   'DIRECTION_DPPA',
   'DIRECTION_DCA',
@@ -139,14 +138,17 @@ export function verifyCsrfOrigin(
 }
 
 /**
- * Politique OTP : en production, l'OTP est strictement obligatoire pour les profils
- * privilégiés (ADMIN_NATIONAL, DIRECTION_CENTRALE, DIRECTION_DPPA, DIRECTION_DCA)
- * même si REQUIRE_LOGIN_OTP=false est défini.
+ * Politique OTP : désactivée pour le compte administrateur national (ADMIN_NATIONAL).
+ * En production, l'OTP reste obligatoire pour les profils de direction centrale
+ * (DIRECTION_CENTRALE, DIRECTION_DPPA, DIRECTION_DCA) même si REQUIRE_LOGIN_OTP=false.
  */
 export function isOtpMandatoryForRole(
   role: string,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
+  if (role === 'ADMIN_NATIONAL') {
+    return false;
+  }
   if (env.NODE_ENV === 'production' && PRIVILEGED_OTP_ROLES.has(role)) {
     return true;
   }
